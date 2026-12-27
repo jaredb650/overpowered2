@@ -129,7 +129,7 @@ changes what is available on the next think.
   landing spot, and a collision cancels the target. The leading end of the capsule checks ceilings and floors in flight.
   Indoor drops start beneath the local ceiling. A body below `FELL_OUT_Y` with no ground in reach still gets rescued.
 - **Animation uses the same world colliders.** `characters/animation/poseCollision.ts` checks the torso and bends the
-  limbs along nearby surfaces. Before a ragdoll starts a get-up clip, `characters/bodyCollision.ts` checks for a floor,
+  limbs along nearby surfaces, down a wall no further than the floor; a lying man's legs go along it at 5 rad/s at most. Before a ragdoll starts a get-up clip, `characters/bodyCollision.ts` checks for a floor,
   room to stand and a clear path from the hips. If the space is blocked the body stays on physics and retries every 0.25 s.
 - **A tank the player did not set off is small** (`STRAY_TANK_*`). A chain of full tanks at the player's feet was a one-frame
   death for a kill they had no part in.

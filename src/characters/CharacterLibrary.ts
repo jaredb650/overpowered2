@@ -621,6 +621,9 @@ export class CharacterLibraryImpl implements CharacterLibrary {
         socketPos: new THREE.Vector3(sock.pos[0], sock.pos[1], sock.pos[2]),
         socketRot: new THREE.Quaternion(sock.rot[0], sock.rot[1], sock.rot[2], sock.rot[3]),
         foregrip: fg ? new THREE.Vector3(fg.pos[0], fg.pos[1], fg.pos[2]).multiplyScalar(scale) : null,
+        stock: Math.max(0, -loaded.model.meta.bounds.min[2]) * scale,
+        reach: loaded.model.meta.bounds.max[2] * scale,
+        prop: mesh,
       });
       mesh.scale.setScalar(scale);
     } else if (p.socket === 'handL' && stance === 'shield') {

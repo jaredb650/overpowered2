@@ -95,7 +95,11 @@ export const CHUNK_RECORDS = Math.floor((CHUNK_BYTES - HEADER_BYTES) / MOTION_BY
 export const POSTURES = ['stand', 'crouch', 'cover', 'peek', 'leanLeft', 'leanRight', 'handsUp', 'kneel', 'cower', 'flee', 'drag', 'revive', 'downed',
   'hunched', 'pistol', 'cuffed', 'bound', 'fumble', 'temple', 'burning', 'seared', 'searedKneel', 'scorched',
   // Appended, never inserted: a guest reads the index.
-  'selfShot'] as const;
+  'selfShot',
+  'ready', 'guard', 'kneelFire', 'blindLeft', 'blindRight', 'blindOver', 'cowerPlead', 'cowerHuddle', 'fleeDuck', 'breather',
+  'limpLeft', 'limpRight', 'limpKneelLeft', 'limpKneelRight', 'lung', 'armLeft', 'armRight', 'dazed', 'tend', 'fleeHurtLeft', 'fleeHurtRight',
+  'floorFire', 'floorCrawlLeft', 'floorCrawlRight', 'floorDying',
+  'panicRun', 'panicRunLeft', 'panicRunRight'] as const;
 export type PostureId = typeof POSTURES[number];
 /** Flag bits. */
 export const AIRBORNE = 1, DOWNED = 2, FROZEN = 4, BURNING = 8, SHIELD = 16, WARD = 32, BOSS_ENTRY = 64;

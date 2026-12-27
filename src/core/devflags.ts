@@ -58,6 +58,15 @@ const presentation = {
   catchBalance: next('catchBalance'),
   directionalFalls: next('directionalFalls'),
 };
+/**
+ * How a body on its feet gets over a hit (docs/notes/gore.md, "The in-between"). `today`: held to its animation and back on it
+ * in under half a second. `between`: it lets go and takes its animation up again slowly, by its condition (gore/between.ts).
+ * `old`: the self-balancing ragdoll of November (gore/balancer.ts).
+ */
+export const RECOVERIES = ['today', 'between', 'old'] as const;
+export type Recovery = (typeof RECOVERIES)[number];
+const asked = query?.get('recovery') as Recovery | null | undefined;
+
 /** Keep scene regression checks in sync when new presentation options are added. */
 export const GORE3_KEYS = Object.keys(presentation) as (keyof typeof presentation)[];
 export const DevFlags = {
@@ -92,9 +101,16 @@ export const DevFlags = {
   /**
    * The closed-loop balancer (gore/balancer.ts, 22 Nov) drives a body on its feet, staggering or dying, with formula poses
    * instead of the animation. OFF by default (2026-12-02): the body follows its stagger and death animations, as it did from
-   * 14 to 19 November. `?balancer=1` turns it on, to compare.
+   * 14 to 19 November. `?balancer=1` turns it on, to compare: it is `recovery` set to `old`.
    */
-  balancer: query?.get('balancer') === '1',
+  get balancer(): boolean {
+    return this.recovery === 'old';
+  },
+  set balancer(on: boolean) {
+    this.recovery = on ? 'old' : 'today';
+  },
+  /** `?recovery=today|between|old`, and the lab's "After a hit" row, live. Today by default: the owner picks after playing. */
+  recovery: (query?.get('balancer') === '1' ? 'old' : asked && RECOVERIES.includes(asked) ? asked : 'today') as Recovery,
   clutch: on('clutch'),
   carry: on('carry'),
   aimspoil: on('aimspoil'),

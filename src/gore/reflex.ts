@@ -11,6 +11,7 @@
  * is handed back at, so that the handover has little left to blend. Rigs are read through joint roles, so a missing limb is
  * just a limb nobody moves.
  */
+import type { Condition } from './between';
 import * as THREE from 'three';
 import { HoundBone, HumanoidBone as H, isLegRegion } from '../characters/rig';
 import { placeRecovery } from '../characters/bodyCollision';
@@ -65,7 +66,33 @@ export function giveOutChance(hurt: number, leg = 1): number {
   return clamp(t.giveOut * (hurt - 1 / 3) + (hurt >= t.painFrom ? t.weakLegGive * (1 - leg) : 0));
 }
 
+/**
+ * In between (`Reflex.shape`): how often an attempt gives out. A fresh man gets up; the worse he is, the more often an arm
+ * folds under him, whatever put him down.
+ */
+export function shapeGiveOut({ hurt, woozy }: Condition, leg = 1): number {
+  return clamp(0.6 * hurt + 0.4 * woozy + ReflexTuning.weakLegGive * (1 - leg) - 0.1, 0, 0.75);
+}
+
 export const ReflexTuning = {
+  /**
+   * In between, on his back and in a bad way (`turnFrom`, 0..1), he turns over onto his front before he pushes: at `turnSpin`
+   * rad/s, for no longer than `turnSeconds`, then lies there `turnRest` s. A man in good shape sits straight up.
+   */
+  /**
+   * In between, rounds do not keep him down for good: past `pinned` s since he was put down they no longer cost him his wait,
+   * each time he has been knocked back it takes `stubborn` more to do it again, and he waits `shapeWait` s between tries.
+   */
+  pinned: 2.5,
+  stubborn: 0.9,
+  shapeWait: [0.25, 1] as readonly [number, number],
+  /** And no two tries of his go alike: how far up each gets, and how fast it goes from under him, s. */
+  shapeGiveAt: [0.3, 0.98] as readonly [number, number],
+  shapeSlump: [0.14, 0.5] as readonly [number, number],
+  turnFrom: 0.25,
+  turnSpin: 4.2,
+  turnSeconds: 1.1,
+  turnRest: [0.15, 0.5] as readonly [number, number],
   /** Seconds before muscles answer a hit. A body that reacts at once looks like it knew. */
   reaction: 0.07,
   /** Joint strength by role, 0..1, in each phase. Legs stay light: a strong leg on the floor props the body up. */
@@ -346,6 +373,12 @@ export class Reflex {
   /** Seconds left to go slack, or below zero while still alive. */
   dying = -1;
   private stage?: GroundLoad;
+  /** In between: what shape he is in, which has him turn over, give out and rest the way a man that hurt does. Null is today. */
+  shape: Condition | null = null;
+  /** Seconds left of turning over, which way, and that he has tried it since he last lay down. */
+  private turnLeft = 0;
+  private turnWay = 1;
+  private turned = false;
   /** Signed lead of the current get-up clip. Its trailing arm stays down longer. */
   private lead = 0;
   private post = 0;
@@ -383,6 +416,9 @@ export class Reflex {
   private guardEnd = -1;
   /** How far up this attempt gives out (`progress`), or Infinity if it will not. */
   private giveAt = Infinity;
+  /** In between, how far up the last one got; and how long this one takes to go from under him. */
+  private gaveAt = -1;
+  private slumpFor = ReflexTuning.slumpSeconds;
   /** Seconds since it gave out, or -1 while it is still trying. */
   private slump = -1;
   /** Knocked back down by a hit, so the slump is all there at once. */
@@ -581,7 +617,7 @@ export class Reflex {
       return;
     }
     if (this.phase === 'gather' && strength >= ReflexTuning.strikeBack) this.enter('lying');
-    if (this.phase === 'lying') this.time = Math.max(0, this.time - strength * ReflexTuning.strikeWait);
+    if (this.phase === 'lying' && !(this.shape && this.age > ReflexTuning.pinned)) this.time = Math.max(0, this.time - strength * ReflexTuning.strikeWait);
   }
 
   /** A blast has it in the air again. */
@@ -674,7 +710,9 @@ export class Reflex {
     this.phase = phase;
     this.time = 0;
     if (phase !== 'gather') this.pushed = false;
+    if (phase !== 'lying') this.turnLeft = 0;
     if (phase === 'fall') {
+      this.turned = false;
       this.stage = undefined;
       this.roomAt = 0;
       this.ceiling = null;
@@ -733,6 +771,13 @@ export class Reflex {
     if (this.age < this.roomAt && (!lid || (lid.isValid() && lid.isEnabled() && !lid.isSensor()))) return;
     this.kind = this.pickGetUp();
     if (Recovery.rise && this.kind !== 'crawl' && humanChain(this.rag.source.rig) && !this.hasRoom()) return;
+    if (this.shape && this.kind === 'supine' && !this.turned && Math.max(this.shape.hurt, this.shape.woozy) > ReflexTuning.turnFrom && this.canPush()) {
+      // Over the side of the arm with the gun, or his own better one: the other reaches across.
+      this.turned = true;
+      this.turnLeft = ReflexTuning.turnSeconds;
+      this.turnWay = this.anim.rightHandBusy ? -1 : balanceTraits(this.rag.source.root).side;
+      return;
+    }
     this.enter(STRUGGLE_PASS && this.kind !== 'crawl' && this.anim.poseGetUpAt && this.canPush() ? 'struggle' : 'gather');
   }
 
@@ -769,8 +814,15 @@ export class Reflex {
     this.rolled = false;
     this.targetPush(rng.random() < 0.5 ? 1 : -1);
     // The last try gets there unless something stops it.
-    const failing = this.tries < t.maxTries && rng.random() < giveOutChance(this.hurt, this.muscle.weakestLeg().strength);
-    this.giveAt = failing ? lerp(t.giveAt[0], t.giveAt[1], rng.random()) : Infinity;
+    const failing = this.tries < t.maxTries && rng.random() < (this.shape ? shapeGiveOut(this.shape, this.muscle.weakestLeg().strength) : giveOutChance(this.hurt, this.muscle.weakestLeg().strength));
+    const at = this.shape ? t.shapeGiveAt : t.giveAt;
+    this.giveAt = failing ? lerp(at[0], at[1], rng.random()) : Infinity;
+    // One after another they are well apart, whatever the dice say.
+    if (this.shape && failing) {
+      if (Math.abs(this.giveAt - this.gaveAt) < 0.25) this.giveAt = this.gaveAt > 0.64 ? this.gaveAt - 0.35 : this.gaveAt + 0.35;
+      this.gaveAt = this.giveAt;
+    }
+    this.slumpFor = this.shape ? lerp(t.shapeSlump[0], t.shapeSlump[1], rng.random()) : t.slumpSeconds;
   }
 
   private targetPush(fallback: number): void {
@@ -808,8 +860,9 @@ export class Reflex {
     const t = ReflexTuning;
     if (this.slump >= 0) {
       this.slump += dt;
-      if (this.slump >= t.slumpSeconds) {
-        this.lie = lerp(t.retryWait[0], t.retryWait[1], this.muscle.random());
+      if (this.slump >= this.slumpFor) {
+        const wait = this.shape ? t.shapeWait : t.retryWait;
+        this.lie = lerp(wait[0], wait[1], this.muscle.random());
         this.enter('lying');
       }
       return;
@@ -877,7 +930,7 @@ export class Reflex {
     this.stun = Math.max(0, this.stun - ReflexTuning.stunFade * dt);
     // Under less gravity a body lands slower from the same height, by the same share as it is thrown.
     if (rag.thud / rag.mass > ReflexTuning.stunThud * rag.throwScale) this.stun = 1;
-    if (this.blow >= ReflexTuning.struggleKnock && (this.phase === 'struggle' || this.pushed) && this.slump < 0) this.giveIn(true);
+    if (this.blow >= ReflexTuning.struggleKnock * (this.shape ? 1 + ReflexTuning.stubborn * this.knocks : 1) && (this.phase === 'struggle' || this.pushed) && this.slump < 0) this.giveIn(true);
     this.blow *= Math.exp(-ReflexTuning.knockFade * dt);
     this.support(hips, dt);
     this.advance(hips, dt);
@@ -922,6 +975,7 @@ export class Reflex {
     else if (this.phase === 'lying') {
       this.poseLying(chest);
       if (this.rollLeft > 0 && this.dying < 0) this.rolling(dt);
+      else if (this.turnLeft > 0 && this.dying < 0) this.turning(chest, dt);
     }
     else if (this.phase === 'struggle') {
       if (this.slump < 0) this.poseStruggle();
@@ -942,6 +996,30 @@ export class Reflex {
       this.rollWay = -this.rollWay;
     }
     if (this.rollIn > t.rollEvery - t.rollPush) this.muscle.roll(this.rollWay * t.rollSpin * this.rag.throwScale, this.groundY);
+  }
+
+  /** Turning over onto his front, on his own muscles' say: the far arm goes across, the hips and chest follow it. */
+  private turning(chest: RagPart, dt: number): void {
+    const t = ReflexTuning;
+    const over = _front.y < -0.55;
+    this.turnLeft -= dt;
+    if (over || this.turnLeft <= 0) {
+      this.turnLeft = 0;
+      this.lie = this.time + lerp(t.turnRest[0], t.turnRest[1], this.shape ? Math.max(this.shape.hurt, this.shape.woozy) : 0);
+      return;
+    }
+    const gone = t.turnSeconds - this.turnLeft;
+    const go = smoothstep(0.1, 0.4, gone) * smoothstep(-0.7, -0.2, _front.y);
+    if (go > 0.05) this.muscle.roll(this.turnWay * t.turnSpin * go * this.rag.throwScale, this.groundY);
+    for (const arm of this.arms) {
+      // Rolling to his left the right arm goes over, and the left one lies out of the way over his head.
+      const across = arm.side === -this.turnWay;
+      _b.copy(chest.p).addScaledVector(_left, -arm.side * 0.42).addScaledVector(_front, 0.3);
+      if (across) this.blendReach(arm, _b, smoothstep(0, 0.3, gone));
+    }
+    const far = this.legs.find(l => l.side === -this.turnWay);
+    // The far knee comes up and over with it.
+    if (far) this.pose(far, 0.9 * smoothstep(0, 0.3, gone), 1.1 * smoothstep(0, 0.3, gone));
   }
 
   private look(chest: RagPart, dt: number): void {
@@ -1040,7 +1118,7 @@ export class Reflex {
       return;
     } else if (this.phase === 'lying') {
       const calm = hips.v.length() < t.gatherSpeed || this.time > this.lie + t.gatherPatience;
-      if (this.dying < 0 && !this.kept && !this.seize?.active && this.time > this.lie && calm) this.rise();
+      if (this.dying < 0 && !this.kept && !this.seize?.active && this.time > this.lie && calm && this.turnLeft <= 0) this.rise();
     } else if (this.phase === 'struggle') {
       // Dead, it gets no further up and is not handed back.
       if (this.dying < 0) {
@@ -1547,7 +1625,7 @@ export class Reflex {
     const awake = smoothstep(0, t.reaction * 2, this.age - t.reaction);
     const scale = stunned * fading * (this.plank ? 1 : awake);
     // Giving out: the arms go first and the rest goes back to lying. Knocked down, all at once.
-    const sag = this.slump < 0 ? 0 : this.knocked ? 1 : smoothstep(0, t.slumpSeconds, this.slump);
+    const sag = this.slump < 0 ? 0 : this.knocked ? 1 : smoothstep(0, this.slumpFor, this.slump);
     const parts = this.rag.parts;
     const g = this.rag.gravity;
     const seizeActive = this.seize?.active === true;

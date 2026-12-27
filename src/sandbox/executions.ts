@@ -11,6 +11,7 @@
  *     &weapon=<id>&energy=<0|1>&armed=<0|1>&behind=<0|1>&facing=<radians>
  *
  *   state   stand: mortally wounded on his feet; kneel: surrendered; cower; panic; floor: floored; downed: ragdoll; fours: braced get-up
+ *   pose    the posture he waits in, over his state's own (`state=panic&pose=cower`, `state=floor&pose=floorFire`, `state=flee&pose=panicRunLeft`)
  *   air     triggers the real Crouch dive. `facing` sets the soldier's yaw in radians and overrides `behind`.
  *   cam     fp: the player's view; side: a fixed camera 2.4 m to the player's right of the midpoint, 1.3 m up, at the midpoint
  *   wall    a wall 0.6 m behind him and one 0.6 m behind the player        stair  him one 0.3 m step up
@@ -124,6 +125,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
     ctx.weapons.fitMod?.('swordEnergy', true);
   }
   const armed = params.get('armed') === '1';
+  const wears = params.get('pose') as PostureName | null;
   /** Turned away: the player is at his back, or at the feet of a man on the floor. */
   const away = params.get('behind') === '1';
   const airYaw = Number(params.get('facing') ?? (away ? Math.PI : 0));
@@ -269,7 +271,10 @@ export default async function executions(params: URLSearchParams): Promise<void>
     e.scriptedNpc = !awake && !(phys && frames >= HOLD_FRAMES);
     // Stands where he was put (the Test Range's dummy rule): his brain runs, his feet do not walk in place.
     e.dummy = true;
-    e.mode = 'hold';
+    // On the floor his posture says what he is doing there (`worn`): moving, or still with a pistol or without.
+    e.mode = wears?.startsWith('floorCrawl') ? 'point' : 'hold';
+    if (wears?.startsWith('floorCrawl')) s.injuries.limp = wears === 'floorCrawlRight' ? -1 : 1;
+    if (wears === 'floorFire') s.weapon = 'sidearm';
     e.position.copy(victimAt);
     e.velocity.set(0, 0, state === 'flee' ? -6 : 0);
     e.yaw = state === 'air' ? airYaw : away || state === 'back' || state === 'flee' ? Math.PI : facing;
@@ -287,7 +292,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
       }
     }
     // A prisoner, cowering, or fleeing man holds his state's posture as in the game.
-    if (state === 'kneel' || state === 'cower' || state === 'flee') pose(e, POSTURE[state]);
+    if (wears || state === 'kneel' || state === 'cower' || state === 'flee') pose(e, wears ?? POSTURE[state]);
     // Friends hold still too, facing him, so every picture is the same.
     for (const f of friends) {
       f.e.scriptedNpc = true;
@@ -364,7 +369,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
       o.dropShield(s);
       e.shield = false;
     }
-    pose(e, POSTURE[st]);
+    pose(e, wears ?? POSTURE[st]);
   };
   putInState(state);
 

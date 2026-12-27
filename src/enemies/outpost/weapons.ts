@@ -14,7 +14,7 @@ import type { Enemy } from '../Enemy';
 import type { AiWorld } from '../aiWorld';
 import { aimRound, interceptPoint, missRadius } from './aim';
 import { AIM_BY_STATE } from './morale';
-import { soldierOf, type Soldier } from './soldier';
+import { calm, soldierOf, type Soldier } from './soldier';
 
 /** Metres of scatter per metre of range when firing on a position, not a target. */
 const SUPPRESS_SCATTER = 0.035;
@@ -50,7 +50,7 @@ export const atFoe = (s: Soldier): boolean => !s.blind && s.foe !== null && s.fo
 /** Weapon up, rounds left, nerve holding, and something to shoot at: the player, an ally, or a position the squad wants kept down. */
 export const canFire = (e: Enemy): boolean => {
   const s = soldierOf(e);
-  return !!s && s.fighting && !s.silent && s.weapon === 'primary' && s.exposed && s.mag > 0 && s.reloadUntil === 0 && hasGun(e) && (s.sees || s.suppressing || s.blind || atFoe(s)) && !heldBack(s);
+  return !!s && s.fighting && calm(s) && !s.silent && s.weapon === 'primary' && s.exposed && s.mag > 0 && s.reloadUntil === 0 && hasGun(e) && (s.sees || s.suppressing || s.blind || atFoe(s)) && !heldBack(s);
 };
 
 /** Keeps on-foot range identical while unlocking extended AA/AT engagement range against aircraft and vehicles. */
@@ -65,13 +65,13 @@ export const withinFootRange = (e: Enemy, footMax: number): boolean => {
 /** The same, but only on a target he can see. Rockets and sniper rounds are too few to spend on a guess. */
 export const canAim = (e: Enemy): boolean => {
   const s = soldierOf(e);
-  return !!s && s.fighting && !s.silent && s.weapon === 'primary' && s.exposed && s.sees && s.mag > 0 && s.reloadUntil === 0 && hasGun(e) && !heldBack(s);
+  return !!s && s.fighting && calm(s) && !s.silent && s.weapon === 'primary' && s.exposed && s.sees && s.mag > 0 && s.reloadUntil === 0 && hasGun(e) && !heldBack(s);
 };
 
 /** The same, for a shotgun or a rocket, which are spent on an ally he can see as readily as on the player. */
 export const canAimFoe = (e: Enemy): boolean => {
   const s = soldierOf(e);
-  return !!s && s.fighting && !s.silent && s.weapon === 'primary' && s.exposed && (s.sees || atFoe(s)) && s.mag > 0 && s.reloadUntil === 0 && hasGun(e) && !heldBack(s);
+  return !!s && s.fighting && calm(s) && !s.silent && s.weapon === 'primary' && s.exposed && (s.sees || atFoe(s)) && s.mag > 0 && s.reloadUntil === 0 && hasGun(e) && !heldBack(s);
 };
 
 /** Turns him on the ally for the shot. The arm pose follows the same target. */
@@ -83,7 +83,7 @@ export function faceFoe(e: Enemy, s: Soldier): void {
 /** One hand and a pistol: on his feet with a target, or from the floor if it comes close enough. */
 const canFireSidearm = (e: Enemy): boolean => {
   const s = soldierOf(e);
-  if (!s || s.silent || s.weapon !== 'sidearm' || s.mag <= 0 || s.reloadUntil > 0) return false;
+  if (!s || !calm(s) || s.silent || s.weapon !== 'sidearm' || s.mag <= 0 || s.reloadUntil > 0) return false;
   return s.downed ? !e.downed && s.sees : s.fighting && s.exposed && s.sees && !heldBack(s);
 };
 
@@ -419,7 +419,7 @@ export const grenade: AttackDef = {
   weight: 10,
   requires: e => {
     const s = soldierOf(e);
-    return !!s && s.fighting && !s.silent && s.throwKind !== null && e.maim.arms > 0;
+    return !!s && s.fighting && calm(s) && !s.silent && s.throwKind !== null && e.maim.arms > 0;
   },
   begin(e, w) {
     const s = soldierOf(e)!;
@@ -456,15 +456,20 @@ export function dropGrenade(e: Enemy, w: AiWorld): void {
   w.ctx.audio.play('grenade_pin', { position: e.center, volume: 0.8 });
 }
 
+const canStrike = (e: Enemy): boolean => {
+  const s = soldierOf(e);
+  return !!s && s.fighting && calm(s) && !s.silent;
+};
+
 /** Riot officers still bash. It is the one melee a soldier does on purpose, and it needs the shield. */
 const shieldBash = melee({
   name: 'bash', reach: 2.7, damage: 16, windup: 0.45, knock: 11, anim: 'attackHeavy', cooldown: [1.6, 2.4],
-  requires: e => e.shield && e.shieldBroken <= 0 && e.maim.legs > 0 && !!soldierOf(e)?.fighting && !soldierOf(e)?.silent,
+  requires: e => e.shield && e.shieldBroken <= 0 && e.maim.legs > 0 && canStrike(e),
 });
 
 /** Get inside a rifle's reach and it comes round at your jaw. Closing on these men is not free. */
 export const buttStroke = melee({
-  name: 'butt', reach: 2.6, damage: 20, windup: 0.45, anim: 'attackHeavy', knock: 9, cooldown: [1.8, 2.8], requires: e => e.maim.legs > 0 && e.maim.arms > 0 && !!soldierOf(e)?.fighting && !soldierOf(e)?.silent,
+  name: 'butt', reach: 2.6, damage: 20, windup: 0.45, anim: 'attackHeavy', knock: 9, cooldown: [1.8, 2.8], requires: e => e.maim.legs > 0 && e.maim.arms > 0 && canStrike(e),
 });
 
 const LOADOUT: Partial<Record<EnemyId, readonly AttackDef[]>> = {

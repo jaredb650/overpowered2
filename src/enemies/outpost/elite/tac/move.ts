@@ -54,6 +54,9 @@ class Avoid implements Exposure {
 }
 
 const wear = (e: Enemy, t: TacticsState, p: PostureName): void => {
+  // Theirs are words for a fight: low is on one knee with the gun up, and nobody on this team stands easy in one.
+  if (p === 'crouch') p = 'kneelFire';
+  else if (p === 'stand') p = 'ready';
   if (t.worn === p) return;
   t.worn = p;
   pose(e, p);

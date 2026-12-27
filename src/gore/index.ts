@@ -50,10 +50,15 @@ import { isBlunt } from '../weapons/mattock';
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayNearSphere } from './raycast';
 import { Reflex, ReflexTuning } from './reflex';
 import { fencingSideFromHit, rollHeadshotSeize, SeizeTuning, type SeizeOptions } from './seize';
+import { balanceTraits } from './balanceTraits';
+import { Between, type Condition } from './between';
+import { keepGunUp } from './gunFloor';
+import { Legs } from './legs';
 import { Stand, StandTuning, strengthBudget } from './stand';
 import { DynamicBalancer } from './balancer';
 import { Crawler } from './crawl';
-import { HUMAN_MASS, markSevered, markSubtree, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
+import { HUMAN_HEIGHT, HUMAN_MASS, markSevered, markSubtree, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
+import { humanChain } from './selfContact';
 import { epochOf, SliceField, type Half, type SliceSpillEvent } from './sliced';
 import type { CleaveHold } from './cleave';
 import { revealCut } from './peel';
@@ -502,6 +507,9 @@ const _flingPush = new THREE.Vector3();
 const _flingV = new THREE.Vector3();
 const _tugV = new THREE.Vector3();
 
+/** In between: seconds after his get-up has played in which a man taken back onto his muscles is still finding his balance. */
+const UP_SECONDS = 4;
+
 class Knockdown implements DownedBody {
   readonly center = new THREE.Vector3();
   standing = false;
@@ -796,6 +804,8 @@ export class Gore implements GoreSystem {
   private ready = false;
   /** How each character was last given back (`handedBack`). */
   private readonly back = new Map<CharacterInstance, 'clip' | 'stand' | 'crawl'>();
+  /** In between: when a body last got up off the floor. */
+  private readonly upAt = new WeakMap<CharacterInstance, number>();
   /** The dead at rest: heaps, pushing them aside, and the caps (mess.ts). */
   readonly mess: MessField;
   /** Old and distant bodies, baked into one mesh (far.ts), and what each needs to be stood up again. */
@@ -1552,7 +1562,7 @@ export class Gore implements GoreSystem {
     const stumble = options.stumble;
     const strength = options.strength;
     if (stumble?.budget !== undefined) {
-      stand.budget = Math.min(stand.budget, stumble.budget * (strength ? strengthBudget(strength, (options.painSensitivity ?? down.hurt) >= ReflexTuning.painFrom) : 1));
+      stand.budget = Math.min(stand.budget, stumble.budget * (stand.between?.temper.grit ?? 1) * (strength ? strengthBudget(strength, (options.painSensitivity ?? down.hurt) >= ReflexTuning.painFrom) : 1));
       stand.reel(true);
       return false;
     }
@@ -1628,6 +1638,12 @@ export class Gore implements GoreSystem {
       for (let i = 0; i < n; i++) {
         const at = drive.pinAt[i];
         if (!at) continue;
+        // His own steps have found their floor.
+        if (drive.legs && drive.legs.on > 0) {
+          drive.floorTo[i] = 0;
+          drive.floorRay[i * 3] = NaN;
+          continue;
+        }
         const k = i * 3;
         const was = drive.floorRay;
         if (Math.abs(was[k]! - at.x) < 0.03 && Math.abs(was[k + 1]! - at.z) < 0.03 && Math.abs(was[k + 2]! - y) < 0.02) continue;
@@ -1698,7 +1714,7 @@ export class Gore implements GoreSystem {
           this.push(rag, i.bone, i.point, i.impulse, 0, i.torque);
           // On its muscles and led (stage 4b), the part it struck goes loose for a moment.
           const st = StandTuning;
-          if (stumble.stand.led && st.limbSlack > 0) muscle?.slacken(i.bone, Math.min(st.limbSlackMost, st.limbSlack + st.limbSlackPerDv * dv));
+          if (stumble.stand.led && st.limbSlack > 0) muscle?.slacken(i.bone, Math.min(st.limbSlackMost, st.limbSlack + st.limbSlackPerDv * dv), dv);
           stumble.carry(_v.copy(i.impulse).divideScalar(force), dv);
           muscle?.jolt(i.bone, i.point, _v.copy(i.impulse).divideScalar(force), joltOf(force, rag.info.mass), options.react?.burst);
         } else if (stumble && force > 0) {
@@ -1729,8 +1745,21 @@ export class Gore implements GoreSystem {
     return drive?.alive && drive.stand?.led ? drive : null;
   }
 
+  /** Where his owner would have him fall (`movement.ts`, `STEP_DOWN`): it reads the map's own floors, so this does. */
+  private readonly edge = (x: number, y: number, z: number): boolean => y - (this.ctx.world?.nav?.groundHeight?.(x, y + 1.15, z) ?? y) > 0.85;
+
   stanceTravel(char: CharacterInstance, dt: number, pushedX: number, pushedZ: number, step: THREE.Vector3): void {
-    this.ledDrive(char)?.stance?.travel(dt, pushedX, pushedZ, step);
+    const drive = this.ledDrive(char);
+    if (!drive?.legs?.travel(dt, pushedX, pushedZ, step, this.edge)) drive?.stance?.travel(dt, pushedX, pushedZ, step);
+  }
+
+  feel(char: CharacterInstance, condition: Condition, hurt: number, rise: number): void {
+    const b = this.owned.get(char);
+    const reflex = b?.rag?.muscle?.reflex;
+    if (!b?.down || !reflex) return;
+    b.down.hurt = reflex.hurt = hurt;
+    b.down.rise = rise;
+    reflex.shape = { hurt: condition.hurt, woozy: condition.woozy };
   }
 
   steer(char: CharacterInstance, at: THREE.Vector3, yaw: number, reeling: boolean): void {
@@ -1759,11 +1788,41 @@ export class Gore implements GoreSystem {
     if (stand) stand.keep = keep;
   }
 
-  loosen(char: CharacterInstance, rest: number, shake: number): void {
-    const stand = this.ledDrive(char)?.stand;
-    if (!stand) return;
+  loosen(char: CharacterInstance, rest: number, shake: number, condition?: Condition | null): void {
+    const drive = this.ledDrive(char);
+    const stand = drive?.stand;
+    if (!drive || !stand) return;
     stand.rest = clamp(rest);
     stand.shake = clamp(shake);
+    if (condition && DevFlags.recovery === 'between') {
+      let fresh = false;
+      // Taken by the hit itself, a frame ago: what that did to it counts.
+      if (!stand.between) {
+        stand.between = new Between(balanceTraits(char.root).side);
+        if (stand.since < StandTuning.rampSeconds) stand.between.hit(stand.loose, 0);
+        fresh = true;
+      }
+      stand.between.feel(condition, balanceTraits(char.root).latency);
+      const rag = this.owned.get(char)!.rag!;
+      const reflex = rag.muscle!.reflex;
+      if (reflex) reflex.lie = Math.max(reflex.lie, stand.between.temper.lie);
+      if (!drive.legs && humanChain(char.rig) && rag.muscle!.footCount === 2) {
+        drive.legs = new Legs(drive, rag, stand, Math.floor(Math.random() * 1e9), char.rig.height / HUMAN_HEIGHT);
+      }
+      // Just up off the floor, he has not got his balance yet: it comes back on steps of his own, not in one frame.
+      if (fresh && this.ctx.time.elapsed - (this.upAt.get(char) ?? -Infinity) < UP_SECONDS) {
+        this.upAt.delete(char);
+        const bad = Math.max(condition.hurt, condition.woozy);
+        stand.between.hit(lerp(0.1, 0.5, bad), 0);
+        const push = lerp(0.14, 0.42, bad);
+        const way = yawOf(char.root.quaternion) + (Math.random() - 0.5) * lerp(1, 4, condition.woozy);
+        drive.legs?.hit(Math.sin(way) * push, Math.cos(way) * push);
+      }
+    } else {
+      stand.between = null;
+      drive.legs?.restore();
+      drive.legs = null;
+    }
   }
 
   /**
@@ -2351,6 +2410,7 @@ export class Gore implements GoreSystem {
     root.updateMatrixWorld(true);
     char.anim.getUp?.(reflex.kind, b.down!.rise, b.down!.hurt, reflex.startU);
     this.back.set(char, reflex.kind === 'crawl' ? 'crawl' : 'clip');
+    if (reflex.shape) this.upAt.set(char, this.ctx.time.elapsed + b.down!.rise);
   }
 
   /**
@@ -7165,6 +7225,11 @@ export class Gore implements GoreSystem {
         walked.sampledThisFrame = false;
       }
       rag.drive();
+      rag.muscle?.collapse?.legs?.draw();
+      if (DevFlags.recovery === 'between' && b.down && (rag.muscle?.collapse?.legs || rag.muscle?.reflex?.shape)) {
+        keepGunUp(b.char.bones, (b.char as { muzzle?: THREE.Object3D | null }).muzzle, rag.muscle.collapse?.stand?.led ? rag.muscle.collapse.ghost.y : rag.muscle.reflex!.groundY);
+      }
+      b.char.anim.settleGun?.();
       if (b.holding) this.fallen(b, now);
       if (dt > 0 && stepped) {
         rag.measure(dt, t.calmSpeed, t.calmSpin);

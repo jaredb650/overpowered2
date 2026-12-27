@@ -198,8 +198,8 @@ describe('the braced posture: on his hands and knees, holding himself up', () =>
     expect(m.anim.plantAt(1, out)).toBe(false);
   });
 
-  it('every posture in the table but braced leaves the new numbers at nothing', () => {
-    for (const name of ['stand', 'crouch', 'cover', 'kneel', 'cower', 'handsUp', 'downed', 'cuffed', 'burning'] as const) {
+  it('the postures of a man who is not afraid leave the new numbers at nothing', () => {
+    for (const name of ['stand', 'crouch', 'cover', 'kneel', 'handsUp', 'downed', 'cuffed', 'burning'] as const) {
       const s = postureShape(name);
       expect([s.fours, s.breath, s.quake, s.turn]).toEqual([0, 0, 0, 0]);
     }

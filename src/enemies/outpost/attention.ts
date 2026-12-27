@@ -2,6 +2,7 @@
  * All points are snapshots. A sound, glimpse or a shout never follows its source. */
 import * as THREE from 'three';
 import { clamp, damp, wrapAngle } from '../../core/math';
+import { FEAR_POSTURES } from '../../characters/animation/postures';
 import { personalityOf } from './chatter/personality';
 import type { Soldier } from './soldier';
 
@@ -19,6 +20,8 @@ export class Attention {
   pitch = 0;
   tilt = 0;
   brace = 0;
+  /** 0..1 how close the player is to a man too frightened to fight: he shrinks from him. Looks only. */
+  near = 0;
   scan = 0;
   coverUntil = 0;
 
@@ -27,7 +30,7 @@ export class Attention {
     this.point.set(0, 0, 0);
     this.until = this.speakingUntil = this.coverUntil = 0;
     this.startledAt = this.speakingAt = -99;
-    this.yaw = this.pitch = this.tilt = this.brace = this.scan = 0;
+    this.yaw = this.pitch = this.tilt = this.brace = this.near = this.scan = 0;
   }
 
   attend(cue: Exclude<Cue, 'none'>, at: THREE.Vector3, now: number): void {
@@ -85,11 +88,16 @@ export class Attention {
         pitch += w * (0.11 * Math.sin(Math.min(t * 10, Math.PI)) + 0.035 * Math.sin(t * 14));
         tilt += w * side * (who === 'wiseguy' ? 0.13 : 0.055);
       }
+    } else if (s.fate === 'flee' && !s.released && !e.downed) {
+      // Broken, he only flinches at each shot near him.
+      const duck = clamp(1 - (now - this.startledAt) / 0.55);
+      brace = Math.max(duck * duck, clamp(e.pressure) * 0.7);
     }
     this.yaw = damp(this.yaw, yaw, 12, dt);
     this.pitch = damp(this.pitch, pitch, 13, dt);
     this.tilt = damp(this.tilt, tilt, 10, dt);
     this.brace = damp(this.brace, brace, brace > this.brace ? 24 : 6, dt);
+    this.near = damp(this.near, FEAR_POSTURES.has(s.posture) ? clamp((8 - e.dist) / 4.5) : 0, 4, dt);
     this.scan = searching ? this.yaw : 0;
   }
 }

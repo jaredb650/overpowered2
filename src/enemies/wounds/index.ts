@@ -28,7 +28,7 @@ import type { Enemy } from '../Enemy';
 import type { EnemyManager } from '../EnemyManager';
 import { FEAR } from '../outpost/morale';
 import type { Outpost } from '../outpost';
-import { pose, soldierOf, type Soldier } from '../outpost/soldier';
+import { pose, soldierOf, terrified, worn, type Soldier } from '../outpost/soldier';
 import { crawlOn } from './crawl';
 import { Injuries } from './injuries';
 import { bladeSoak } from '../../gore/bladeGash';
@@ -36,6 +36,7 @@ import { bursts, RINGING, SIDEARM_MAG, WoundTuning as T, ZONES, type Condition, 
 import { Sidearms } from './sidearm';
 import { dripTrail } from './trail';
 import { DevFlags } from '../../core/devflags';
+import { legsDecide } from '../reactions';
 import { SHAMBLE_SPEED, SURVIVOR_CRAWLS } from '../slowBurn';
 import { resolveZone, type ZoneHit } from './zones';
 
@@ -220,14 +221,13 @@ export class WoundSystem {
     this.record(s, b, zone, hit.side, d, share, amount);
     this.mark(s, b, zone, d);
     const rule = ZONES[zone];
-    if (rule.hunches) pose(s.e, 'stand');
     if (rule.disables) this.loseLimb(s, b, hit.side, rule.disables);
     if (legs) {
       this.manager.model.updateMaim(s.e);
       if (b.legDestroyed) {
         b.legGone = true;
         this.floor(s, b);
-      } else this.fallDue = b.count > 1 && chance(LIMP_THEN_FALL);
+      } else this.fallDue = b.count > 1 && !legsDecide(s.e) && chance(LIMP_THEN_FALL);
     }
     if (rule.floors) this.floor(s, b);
     else if ((rule.mortal && !elite) || fatal) this.goMortal(s, b);
@@ -565,7 +565,7 @@ export class WoundSystem {
     e.health = Math.max(e.health, health);
     this.o.setDowned(e, false);
     this.manager.model.updateMaim(e);
-    pose(e, 'stand');
+    pose(e, terrified(s) ? 'panicRun' : 'stand');
     this.manager.model.standUp(e);
     this.rearm(s, b);
     this.syncBody(s, b);
@@ -611,6 +611,8 @@ export class WoundSystem {
     dripTrail(e, b, this.w, now);
     this.voice(s, b, now);
     this.syncBody(s, b);
+    // A wound that has just come, gone or changed shows at once, whatever he was last told to do.
+    if (worn(s, s.asked) !== s.posture) pose(e, s.asked);
   }
 
   private tickStanding(s: Soldier, b: Injuries, now: number): void {
@@ -649,6 +651,8 @@ export class WoundSystem {
   }
 
   private stumble(e: Enemy, strength: number, b: Injuries): void {
+    // On legs of his own he weaves by himself, and a shove a second would only knock him down (gore/footwork.ts).
+    if (legsDecide(e)) return;
     _dir.set(Math.sin(e.yaw) + rand(-0.9, 0.9), 0, Math.cos(e.yaw) + rand(-0.9, 0.9)).normalize();
     this.manager.model.stagger(e, 0.3 + strength * 0.4, _dir, strength, b.held?.bone ?? B.spine, 0.9);
   }
@@ -722,7 +726,8 @@ export class WoundSystem {
     const armZone = w.zone === 'arm' || w.zone === 'hand' || w.zone === 'shoulder';
     const useRight = clutchHand !== undefined ? clutchHand < 0 : (armZone && w.side > 0);
     this.w.ctx.gore.clutchWound?.(e.char, w.bone, useRight ? B.handR : B.handL, useRight ? B.foreArmR : B.foreArmL);
-    e.char.anim.holdWound?.(w.bone, _v.set(w.x, w.y, w.z).applyMatrix4(bone.matrixWorld), HOLD_SECONDS);
+    // The hand goes back to the gun for a burst, and to the wound after it. What the pressure does for him stays as it was.
+    e.char.anim.holdWound?.(w.bone, _v.set(w.x, w.y, w.z).applyMatrix4(bone.matrixWorld), e.attack && !b.floored ? 0 : HOLD_SECONDS);
   }
 
   /** What the eye gets: an artery beats, and a lung comes up through the mouth. */
@@ -778,7 +783,7 @@ export class WoundSystem {
     const stumps = e.char.severed.size > 0 ? this.stumpBleed(e) : 0;
     e.bleed = b.floored || b.condition === 'mortal' ? 0 : (b.bleed + stumps) * e.maxHealth;
     // A body gore has alive goes on as weak as he is.
-    if (e.downed) this.w.ctx.gore.setStrength(e.char, this.manager.model.strengthOf(e));
+    if (e.downed || legsDecide(e)) this.w.ctx.gore.setStrength(e.char, this.manager.model.strengthOf(e));
   }
 
   private stumpBleed(e: Enemy): number {

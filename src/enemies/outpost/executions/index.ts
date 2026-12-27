@@ -42,7 +42,7 @@ import { lookup } from '../../../audio/catalog';
 import type { AiWorld } from '../../aiWorld';
 import { finishAttack } from '../../brain';
 import type { Enemy } from '../../Enemy';
-import { soldierOf, type Soldier } from '../soldier';
+import { COWERS, soldierOf, type Soldier } from '../soldier';
 import type { DroppedWeapons } from '../dropped';
 import {
   INSTINCT_BYSTANDER_PUSH, INSTINCT_BYSTANDER_RADIUS, INSTINCT_HOMING_MAX_TIME,
@@ -97,6 +97,8 @@ const FOLLOW_MAX = 0.8;
 const WATCH: readonly number[] = [HB.head, HB.chest, HB.hips, HB.handL, HB.handR, HB.footL, HB.footR];
 /** Seconds he blends out of the pose he was in when a scene takes him. */
 const START_BLEND = 0.15;
+/** The same for a man curled up on the floor, who has furthest to come: up by the time the first hand is on him, and no sooner. */
+const COWER_BLEND = 0.24;
 /** Metrics: frames watched after the kill for the worst bone speed. */
 const AFTER_FRAMES = 5;
 /** Metrics: seconds the look is watched after a scene ends (`lookAfter`). */
@@ -774,7 +776,8 @@ export class Executions {
     out.released = s.released;
     out.cuffed = s.cuffed;
     out.collared = s.collared;
-    out.corner = s.corner;
+    // Down and covering his head he is cowering wherever he does it: behind his wall too, where his nerve has only gone for now.
+    out.corner = COWERS.includes(s.posture) ? 'cower' : s.corner;
     out.fake = s.fake;
     out.mortal = s.injuries.condition === 'mortal';
     // Never let an airborne gore-owned ragdoll fall through to scripted `floor`.
@@ -1550,7 +1553,7 @@ export class Executions {
       this.setPosture(run, -1);
       // Whatever his animation was doing (a gun up, a stride, a stumble, a pose gore handed back), he blends out of the pose
       // on his bones over START_BLEND rather than snapping to the scene's (S10).
-      e.char.anim.blendFrom?.(scene.air ? GLIDE_AIR : START_BLEND);
+      e.char.anim.blendFrom?.(scene.air ? GLIDE_AIR : state === 'cower' ? COWER_BLEND : START_BLEND);
     }
     scene.hooks?.begin?.(run.api);
     // Aerial props are in hand from the first frame. step() only crosses times strictly after zero.

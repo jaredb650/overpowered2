@@ -108,7 +108,7 @@ colour, and no second label.
 On begin (`start`): his bones are noted (metrics), gore gives him back if he is on his muscles (`giveBack`), his attack ends,
 `scriptedNpc`, `carried` and `pinned` are set, mode `hold`, velocity, push, reel and stagger zeroed, a `damageFilter` that lets
 only `execute_` sources through, `Soldier.executing = <id>` (a fumbling or waiting fake surrender ends). His animator blends out of
-whatever pose is on his bones over 0.15 s (`anim.blendFrom`), which also covers the hand-back from gore: the start jump went from
+whatever pose is on his bones over 0.15 s (`anim.blendFrom`; 0.24 s, `COWER_BLEND`, for a man curled up on the floor), which also covers the hand-back from gore: the start jump went from
 14 cm to 2.1 cm with it. The player is parked (untouchable), the gun holstered, both arms handed to `ExecHands`;
 `execution:start`.
 
@@ -254,6 +254,8 @@ the ground. `play()` calls `Executions.startOn`, the same checks as a completed 
   of the victim: a page's first kill compiles gore's shaders in real time while the frozen clock steps frames at once, and a
   picture then caught, in some runs, a dark smeared frame at the kill or a quarter second after (the look check's black frame at
   0.48 s). With the warm-up, 0 of 6 runs; without it, 4 of 6 kneeling and 3 of 6 cowering. It was never the scene.
+- `pose=<posture>`: the posture he waits in, over his state's own (`state=panic&pose=cowerPlead`, `state=floor&pose=floorFire`). A man curled up
+  counts as cowering wherever he does it (`manFacts`), so he is taken from his knees and not as a man on his feet.
 - `phys=1`: his brain on from the start, so he stands on his physics body (gore's led body) when the scene takes him.
 
 `metrics()` adds `frameMs`, `idleMs` (the 60 frames before the scene's first) and `worstMs` from the game's own per-frame CPU

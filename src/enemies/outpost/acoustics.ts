@@ -47,7 +47,7 @@ export function listenForWorldSounds(outpost: Outpost): void {
     outpost.reportSound(position, SOUND_RADIUS.explosion, true);
     const near = (radius + 5) ** 2;
     for (const s of outpost.soldiers) {
-      if (s.fighting && s.e.position.distanceToSquared(position) < near) s.attention.startledAt = w.now;
+      if ((s.fighting || s.fate === 'flee') && s.e.position.distanceToSquared(position) < near) s.attention.startledAt = w.now;
     }
   });
 }

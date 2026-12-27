@@ -23,11 +23,13 @@ import { balanceTraits } from './balanceTraits';
 import { Stance } from './stance';
 import { FootLoad } from './supportLoad';
 import { humanChain } from './selfContact';
+import type { Legs } from './legs';
 import { clamp, lerp, mulberry32, smoothstep } from '../core/math';
 import type { JointRole } from '../characters/rig';
 import { GRAVITY, OWN_BLAST } from '../physics/Physics';
 import type { Rag, RagPart } from './rag';
 import type { Reflex, ReflexLift } from './reflex';
+import { BetweenTuning, Give, type Condition } from './between';
 import { StandTuning, type Stand } from './stand';
 import { HUMAN_HEIGHT } from './rigInfo';
 import type { DynamicBalancer } from './balancer';
@@ -235,9 +237,15 @@ declare module '../core/contracts' {
     keepStanding?(char: CharacterInstance, keep: boolean): void;
     /**
      * A led body's owner, each frame (stage 4b): the strength it rests at, 0..1 (on fire, dazed: its strength comes back
-     * to this and sinks to it), and how much it shakes, 0..1. Nothing for a body gore does not have led.
+     * to this and sinks to it), and how much it shakes, 0..1. Nothing for a body gore does not have led. With a
+     * `condition` the body gets over hits the in-between way (`between.ts`), without one as it does today.
      */
-    loosen?(char: CharacterInstance, rest: number, shake: number): void;
+    loosen?(char: CharacterInstance, rest: number, shake: number, condition?: Condition | null): void;
+    /**
+     * In between, of a body on its way to the floor: the shape its owner says it is in, which has it turn over, give out and
+     * rest as a man that hurt does, and how badly hurt it counts as and how many seconds the end of its get-up takes.
+     */
+    feel?(char: CharacterInstance, condition: Condition, hurt: number, rise: number): void;
     /**
      * For an owner's own calls on the animator of a led body that read the root (`stumble`, `flinch`): the ragdoll has the
      * root at the hips and unturned, so it is put where the animation stands until `unpresent`. False, and nothing done,
@@ -636,6 +644,9 @@ export class JointMuscle {
    * drive is this much weaker, and it comes back over `StandTuning.limbSlackSeconds`.
    */
   slack = 0;
+  /** In-between (`between.ts`): how loose the hits on this part have left it, and how loose it is altogether this frame. */
+  give: Give | null = null;
+  loose = 0;
 }
 
 /** A volley in one simulation tick is a single impact. */
@@ -714,6 +725,8 @@ export class CollapseDrive {
   stand: Stand | null = null;
   /** One attempt per stagger, owned by the living balance drive. */
   handSupport?: HandSupport;
+  /** In between (`legs.ts`): the real steps, once a hit has given him his own legs. Null is today's body. */
+  legs: Legs | null = null;
   /** Closed-loop Euphoria/RDR2 dynamic balancer (`balancer.ts`), replacing open-loop ghost animation playback. */
   balancer: DynamicBalancer | null = null;
   /** Catching itself: where the animation has each foot and the chest (`MuscleState.readPins`), how fast it moves them, and whether each foot is in the air. */
@@ -788,6 +801,7 @@ export class CollapseDrive {
 
   /** A hit, in m/s on the whole body, taken by the feet. */
   carry(dir: THREE.Vector3, speed: number): void {
+    this.legs?.hit(dir.x * speed, dir.z * speed);
     if (this.stance) {
       this.stance.hit(dir, speed);
       return;
@@ -886,6 +900,9 @@ function liftForce(part: RagPart, y: number, target: number, l: ReflexLift, mass
   part.body.linvel(part.v);
   return clamp(l.force * clamp((target - y) / l.band) - l.damping * mass * part.v.y, 0, l.force);
 }
+
+/** In between: the share of the hips' own rate the hold on them has left at this looseness. */
+const hipsLoose = (level: number): number => (BetweenTuning.hipRate / MuscleTuning.hipRate) ** level;
 
 /** Metres in a frame past which a led body's owner has not walked it there but put it there (`CollapseDrive.steer`). */
 const LEAD_JUMP = 1.5;
@@ -1439,9 +1456,10 @@ export class MuscleState {
    */
   private holdParts(drive: CollapseDrive, dt: number): void {
     const parts = this.rag.parts;
-    const w = StandTuning.holdRate;
-    const z = StandTuning.holdDamping;
-    const scale = dt / (1 + 2 * z * w * dt + w * w * dt * dt);
+    let w = StandTuning.holdRate;
+    let z = StandTuning.holdDamping;
+    const held = dt / (1 + 2 * z * w * dt + w * w * dt * dt);
+    let scale = held;
     for (let i = 1; i < parts.length; i++) {
       const c = parts[i]!;
       const m = c.muscle!;
@@ -1453,6 +1471,15 @@ export class MuscleState {
       _d.copy(c.com).applyQuaternion(c.q).add(c.p);
       const at = drive.aimAt[i]!;
       const v = drive.aimV[i]!;
+      if (m.loose > 0) {
+        w = StandTuning.holdRate * (BetweenTuning.rate / StandTuning.holdRate) ** m.loose;
+        z = lerp(StandTuning.holdDamping, BetweenTuning.damping, m.loose);
+        scale = dt / (1 + 2 * z * w * dt + w * w * dt * dt);
+      } else {
+        w = StandTuning.holdRate;
+        z = StandTuning.holdDamping;
+        scale = held;
+      }
       _vec.x = (w * w * (at.x - _d.x) - 2 * z * w * (c.v.x - v.x)) * scale * firm * c.mass;
       _vec.y = (w * w * (at.y - _d.y) - 2 * z * w * (c.v.y - v.y)) * scale * firm * c.mass;
       _vec.z = (w * w * (at.z - _d.z) - 2 * z * w * (c.v.z - v.z)) * scale * firm * c.mass;
@@ -2101,6 +2128,12 @@ export class MuscleState {
       balance.tilt = _a.angleTo(_b);
     }
     balance.gap = parts[0]!.p.distanceTo(drive.hipsAt);
+    const own = drive.legs?.carrying ? drive.legs.walk : null;
+    if (own) {
+      // On his own legs he goes over when they cannot reach or cannot hold him, and for nothing else but being torn off them.
+      balance.err = Math.hypot(own.offX, own.offZ) / (s.stepReach * scale);
+      if (own.lost && !told) return own.lost;
+    }
     // Catching itself, not on a frame that ran long: the animation has moved on by all of it and physics by four steps at
     // most, and a body that might have caught itself would be read as left behind. Six at once all went over on one hitch.
     if (!stand || dt <= s.slowFrame) {
@@ -2109,16 +2142,16 @@ export class MuscleState {
         // Led and out of any stagger (stage 4b), its weight off its feet is its animation's (a lunge, a stop at a run, a
         // shove from the crowd it walks in) and the hold and pins carry it: what fells it is its hips or chest leaving the
         // animation's, below, or its strength spent.
-        if (balance.err > (stand ? s.giveUp : t.balanceLost) && !(led && !stand!.reeling && DevFlags.alwaysOn)) return 'momentum';
-        if (balance.tilt > (stand ? s.abortTilt : t.tiltLost)) return 'tilt';
+        if (balance.err > (stand ? s.giveUp : t.balanceLost) && !own && !(led && !stand!.reeling && DevFlags.alwaysOn)) return 'momentum';
+        if (balance.tilt > (stand ? s.abortTilt * stand.roam : t.tiltLost)) return 'tilt';
         // Led, the hips leaving the animation's drain its strength first (`Stand.advance`, the 0.3 m rule).
-        if (balance.gap > (led ? s.gapLost : stand ? s.knockOut : t.hipGapLost) * scale) return 'hips';
+        if (balance.gap > (led ? s.gapLost * stand!.roam : stand ? s.knockOut : t.hipGapLost) * scale) return 'hips';
       }
       // Led and where its animation has it, a low body is the animation's own crouch (a Husk's lunge), not its legs gone.
-      if (balance.height < t.sunkLost && !(led && DevFlags.alwaysOn && balance.gap < s.knockOut * scale)) return 'sunk';
+      if (balance.height < t.sunkLost && !(led && DevFlags.alwaysOn && balance.gap < s.knockOut * (stand?.roam ?? 1) * scale)) return 'sunk';
     }
     if (!stand) return null;
-    if (stand.support < s.spent && !told) return 'spent';
+    if (stand.support < s.spent && !told && !own) return 'spent';
     // Caught: at rest, over its feet and where its animation is, for long enough that it is not just the top of a sway.
     // Led, at rest is against where its owner is walking it.
     const over = Math.hypot(balance.speed.x - (led ? drive.drift.x : 0), balance.speed.z - (led ? drive.drift.z : 0)) < s.stableSpeed
@@ -2127,10 +2160,10 @@ export class MuscleState {
       // No clock: it is on its muscles for as long as it is loosened. Reeling, it may still run out of catch steps.
       if (stand.reeling) {
         stand.calm = 0;
-        return stand.steps > s.maxSteps && !over && !told ? 'spent' : null;
+        return stand.steps > s.maxSteps && !over && !told && !own ? 'spent' : null;
       }
       const calm = stand.support >= s.calmStrength && stand.since >= s.regainAfter && balance.gap < s.stableGap * scale && balance.tilt < s.calmTilt
-        && Math.hypot(balance.speed.x - drive.drift.x, balance.speed.z - drive.drift.z) < s.calmSpeed;
+        && Math.hypot(balance.speed.x - drive.drift.x, balance.speed.z - drive.drift.z) < s.calmSpeed && (stand.between?.level ?? 0) < 0.04;
       stand.calm = calm ? stand.calm + dt : 0;
       // Strength back to full and calm: handed back to plain animation, mid-stride (`Gore.handStanding`).
       if (stand.calm >= s.stableHold && !stand.keep) stand.caught = true;
@@ -2469,6 +2502,7 @@ export class MuscleState {
 
     const { root, bones, local } = drive;
     if (led) this.readOff(drive, facingWas, ghostWas, dt);
+    drive.legs?.restore();
     root.position.copy(drive.ghost);
     root.quaternion.copy(drive.facing);
     // Rag.drive wrote physics into these. An animator that does not touch a bone must leave its target alone.
@@ -2478,7 +2512,10 @@ export class MuscleState {
     // hold then take it there, foot planted. Held as long as it is weak; the animator eases it in and out.
     if (drive.alive) {
       const weak = this.weakestLeg();
-      if (weak.side !== 0) drive.anim.buckleLeg?.(weak.side, 1 - weak.strength);
+      const b = drive.stand?.between;
+      const give = Math.max(1 - weak.strength, b?.knee ?? 0);
+      if (weak.side !== 0) drive.anim.buckleLeg?.(weak.side, give);
+      else if (b && give > 0.02) drive.anim.buckleLeg?.(b.side, give);
     }
     if (Gore4.balance && drive.stand && drive.anim.canPlantHand && (drive.stand.reeling || drive.handSupport)) {
       const stand = drive.stand;
@@ -2501,6 +2538,7 @@ export class MuscleState {
     for (let i = 0; i < local.length; i++) local[i]!.copy(bones[i]!.quaternion);
     drive.hipsLocal.copy(bones[0]!.position);
     root.quaternion.identity();
+    drive.legs?.pose(dt);
 
     if (drive.stand) this.loosen(drive, drive.stand, dt);
     const firstAim = !drive.aimed;
@@ -2521,6 +2559,7 @@ export class MuscleState {
     for (let i = 0; i < parts.length; i++) {
       const m = parts[i]!.muscle!;
       if (m.slack > 0) m.slack = Math.max(0, m.slack - back * Math.max(m.slack, 0.25));
+      if (stand.between) m.give?.advance(dt, stand.between.partSeconds, 0);
     }
     if (stand.shake <= 0 || parts.length < 3) return;
     drive.tremble -= dt;
@@ -2549,14 +2588,20 @@ export class MuscleState {
    * A round on a body on its feet on its muscles (stage 4b): the joint it struck loosens by `amount`, 0..1, and the one above
    * it by half that, both coming back over `StandTuning.limbSlackSeconds`. Never the legs, which carry it.
    */
-  slacken(bone: number, amount: number): void {
+  slacken(bone: number, amount: number, dv = 0): void {
     if (!(amount > 0) || this.rag.parts.length < 2) return;
     let part: RagPart | null = this.rag.partFor(bone);
+    const give = this.collapse?.stand?.between ? BetweenTuning.struck + BetweenTuning.struckPerDv * dv : 0;
     // A belly hit belongs to the pelvis, which has no parent joint. Yield at the waist above it.
     if (!part.parent && this.rag.source.rig.bones[bone]?.region === 'abdomen') part = this.firstJoint();
     for (let k = 0; k < 2 && part?.parent; k++, part = part.parent) {
       const m = part.muscle!;
-      if (m.role !== 'leg') m.slack = Math.max(m.slack, clamp(amount * (k === 0 ? 1 : 0.5)));
+      if (m.role === 'leg') {
+        if (k === 0) this.collapse?.legs?.struck(bone, dv);
+        continue;
+      }
+      if (give) (m.give ??= new Give()).hit(give * (k === 0 ? 1 : BetweenTuning.parent));
+      else m.slack = Math.max(m.slack, clamp(amount * (k === 0 ? 1 : 0.5)));
     }
   }
 
@@ -2665,7 +2710,8 @@ export class MuscleState {
     // goes with the strength, so nothing changes in a frame.
     const firmOn = drive.alive && drive.stand?.led === true && !drive.balancer && DevFlags.alwaysOn;
     const s = StandTuning;
-    const want = firmOn ? smoothstep(s.firmFrom, 1, clamp(drive.support)) * (1 - (drive.stance?.loosen ?? 0)) : 0;
+    const b = firmOn ? drive.stand!.between : null;
+    const want = b ? lerp(1, BetweenTuning.firm, b.level) : firmOn ? smoothstep(s.firmFrom, 1, clamp(drive.support)) * (1 - (drive.stance?.loosen ?? 0)) : 0;
     // Taken onto its muscles: held from the first frame, where it is its animation. After that, eased either way.
     if (firstAim) drive.firm = want;
     else if (want < drive.firm) drive.firm = Math.max(want, drive.firm - s.firmFall * this.frameDt);
@@ -2683,6 +2729,7 @@ export class MuscleState {
     const stand = drive.alive ? t.standFade : null;
     const catching = drive.stand;
     const whole = drive.balancer ? 0 : drive.firm;
+    const between = whole > 0 && drive.stand ? drive.stand.between : null;
     const parts = this.rag.parts;
     const g = this.rag.gravity;
     let root: RagPart | null = null;
@@ -2693,6 +2740,7 @@ export class MuscleState {
       if (!part.parent) {
         m.drive = drive.support;
         m.firm = 0;
+        m.loose = 0;
         root = part;
         continue;
       }
@@ -2708,6 +2756,18 @@ export class MuscleState {
       } else {
         m.drive = m.strength * fade(m.role === 'head' ? t.headFade : m.role === 'arm' ? t.armFade : t.spineFade, u, 0);
       }
+      if (between) {
+        const leg = m.role === 'leg';
+        // What he throws out to catch himself with is his own again.
+        const own = drive.legs ? (leg ? drive.legs.on : m.role === 'arm' ? 0.6 * drive.legs.flung : 0) : 0;
+        const loose = m.loose = between.part(m.give, m.strength, leg) * (1 - own);
+        if (!leg) m.drive = m.strength * lerp(s.holdDrive, BetweenTuning.drive, loose);
+        m.firm = lerp(1, BetweenTuning.firm, loose);
+        part.body.setGravityScale(g * (leg ? 1 : lerp((1 - m.drive) * (1 - m.firm), BetweenTuning.weight, loose)), false);
+        if (m.role === 'spine') carried += part.mass * m.drive;
+        continue;
+      }
+      m.loose = 0;
       if (whole <= 0) {
         m.firm = 0;
       } else {
@@ -2902,6 +2962,16 @@ export class MuscleState {
       at.copy(_a);
       if (i < feet.length) low = Math.min(low, _raw[i]!);
     }
+    const legs = drive.legs;
+    if (legs && legs.on > 0.5) {
+      // His own steps say which foot is in the air, and cost him nothing but what they do to his legs.
+      for (let i = 0; i < feet.length; i++) {
+        drive.footY[i] = _raw[i]!;
+        drive.swing[i] = legs.walk.feet[feet[i]!.part.muscle!.limb === 'legL' ? 0 : 1].air;
+      }
+      drive.pinned = true;
+      return;
+    }
     for (let i = 0; i < feet.length; i++) {
       // In the air from the moment the animation lifts it, which is some frames before it swings.
       // Its speed less what the floor under it did, which is not the foot lifting.
@@ -2943,7 +3013,9 @@ export class MuscleState {
   /** The body is too tall to balance on torque alone. Something has to keep the hips where the animation has them. */
   private holdHips(drive: CollapseDrive, dt: number): void {
     const t = MuscleTuning;
-    const a = drive.support;
+    // On his own legs what holds his hips up is them (`Footwork.sink`), and where they go is his balance's word.
+    const own = drive.legs?.on ?? 0;
+    const a = Math.max(drive.support, own);
     if (a <= 0) return;
     const hips = this.rag.parts[0]!;
     hips.body.translation(hips.p);
@@ -2954,11 +3026,18 @@ export class MuscleState {
     // Sized for the whole body but applied to one small piece of it, so the hips' own mass bounds the gain.
     const scale = dt / (1 + (d * dt + k * dt * dt) / hips.mass);
     // A hit hard enough unpins it sideways and in turning for a moment (`Stand.yielded`), never in height: heavy, not hard to move.
-    const pinned = 1 - (drive.stand?.yielded ?? 0);
+    const between = drive.stand?.between;
+    const pinned = between ? 1 : 1 - (drive.stand?.yielded ?? 0);
     const to = drive.hipsV;
-    _vec.x = (k * (drive.hipsAt.x - hips.p.x) - d * (hips.v.x - to.x)) * scale * pinned;
+    // In between, a softer spring sideways and in turning does that instead, and he sways on it.
+    const soft = between ? lerp(hipsLoose(between.level), 1, own) : 1;
+    const ease = between ? lerp(1, BetweenTuning.hipDamping / t.hipDamping, between.level) * soft : 1;
+    const ks = k * soft * soft;
+    const ds = d * ease;
+    const side = between ? dt / (1 + (ds * dt + ks * dt * dt) / hips.mass) : scale;
+    _vec.x = (ks * (drive.hipsAt.x - hips.p.x) - ds * (hips.v.x - to.x)) * side * pinned;
     _vec.y = (k * (drive.hipsAt.y - hips.p.y) - d * (hips.v.y - to.y)) * scale;
-    _vec.z = (k * (drive.hipsAt.z - hips.p.z) - d * (hips.v.z - to.z)) * scale * pinned;
+    _vec.z = (ks * (drive.hipsAt.z - hips.p.z) - ds * (hips.v.z - to.z)) * side * pinned;
     // Less support lets the hips sink as the loaded leg yields.
     if (drive.stand && a < 1) {
       const lift = this.verticalSupport(drive);
@@ -2968,8 +3047,8 @@ export class MuscleState {
 
     const e = rotationBetween(hips.q, drive.hipsRot, _e);
     if (e.lengthSq() < 1e-10 && hips.w.lengthSq() < 1e-10 && drive.hipsW.lengthSq() < 1e-10) return;
-    const ki = this.bodyInertia * w * w * a;
-    const di = this.bodyInertia * 2 * t.hipDamping * w * a;
+    const ki = this.bodyInertia * w * w * a * soft * soft;
+    const di = this.bodyInertia * 2 * t.hipDamping * w * a * ease;
     const f = this.follow;
     const mult = pinned * t.driveRelax * dt;
     // Solve in hips' principal inertia frame so off-axis damping uses each principal axis's true inertia.
@@ -2995,19 +3074,25 @@ export class MuscleState {
    * so it does not skate either. A hit hard enough unpins the chest sideways with the hips, never the feet.
    */
   private pinBody(drive: CollapseDrive, stand: Stand, dt: number): void {
-    const a = drive.support;
+    const a = Math.max(drive.support, drive.legs?.on ?? 0);
     if (a <= 0 || !drive.pinned) return;
     const s = StandTuning;
     const { feet, chest } = this;
+    const between = stand.between;
     for (let i = 0; i < feet.length; i++) {
       const part = feet[i]!.part;
       // A leg pulled by its ankle answers with about a third of its mass, as a rod swung by its end does. Sized for the shin
       // alone the pin closed a quarter of the gap a frame, and the foot trailed its step by four.
       const leg = (part.mass + (part.parent?.mass ?? 0)) / 3;
       const rate = s.footRate + (s.footRateFirm - s.footRate) * part.muscle!.firm;
-      this.pull(part, feet[i]!.at, drive.pinAt[i]!, drive.pinV[i]!, leg, rate, s.footDamping, leg, a, a * (1 - stand.yielded * s.footYield), dt);
+      const grip = between ? Math.max(a, BetweenTuning.feet) : a;
+      this.pull(part, feet[i]!.at, drive.pinAt[i]!, drive.pinV[i]!, leg, rate, s.footDamping, leg, grip, between ? grip : a * (1 - stand.yielded * s.footYield), dt);
     }
-    if (chest) this.pull(chest.part, chest.at, drive.pinAt[feet.length]!, drive.pinV[feet.length]!, this.totalMass * s.chestHold, MuscleTuning.hipRate, MuscleTuning.hipDamping, chest.part.mass, a, a * (1 - stand.yielded), dt);
+    if (chest) {
+      const rate = between ? MuscleTuning.hipRate * hipsLoose(between.level) : MuscleTuning.hipRate;
+      const damping = between ? lerp(MuscleTuning.hipDamping, BetweenTuning.hipDamping, between.level) : MuscleTuning.hipDamping;
+      this.pull(chest.part, chest.at, drive.pinAt[feet.length]!, drive.pinV[feet.length]!, this.totalMass * s.chestHold, rate, damping, chest.part.mass, a, between ? a : a * (1 - stand.yielded), dt);
+    }
     const plant = drive.handSupport;
     if (plant && stand.since > 0 && plant.spring > 0) {
       const mass = plant.fore.mass * 0.62;
@@ -3097,7 +3182,7 @@ export class MuscleState {
    * drive for good (`step`), and a corpse with none folds its legs up through its trunk (the owner's "abstract pile").
    */
   private unhold(): void {
-    for (const part of this.rag.parts) if (part.muscle) part.muscle.firm = 0;
+    for (const part of this.rag.parts) if (part.muscle) part.muscle.firm = part.muscle.loose = 0;
   }
 
   private endCollapse(): void {

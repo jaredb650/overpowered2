@@ -12,6 +12,7 @@ function yard() {
     const e = { uid: ++uid, position, alive: true, char: { anim: {} }, plates: [] } as unknown as Enemy;
     const s = new Soldier();
     s.e = e;
+    s.squad = { outpost: { w: { now: 20 } } } as unknown as Soldier['squad'];
     enlist(e, s);
     return e;
   };

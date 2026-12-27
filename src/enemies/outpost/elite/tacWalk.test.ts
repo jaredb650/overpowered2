@@ -26,7 +26,7 @@ function setup(needs: number) {
   s.e = e;
   enlist(e, s);
   const t = freshTactics();
-  Object.assign(s, { elite: { id: 'elite_gunner', tactics: t }, weapon: 'primary' });
+  Object.assign(s, { elite: { id: 'elite_gunner', tactics: t }, weapon: 'primary', squad: { outpost: { w: { now: 10 } } } });
   t.kind = 'shelter';
   t.hasGoal = true;
   t.goal.set(60, 0, 40);

@@ -30,7 +30,8 @@ game included: it gathers to the first frame of the clip and the animation does 
 its way up is put back down only by a head hit, a blast or being run into. `stand=0` puts back falls from before a living body
 lost its balance on its muscles, everywhere, the game included: the animation staggers it, then 0.16 to 0.42 s later a
 knockdown tips it over with its legs and spine locked. It also puts back staggers from before a body caught its balance on
-its muscles (`stand.ts`): every stagger is the animation's, on its springs. `balancer=1` puts back the closed-loop balancer
+its muscles (`stand.ts`): every stagger is the animation's, on its springs. `recovery=today|between|old` picks how a body on
+its feet gets over a hit (today by default), see "The in-between"; `old` is `balancer=1`, which puts back the closed-loop balancer
 (`balancer.ts`, 22 Nov to 2 Dec 2026), everywhere, the game included: a body staggering or dying on its feet is driven by
 formula poses instead of its animation. See "On its feet: the animation under the body again". `physai=0` puts back
 "on its muscles means out of the fight" (gore overhaul 2, stage 4a), everywhere, the game included: the AI waits while gore
@@ -795,6 +796,138 @@ Proof (git-ignored, `tools/out/ragpile/`): `before-knockdown.png` / `after-knock
 48 ms a frame) and `before-death.png` / `after-death.png` (four killed by headshots). Probe: `RP_TRACE=1 RP_HOW=<kill|knock>
 RP_REGION=<chest|head> RP_MEN=<n> node tools/shot.mjs --port <yours> --url "/?map=range" --wait 0 --script
 tools/scripts/ragpile.mjs --out <file>` (header for the rest; `RP_REAL=1` for a big map on real time).
+
+### The in-between: how a man gets over a hit (`gore/between.ts`, `footwork.ts`, `legs.ts`, `carriage.ts`, 2026-12-27, parts 1 and 2)
+
+The owner: hit men "snap back, almost rubber-banding to their original position". Measured, a fresh man's head is back within
+6 cm of its animation 0.4 s after a round in the arm. The in-between lets go of the animation at a hit and takes it up again
+slowly, for longer the worse shape he is in. **It is a choice, and today's way is still the default**: `DevFlags.recovery`, set
+by `?recovery=today|between|old` or live by the Test Range panel's "After a hit" row (Bodies & gore, Hit reactions).
+
+- `today`: as before, bit for bit.
+- `between`: this section.
+- `old`: the November balancer (`balancer.ts`), as before, the same as `?balancer=1`. A click on it hands every held body back
+  at once (`AlwaysOn.release`), and it takes a man from his next stagger.
+
+**How loose a body is, 0 to 1** (`Between`, on `Stand.between`, null today). A hit raises it over 0.1 s (`letGo`) and it comes
+back along a curve flat at both ends (`Give`), so there is no frame that lets go or snaps back; hit again on the way it goes on
+from where it is. The struck part and the one above it have a `Give` of their own, looser and 1.3 times as long. Looseness
+does this, in `muscles.ts`:
+
+- The spring of each part to its animation goes from 30 rad/s to 4.2 and its joints' drive to 0.15, and the part carries up to
+  45% of its own weight: he sags. Legs loosen 45% of the rest.
+- The hold on hips and chest softens from 11 to 4.5 rad/s, sideways and in turning only, so he sways. Never in height.
+- The pins on the feet never go under 0.75: he leans over planted feet. A knee gives through the animator's `buckleLeg`.
+- He may hang 1.45 times as far off his animation (`roam`) before he has lost his feet; while he steps, only his legs decide that.
+- With nobody touching him, a man in bad shape swells and ebbs (`ebb`), about once in 3.3 s: slow, never a shake.
+
+**What his condition does is one function, `temper()`**, from two numbers, `hurt` and `woozy` (`conditionOf`, `enemies/reactions.ts`:
+health under 85% down to 30%, blood lost a second, dying on his feet; and `anim.dazed`):
+
+| | Fresh | Badly wounded | Concussed |
+|---|---|---|---|
+| Seconds to get his posture back (a middling hit) | 1.35 | 2.95 | 2.65 |
+| How loose he hangs with nobody touching him | 0 | 0.34 | 0.42 |
+| What a hit costs his balance | x0.85 | x1.5 | x1.5 |
+| What he has to catch a hard stagger with, and how fast strength returns | x1 | x0.65 | x0.65 |
+| How far a knee gives at his loosest | 0.2 | 0.65 | 0.45 |
+| Seconds from losing his balance to lifting a foot, and a middling step | 0.05, 0.25 | 0.09, 0.28 | 0.05, 0.27 |
+| How far out he can put a foot, m | 0.66 | 0.42 | 0.66 |
+| How far off a foot his weight can be and still be pushed back, m | 0.105 | 0.074 | 0.12 |
+| What one leg holds, in his own weight | 2.1 | 1.5 | 2.1 |
+| How far off the mark a foot lands, m | 0.015 | 0.045 | 0.04 |
+| How far he misjudges his own balance, m | 0 | 0.02 | 0.05 |
+| Seconds he lies there after his legs let him down | 0.2 | 0.9 | 0.6 |
+
+The times are also each man's own (`balanceTraits(root).latency`), so two men hit together do not get over it in step.
+Zombies, bosses and machines feel nothing (`ReactionProfile.pain` 0) and stay as today. What he may do still follows his
+strength (`mayAim`, `moveShare`).
+
+**Real steps** (`Footwork`, pure numbers with no physics; `Legs` puts them on the body). A man is a weight on two legs. The weight
+tips over the foot that carries it (3.1/s, a grown man under real gravity), the feet push back within the length of a foot, and
+past that a foot has to go where the weight will be when it lands. The foot lifts, travels, lands and then does not move: his real
+hips correct the sum all the while (a wall at his back, a second round). Nothing counts steps, runs out on a clock or rolls dice.
+He goes down when no planted foot reaches him any more (`lost` 'momentum': his hips would have to sink over 0.36 m), or when the
+legs that reach cannot hold him ('sunk').
+
+- The legs are the animation's until he is knocked off balance (`FootworkTuning.from`, 0.12 m/s standing, 0.75 on the move), and
+  go back to it over 0.3 s when he stands still where his feet belong, or walks on. Everything above the hips stays the loose
+  body of part 1, plus a lean the way he falls and his arms out against it (`Legs.fling`; the arm with the gun does less).
+- **His place in the game follows his feet**: `movement.ts` asks `gore.stanceTravel` → `Legs.travel` before it moves him, and what a
+  wall or another man leaves of that comes back into the sum (`follow`). Orders and the nav go on from wherever he ends up.
+- One hit is one push. The round, the stagger it sets off and `e.push` all came to him before; a stagger now adds only what is over
+  the round's own, at most 0.3 m/s (`LegsTuning.over`).
+- **A bad leg** (`Foot.leg`, its muscle's strength) reaches less, holds less, drags and is stood on for less time; he stands off it.
+  A round in a leg takes up to 0.9 of it for 0.9 s, drops him onto it and tips him to that side (`struck`).
+- **Concussed** he steps with nobody touching him: his balance is up to 5 cm from where he feels it, and it carries him off
+  (`roll`, `drift`: a lurch, a shuffle, a lurch another way). All slow sine waves, never a shake.
+- **A man badly hurt searches** for a place for his feet every 0.9 to 2.3 s (`search`) instead of hanging still.
+- **Edges:** a floor over 0.85 m down on the nav where he will be in 0.35 s (`edge`, `gore/index.ts`; `sees`) stops him short of it,
+  unless a shove sent him over 1.1 m/s (`thrown`) and he still does 1.5 as he gets there: then he goes over. A foot is only put down where there is a floor within a step and no wall before it.
+- **Kneeling, squatting, cowering and lying men are left alone** (`anim.low`, `anim.prone`): no steps, nobody is stood up.
+- A copy on a co-op guest: nobody asks its legs, so its weight is drawn to the place the host sends (10/s), it steps under that by
+  itself, and `lost` is cleared: it falls on the host's word alone.
+
+**Dice that are off while his legs decide** (`legsDecide`, `enemies/reactions.ts`: in between, on his body, not low): the trip, the
+reaction's 'fall' (it is a 'stagger'), the wounds' `LIMP_THEN_FALL` and their scripted `stumble()`. A wound that floors a man by its own
+rule (a gut shot, both legs) still does, but he falls from his body where he stands. A wounded leg used to take him off his body
+for good (`maim.legs` 1, checked in `alwaysOn.fit`, `EnemyManager.syncPhysical` and `damage.seenStanding`), which is why a
+leg-shot soldier showed nothing; `onLegs` keeps him on it.
+
+**How he carries himself** (`gore/carriage.ts`, part 2b; written into the pose by `Legs.carry`). His animation bends him over a wound
+and used to hold him there: a fresh man shot in the leg stood folded at 60 degrees for as long as he was watched, in today too. In
+between he fights it: he looks up, straightens, holds that (1.8 to 3.4 s fresh, 0.8 to 1.6 badly hurt), sags again, his weight
+going from one leg to the other. Fresh he takes 85% of the hunch off, badly hurt 60%. Concussed, trunk and head roll about on slow
+sines, the head late.
+
+**Arms and gun** (`Legs.fling`). The arm with the gun goes in, elbow by his ribs, and never out straight. The free arm paddles for his
+balance; badly hurt it does a third of that. Going over backward he folds at the hips over his feet (`leanBack`). `gunFloor.ts`: after
+the ragdoll is drawn, the wrist gives so that no muzzle goes through the floor, standing or lying.
+
+**Drawn boots.** `Legs.draw` re-plants both legs from the hips physics left; the heel comes up past 35 degrees of shin (`ankle`).
+A planted boot moves 0 to 6 cm (it was 6 to 23). No two steps of a hurt or concussed man are alike (`Gait.vary`).
+
+**Getting up** (`Reflex.shape`, told by `DamageModel.feelFall` through `gore.feel`; null is today).
+
+- Over a quarter hurt or concussed and on his back, he turns over first: the far arm and knee go across (`turning`). A fresh man sits
+  straight up and is on his feet about 2 s after he landed.
+- He pushes, and an arm gives: `shapeGiveOut`, 0 fresh, half the time badly hurt, 0.3 concussed, at most twice. No two tries get
+  equally far or go equally fast (`shapeGiveAt`, `shapeSlump`).
+- Hit while he pushes he goes back down from where he is, but each time it takes 0.9 more to do it (`stubborn`), and 2.5 s after he
+  was put down rounds no longer add to his wait (`pinned`): rapid fire must not hold a man down for good.
+- On his hands and knees he turns at 0.25 rad/s, faster as he stands (`RISING_TURN`, `movement.ts`): he was spun to face the player.
+- Back on his muscles within 4 s of it he starts loose and with a small push, so his balance comes back on steps of his own.
+
+**Measured, steps.** Model, pushed at 0.6, 0.9 and 1.2 m/s from 12 sides: a fresh man stays up 36 of 36, badly wounded 26, concussed 13.
+Left alone for 10 s, 26 of 60 concussed men fall by themselves and no fresh one. In the game: at a wall, in a crowd and on stairs none
+of 18 fell to a hard hit where in today all did; 0.55 m from an edge 3 of 8 went over (6 in today).
+
+**Measured, fights.** Today against in between, a rifle round in each man every 1.6 s, sums over the four men's 240 s, the mean of
+two runs of the table. The same case moves by 20% from run to run, so only large differences mean anything:
+
+| | Shots fired | Falls | Seconds unable to act |
+|---|---|---|---|
+| Endless Humans soldiers, their own AI and wounds (6 fights each) | 101 → 91 | 14 → 12 | 47 → 49 |
+| Range troopers, two fresh, one at 55% health, one at 25% (4 each) | 102 → 97 | 11 → 19 | 27 → 75 |
+| All four at 25% health | 100 → 87 | 13 → 16 | 32 → 106 |
+| All four concussed throughout | 58 → 48 | 11 → 28 | 168 → 198 |
+| Six quick rounds each, every 1.6 s | 14 → 21 | 8 → 16 | 157 → 166 |
+| The same at 25% health | 9 → 14 | 7 → 12 | 169 → 166 |
+
+Frame cost of eight bodies in a crowd of 18 under fire: about +0.6 ms (3.1 → 3.7 ms for physics, gore and enemies together, before the
+last tuning), most of it because more men are down at once. Runs differ by more than that.
+
+Seen by a second pair of eyes and still open: men keep their gun up at an angle while they lie still; the roll meets little
+resistance from the floor; the rifle has little weight as it swings; a fresh man goes from sitting to a squat quickly.
+
+Not yet (part 2c): reaching for a wall or cover, a true hop on one leg, and the co-op proofs. Tests: `gore/between.test.ts`,
+`footwork.test.ts`, `carriage.test.ts`, `gunFloor.test.ts`.
+
+**Why the old balancer loses hard staggers** (measured for part 2, in node: strength 0.85, reeling at 3.3 m/s, 12 headings three
+times over). As it is it catches 14 of 36. Its first step starts at once but comes down about 0.3 m on, some 0.5 m short of the
+capture point, and by then his strength is down to 0.4. What then fells him is mostly a rule: a sixth step (`maxSteps`), when he
+is over his feet and nearly still (0.3 m/s), or the capture error passing `giveUp`. With both rules off the same legs catch 36 of
+36, and 33 of 36 at 4.9 m/s. A longer stride (1.1 m) or a quicker swing (0.15 s) alone did not help.
 
 ### Held on a blade (2026-12-05)
 

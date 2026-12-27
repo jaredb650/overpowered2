@@ -394,7 +394,7 @@ put him down. The swarm never reaches `take`, because `bodyOf` is null.
 |---|---|---|
 | Wounded | Any hit over `graze` (9% of health) | Limps, clutches, bleeds. `e.bleed` is the sum of his wounds, and `e.speedMul` carries the slowest |
 | Mortal | Health gone from a hit, or a lung | 3.2 to 5.8 s on his feet. `aimNow` climbs to 5x, stumbles get closer together, speed falls by nearly half. Then 40% dies through `gore.collapse`, 60% goes down |
-| Downed | `floors` zones, a destroyed or severed leg, a blast that takes all his health, bleeding out | `maim.legs` is 0, posture `downed`. 10 to 20 s clock, 60% of that if he was mortal first, capped by the wound (`gone`). Crawls to cover or an ally |
+| Downed | `floors` zones, a destroyed or severed leg, a blast that takes all his health, bleeding out | `maim.legs` is 0; posture `downed` while gore has him, then `floorCrawl...`, `floorFire` or `floorDying`. 10 to 20 s clock, 60% of that if he was mortal first, capped by the wound (`gone`). Crawls to cover or an ally |
 | Dead | The rules below, or a clock | On the floor a clock ends in a ragdoll. On his feet, a collapse. Twitch 1 for sudden deaths, 0.45 for slow |
 
 **Instant death:** a direct head hit, heart, decapitation (head pool gone), a trunk hit of 1.6x his health or more, mortal or downed hits arriving faster than they fade (`piledOn`: three SMG rounds at wave 1), a killing sword cut, any killing hit on a man already on the floor. Limb hits are never instant: a Judge round in the thigh leaves a man crawling.
@@ -428,7 +428,7 @@ Wounds stack: `Injuries.add` deepens a wound in the same place and adds a new on
 | Armour | `armour.ts`, `onPlate` | Done. Front plate and helmet, real meshes: the helmet plate is the helmet he wears (`HELMET.worn`), so shooting it off bares his hooded head. Stops small arms outright with a blunt stagger, hangs off below 55% (the helmet tips forward over his eyes), comes off. Nothing on the back |
 | Blast concussion | `concuss` | Done. Dazed 3 to 6 s, deaf, aim 3.5x, takes no orders. A plate does not stop it |
 | Fire | `panic`, `rollAt` | Partly. Runs in circles, and after 1.5 to 3 s throws himself down, which puts it out. He writhes. There is no real roll |
-| Self-aid | `selfAid` in `behaviours.ts` | Done. 2.6 to 4.2 s kneeling, stops the worst wound. A hit interrupts it |
+| Self-aid | `selfAid` in `behaviours.ts` | Done. 2.6 to 4.2 s on one knee with the gun put down (posture `tend`), stops the worst wound. A hit interrupts it |
 | Buddy aid | `assignAid`, `aid`, `revive` | Done. Existing rescue. The clock stops under hands. A man who cannot stand gets 12 s more and stays down |
 | Last stand | `rollLastStand` | Done. 45% of mortal or downed men with a pistol and a hand for it: the sidearm from the floor. The grenade with the pin out that rolled free when he died (8%, 35 s apart) was taken out on 2026-12-04 (owner: no warning, felt random and overstimulating, in missions too); `WoundSystem.onDeath`, `lastGrenade` and `lastGrenadeCooldown` went with it. The fake surrender, the Commander's dead-man switch and his feigned surrender keep their grenades (`Outpost.dropLiveGrenade`, `weapons.ts dropGrenade`) |
 | Screams | `voice` | Done. Frighten anyone within 13 m |
@@ -441,7 +441,7 @@ Wounds stack: `Injuries.add` deepens a wound in the same place and adds a new on
 - **Gore stays the only thing that puts a body on the floor.** A wound sets `floored`, and `DamageModel.drop` or `mustFall` starts a real fall. `gore.knockdown` can refuse past its budget, and then the posture alone takes him down.
 - **`Reflex.pickGetUp` asks `anim.prone`.** That is how a man lands and stays down whichever way up. The posture has to be set before gore starts, which is `stayDown`. Get this wrong and he jerks up to his knees as gore hands him back.
 - **Crawling drives the body, not a behaviour,** so a body with its AI off crawls like one in a fight. `downed` in `behaviours.ts` only keeps other behaviours out.
-- **`pose()` in `soldier.ts` is the one way to set a posture.** It lets a wound overrule whatever a behaviour asks for.
+- **`pose()` in `soldier.ts` is the one way to set a posture.** It lets a wound overrule whatever a behaviour asks for (`worn`; which wound looks like what is in `outpost.md`, "Posture").
 - **A blast's ring goes before `take`.** `rollBlast` settles what comes off his health, so `takeArea` only sees what is left, and a ring that spared him stays spared. A plate is taken off first, then the roll, so a plated man in the middle ring ends up nearly dead instead of dead: over 54 bodies, 17 died, 37 were left on 35% of their health or less, and none were healthier.
 - **Plates are real, and the front only.** Round to the back and there is nothing there. That is what makes flanking and spine shots worth it.
 - **The rifle drops when he goes down.** Nobody crawls with one. If he is stood back up he goes for it, or draws, or runs.

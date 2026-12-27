@@ -5,10 +5,13 @@
 import * as THREE from 'three';
 import { clearRise, slideBody, sweepBody } from '../characters/bodyCollision';
 import { CG, type DamageInfo, type RayHit } from '../core/contracts';
-import { clamp, damp, dampAngle } from '../core/math';
+import { DevFlags } from '../core/devflags';
+import { clamp, damp, dampAngle, lerp, wrapAngle } from '../core/math';
 import { moveShare } from '../gore/stand';
 import { shout } from './attacks';
+import { CRAWL_SPEED } from './wounds/crawlPace';
 import type { Enemy } from './Enemy';
+import { conditionOf } from './reactions';
 import type { AiWorld } from './aiWorld';
 
 const GRAVITY = -28;
@@ -579,17 +582,46 @@ function trackProgress(e: Enemy, w: AiWorld, dt: number, wanted: number): void {
   } else e.flowUntil = w.now + 1.6;
 }
 
+/** Radians per second at the height of a pull, for a man on the floor with no health left and with all of it. */
+const FLOOR_TURN = [1.2, 2.2] as const;
+
+/**
+ * How fast a man lying down can haul himself round: in the pulls he crawls in (`gaitSpeed`), harder work the worse he is hurt,
+ * and crawling, no sooner than he gets going by his own measure (`own`, his pace against two good arms'). He has 1.2 rad of aim
+ * either side of that to follow a player with.
+ */
+function floorTurn(e: Enemy, own: number): number {
+  const pull = Math.max(0, Math.sin(e.gaitPhase));
+  const going = e.face === 'move' ? clamp((Math.hypot(e.velocity.x, e.velocity.z) / own - 0.4) / 0.6) : 1;
+  return lerp(FLOOR_TURN[0], FLOOR_TURN[1], clamp(e.health / e.maxHealth)) * (0.5 + 0.5 * pull * pull) * going;
+}
+
+/** Radians per second a man getting up off the floor turns at, in between: hardly on his hands and knees, more as he stands. */
+const RISING_TURN = [0.25, 2.4] as const;
+
+/** Against a crawl on two good arms, 0.1 to 1: a man on one arm with a broken back never got fast enough to turn at all. */
+const ownPace = (e: Enemy): number =>
+  clamp((e.def.speed * e.speedMul * e.pace * (e.physical ? moveShare(e.bodyStrength) : 1)) / CRAWL_SPEED, 0.1, 1);
+
 function updateFacing(e: Enemy, w: AiWorld, dt: number): void {
   let target = e.yaw;
+  const floored = e.maim.legs === 0 && w.enemies?.outpost?.wounds.bodyOf(e)?.floored === true;
+  const own = floored ? ownPace(e) : 1;
   if (e.face === 'player') {
     target = Math.atan2(w.player.position.x - e.position.x, w.player.position.z - e.position.z);
   } else if (e.face === 'move') {
     const vx = e.velocity.x;
     const vz = e.velocity.z;
-    if (vx * vx + vz * vz > 0.25) target = Math.atan2(vx, vz);
+    if (vx * vx + vz * vz > 0.25 * own * own) target = Math.atan2(vx, vz);
   } else return;
   const turn = e.shieldBroken > 0 ? e.def.turn * 0.15 : e.def.turn;
+  const was = e.yaw;
   e.yaw = dampAngle(e.yaw, target, turn, dt);
+  if (floored || (e.rising > 0 && DevFlags.recovery === 'between' && conditionOf(e))) {
+    // On his hands and knees he comes round as fast as they take him, and he is not spun to face the player on the spot.
+    const most = (floored ? floorTurn(e, own) : lerp(RISING_TURN[1], RISING_TURN[0], clamp(e.rising / 0.7))) * dt;
+    e.yaw = was + clamp(wrapAngle(e.yaw - was), -most, most);
+  }
 }
 
 /** True when a short straight walk from the enemy in `dir` stays on floor of about the same height. */

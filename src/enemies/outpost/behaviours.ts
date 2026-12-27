@@ -18,7 +18,7 @@ import type { Role } from './doctrine';
 import type { SpotReading } from './cover';
 import { BREATH, CAUGHT_RANGE, CAUGHT_SECONDS, CHASED_RANGE, corner, CORNERED, FLEE_LIMIT, plotting, REPLAN_SECONDS, selfFrame, standOff } from './flight';
 import { PEEK_WAIT_BY_STATE } from './morale';
-import { pose, soldierOf, SPRINT_SECONDS, type Soldier } from './soldier';
+import { calm, cowerPose, pose, soldierOf, SPRINT_SECONDS, terrified, type Soldier } from './soldier';
 
 /** Near top speed for a man in kit. */
 const SPRINT_SPEED = 6;
@@ -33,6 +33,23 @@ const STALL_METRES = 0.5;
 const STALL_SECONDS = 1.3;
 const MAX_STALLS = 2;
 const KNEEL_DELAY = 0.75;
+/** In the open: metres he goes down on a knee from once he has stopped, or once he has settled there, and gets up inside of. */
+const KNEEL_FROM = 15;
+const KNEEL_SETTLED = 9;
+const KNEEL_UP = 7.5;
+/** Seconds stood still, gun up, before each of those. */
+const KNEEL_BEAT = 0.6;
+const KNEEL_PATIENT = 4;
+/** Getting hold of himself after cowering in the open. */
+const GATHER_SECONDS = 0.8;
+/** Metres he will cover facing the threat, going back or sideways, and how fast. Further than that he turns and runs. */
+const BACK_OFF = 9;
+const BACK_SPEED = 3.4;
+/** A man on the move with the player in sight keeps the gun on him inside this. */
+const WATCH_RANGE = 14;
+/** Rounds have just gone past a running man: how hard, and how long he keeps his hands over his head. */
+const DUCK_PRESSURE = 0.2;
+const DUCK_SECONDS = 0.8;
 const DRAG_SPEED = 1.7;
 const DRAG_OFFSET = 1.1;
 const dragTarget = new THREE.Vector3();
@@ -162,8 +179,18 @@ function hide(e: Enemy, w: AiWorld, s: Soldier): void {
   } else {
     e.moveTarget.copy(e.position);
   }
-  pose(e, s.state === 'panicked' ? 'cower' : 'cover');
+  // A last stand is panicked too, and does not cower: he is waiting to come out of there.
+  if (!terrified(s)) s.cowers = null;
+  pose(e, terrified(s) ? cowerPose(s) : 'cover');
+  // Down with his face hidden he follows nobody with it.
+  if (!calm(s)) e.face = 'lock';
   s.nextPeekAt = w.now + rand(0.7, 1.5) * PEEK_WAIT_BY_STATE[s.state] * (1 + e.pressure * 1.5) / s.rankDef.exposure;
+}
+
+/** Out from behind his wall, on whichever side he fires from. */
+function lookOut(e: Enemy, s: Soldier): void {
+  const side = s.fireSide;
+  pose(e, s.blind ? (side < 0 ? 'blindLeft' : side > 0 ? 'blindRight' : 'blindOver') : side < 0 ? 'leanLeft' : side > 0 ? 'leanRight' : 'peek');
 }
 
 function peek(e: Enemy, w: AiWorld, s: Soldier): void {
@@ -200,8 +227,24 @@ function peek(e: Enemy, w: AiWorld, s: Soldier): void {
   } else {
     e.moveTarget.copy(fp);
   }
-  pose(e, s.blind ? 'cower' : s.fireSide < 0 ? 'leanLeft' : s.fireSide > 0 ? 'leanRight' : 'peek');
+  lookOut(e, s);
   s.peekUntil = w.now + (s.def.base ? rand(5.5, 8) : rand(2.8, 4.4)) * s.rankDef.exposure * (s.state === 'shaken' ? 0.6 : 1);
+}
+
+/** Whether a man in the open is on one knee, given whether he was, how far his target is and how long he has stood still. */
+export function kneels(was: boolean, dist: number, still: number): boolean {
+  if (dist < KNEEL_UP || still < KNEEL_BEAT) return false;
+  return was || dist > KNEEL_FROM || (dist > KNEEL_SETTLED && still > KNEEL_PATIENT);
+}
+
+/** No wall to use, so he fights from where he is: on his feet up close, on a knee at a distance. */
+function openStance(e: Enemy, s: Soldier, now: number): void {
+  if (Math.hypot(e.velocity.x, e.velocity.z) > 0.7) s.stillSince = now;
+  const target = s.sees || s.suppressing || s.blind || !!s.foe?.alive || e.attack !== null;
+  const dist = s.sees && !s.foe?.alive ? e.dist : s.aim.distanceTo(e.position);
+  // A shield is a wall already, and a man with a belt-fed gun that size does not get up and down with it.
+  s.kneeling = s.role !== 'shield' && s.role !== 'machinegun' && kneels(s.kneeling, dist, now - s.stillSince);
+  pose(e, s.kneeling ? 'kneelFire' : target ? 'ready' : 'guard');
 }
 
 /** Prefer the pair, then a nearby teammate who is ready and free to watch. */
@@ -273,7 +316,7 @@ function startReload(e: Enemy, w: AiWorld, s: Soldier): void {
   }
   w.ctx.audio.play('smg_reload', { position: e.center, volume: 0.45 });
   w.enemies.outpost!.comms.say('reloading', s, null, { noQueue: true });
-  if (s.spot && s.task === 'hold') hide(e, w, s);
+  if (s.task === 'hold' && (s.spot || terrified(s))) hide(e, w, s);
 }
 
 /** Use a lull behind cover for a partial reload. Keep the last spare and never leave a partner uncovered. */
@@ -302,7 +345,9 @@ const hold: Behaviour = {
     s.stage = 'hide';
     s.exposed = s.blind = false;
     s.nextPeekAt = w.now + rand(0.1, 0.7);
-    if (s.spot) pose(e, 'cover');
+    // Straight down into it if he came here running from something.
+    if (terrified(s)) hide(e, w, s);
+    else if (s.spot) pose(e, 'cover');
   },
   think(e, w) {
     const s = soldierOf(e)!;
@@ -314,7 +359,7 @@ const hold: Behaviour = {
       s.stage = 'peek';
       s.exposed = s.blind = s.suppressing = false;
       e.face = 'lock';
-      pose(e, 'crouch');
+      pose(e, 'ready');
       return;
     }
     if (s.foe?.alive && !s.blind) s.aim.copy(s.foe.center);
@@ -336,6 +381,9 @@ const hold: Behaviour = {
     }
     e.face = s.sees && !s.foe?.alive && !s.blind ? 'player' : 'lock';
     finishReload(s, now);
+    // His nerve can go, or come back, while he sits behind his wall or half way through a reload.
+    if (s.stage === 'hide' ? s.spot && terrified(s) === calm(s) : s.reloadUntil > 0 && terrified(s) && calm(s)) hide(e, w, s);
+    if (!calm(s)) e.face = 'lock';
     if (s.reloadUntil > 0) return;
     if (s.mag <= 0 || canTopUp(s, now)) {
       startReload(e, w, s);
@@ -346,9 +394,16 @@ const hold: Behaviour = {
       if (o && o.overtimeActive && !s.hasOrder && s.role !== 'shield' && q.drill !== 'breach' && now >= s.orderAt + 0.35) {
         if (q.snapToCoverNow(s, now)) return;
       }
-      // No wall to use. He gets low, unless he is the wall.
+      // No wall to use. Frightened, he goes down where he is and stays there until his nerve or an order gets him up.
+      if (terrified(s)) return void hide(e, w, s);
+      if (s.cowers) {
+        s.cowers = null;
+        s.gatherUntil = now + GATHER_SECONDS;
+        s.stillSince = now;
+      }
       s.stage = 'peek';
-      s.exposed = true;
+      s.exposed = now >= s.gatherUntil;
+      if (!s.exposed) return void pose(e, 'guard');
       if (s.sees && o && o.overtimeActive && !o.platoon.habits.has('swordRush') && o.platoon.hasMultiSquad && q.drill !== 'breach') {
         const pPos = w.player.position;
         const pFwd = w.player.forward;
@@ -362,7 +417,7 @@ const hold: Behaviour = {
           }
         }
       }
-      pose(e, s.role === 'shield' ? 'stand' : s.state === 'panicked' ? 'cower' : 'crouch');
+      openStance(e, s, now);
       return;
     }
     if (e.pressure > s.rankDef.pinnedAt || (s.stage === 'peek' && now - s.hitAt < 0.32 && e.pressure > 0.3 && e.dist > 5 && !s.elite)) {
@@ -421,6 +476,8 @@ const hold: Behaviour = {
         }
       }
     }
+    // His squad can put him up to it as well (an ambush sprung, everyone at once).
+    if (s.stage === 'peek' && s.posture === 'cover') lookOut(e, s);
     if (s.stage === 'hide') {
       if (now >= s.nextPeekAt || (s.sees && e.dist < 4 && s.state !== 'panicked')) peek(e, w, s);
     } else if (now >= s.peekUntil) hide(e, w, s);
@@ -428,7 +485,7 @@ const hold: Behaviour = {
   frame(e, w, dt) {
     const s = soldierOf(e)!;
     recoverSprint(s, dt);
-    if (e.face === 'lock') lookAt(e, s.attention.turnTo(s, w.now) ? s.attention.point : s.aim, dt);
+    if (e.face === 'lock' && calm(s)) lookAt(e, s.attention.turnTo(s, w.now) ? s.attention.point : s.aim, dt);
   },
   exit(e) {
     const s = soldierOf(e);
@@ -437,17 +494,30 @@ const hold: Behaviour = {
   },
 };
 
+/** The last few metres of his way, and they do not lead toward what he is fighting. */
+function offTheThreat(e: Enemy, s: Soldier): boolean {
+  const dx = s.dest.x - e.position.x, dz = s.dest.z - e.position.z;
+  const left = Math.hypot(dx, dz);
+  if (left > BACK_OFF || left < 0.3) return false;
+  const tx = s.aim.x - e.position.x, tz = s.aim.z - e.position.z;
+  return dx * tx + dz * tz < 0.35 * left * Math.hypot(tx, tz);
+}
+
 const move: Behaviour = {
   name: 'move',
   score: e => (soldierOf(e)?.task === 'move' ? 1.4 : 0),
   enter(e) {
+    const s = soldierOf(e)!;
     e.mode = 'point';
     e.face = 'move';
-    pose(e, 'stand');
+    s.cowers = null;
+    s.kneeling = s.backing = false;
+    pose(e, terrified(s) ? 'panicRun' : s.squad.inContact ? 'ready' : 'stand');
   },
   think(e, w) {
     const s = soldierOf(e)!;
     const o = w.enemies.outpost;
+    s.stillSince = w.now;
     if (o && o.overtimeActive && !s.squad.breachEntryOpen && s.route.count > 0 && !s.route.done) {
       const tx = s.route.x[s.route.next]!;
       const ty = s.route.y[s.route.next]!;
@@ -465,7 +535,16 @@ const move: Behaviour = {
     }
     finishReload(s, w.now);
     // A long move can outlast the magazine. His claimed spot is the destination, not cover he's in yet.
-    if (s.mag <= 0 && !s.reloadUntil && !s.silent && !s.throwKind && !e.attack && !s.elite) startReload(e, w, s);
+    if (s.mag <= 0 && !s.reloadUntil && !s.silent && !s.throwKind && !e.attack && !s.elite && !terrified(s)) startReload(e, w, s);
+    // Sent running with his nerve gone, he runs: no gun up, no looking where he fires. If it comes back before he gets there he
+    // has himself in hand by the time he does; if it is only just back, he gathers himself there (`hold`).
+    if (terrified(s)) {
+      cowerPose(s);
+      s.exposed = s.backing = false;
+      e.face = 'move';
+      return void pose(e, 'panicRun');
+    }
+    s.cowers = null;
     s.aim.copy(s.foe?.alive ? s.foe.center : s.sees ? w.player.chest : s.squad.threat);
     let canFireMoving = s.sees && s.def.firesOnTheMove;
     if (canFireMoving && o && o.overtimeActive && !o.platoon.habits.has('swordRush') && o.platoon.hasMultiSquad) {
@@ -479,20 +558,24 @@ const move: Behaviour = {
       }
     }
     s.exposed = canFireMoving && !s.reloadUntil && s.mag > 0;
-    // Keep watching a nearby contact while sidestepping. Running to a distant order still leads with the feet.
-    const watching = s.sees && !s.silent && (e.attack || (canFireMoving && e.dist < 14 && s.urgency < 2));
-    e.face = watching && !s.foe?.alive ? 'player' : e.attack ? 'lock' : 'move';
+    // Gun up at a contact he can see. Close to where he is going he backs or sidesteps the rest of the way facing it, and in
+    // an ordered withdrawal he does so at the end of every bound. Running to a distant order still leads with the feet.
+    const contact = s.squad.inContact || s.sees;
+    s.backing = contact && !s.silent && (s.urgency < 2 || s.squad.mode === 'fallback') && offTheThreat(e, s);
+    const watching = s.sees && !s.silent && (e.attack || s.backing || (canFireMoving && e.dist < WATCH_RANGE && s.urgency < 2));
+    e.face = watching && !s.foe?.alive ? 'player' : e.attack || s.backing ? 'lock' : 'move';
+    pose(e, contact ? 'ready' : 'stand');
   },
   frame(e, w, dt) {
     const s = soldierOf(e)!;
     if (s.task !== 'move') return;
     if (e.face === 'lock') lookAt(e, s.aim, dt);
-    const sprinting = s.urgency === 2 && !s.sprintSpent && s.sprintLeft > 0 && !s.injuries.breathless;
+    const sprinting = s.urgency === 2 && !s.backing && !s.sprintSpent && s.sprintLeft > 0 && !s.injuries.breathless;
     if (sprinting) {
       s.sprintLeft = Math.max(0, s.sprintLeft - dt);
       if (!s.sprintLeft) s.sprintSpent = true;
     } else recoverSprint(s, dt);
-    e.pace = sprinting ? paceFor(e, SPRINT_SPEED) : s.urgency === 0 ? WALK_SHARE : 1;
+    e.pace = sprinting ? paceFor(e, SPRINT_SPEED) : s.urgency === 0 ? WALK_SHARE : s.backing && s.urgency === 2 ? Math.min(1, paceFor(e, BACK_SPEED)) : 1;
     if (walkRoute(e, s, w)) {
       s.task = 'hold';
       s.orderLockUntil = 0;
@@ -557,7 +640,7 @@ const selfAid: Behaviour = {
     e.mode = 'hold';
     e.face = 'lock';
     b.aidUntil = w.now + rand(WoundTuning.selfAid[0], WoundTuning.selfAid[1]);
-    pose(e, 'kneel');
+    pose(e, 'tend');
     w.ctx.audio.play('reload_mag_out', { position: e.center, volume: 0.5, pitch: 0.7 });
   },
   frame(e, w) {
@@ -664,11 +747,11 @@ function plan(e: Enemy, s: Soldier, w: AiWorld): void {
   else rest(e, s, w.now + 1.5);
 }
 
-/** A breather, crouched, looking back the way he came. */
+/** A breather, bent double, looking back the way he came. */
 function rest(e: Enemy, s: Soldier, until: number): void {
   e.mode = 'hold';
   e.face = 'player';
-  pose(e, 'crouch');
+  pose(e, 'breather');
   s.restUntil = until;
 }
 
@@ -704,7 +787,7 @@ const flee: Behaviour = {
     const now = w.now;
     if (s.corner !== 'none') {
       if (standOff(o, s, now)) {
-        if (s.corner === 'cower') pose(e, 'cower');
+        if (s.corner === 'cower') pose(e, cowerPose(s));
         else if (s.corner === 'taunt') pose(e, 'stand');
       } else plan(e, s, w);
       return;
@@ -741,6 +824,9 @@ const flee: Behaviour = {
       if (w.now >= s.restUntil) plan(e, s, w);
       return;
     }
+    if (e.pressure > DUCK_PRESSURE) s.duckUntil = w.now + DUCK_SECONDS;
+    const duck = w.now < s.duckUntil;
+    if (duck !== (s.asked === 'fleeDuck')) pose(e, duck ? 'fleeDuck' : 'flee');
     // At the end of a run, or stuck: a breath if nobody can see him, straight on if somebody can.
     if (walkRoute(e, s, w)) {
       if (e.hasLos) plan(e, s, w);

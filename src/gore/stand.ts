@@ -10,6 +10,7 @@
  */
 import { clamp, lerp, smoothstep } from '../core/math';
 import { DevFlags } from '../core/devflags';
+import { BetweenTuning, type Between } from './between';
 import type { LimbStrength } from './muscles';
 
 export const StandTuning = {
@@ -245,12 +246,20 @@ export class Stand {
   rest = 1;
   /** Led: how much it shakes, 0..1 (a burning man): pulses across the joints of its arms, spine and head (`StandTuning.trembleRate`). */
   shake = 0;
+  /** Led, with `DevFlags.recovery` on 'between': how it lets go of its animation and comes back to it. Null is today's body. */
+  between: Between | null = null;
 
   constructor(public budget: number) {}
 
   /** A hit that changed the body's speed by `dv` m/s and took `cost` of its health. */
   hit(dv: number, cost: number): void {
     const t = StandTuning;
+    const b = this.between;
+    if (b) {
+      b.hit(dv, cost);
+      dv *= b.temper.brittle;
+      cost *= b.temper.brittle;
+    }
     // What unpins it takes that share of what it has left as well: a hit that moves the whole body off its hold is one it
     // does not catch, however healthy it is. Left to the body alone, the same 150 N·s felled it or not on which joints
     // the round happened to jolt.
@@ -315,17 +324,24 @@ export class Stand {
     this.since += dt;
     this.yielded = Math.max(0, this.yielded - dt / t.pinRegain);
     if (this.led) {
-      const far = clamp((gap - t.knockOut) / (t.gapFull - t.knockOut));
+      const roam = this.roam;
+      const far = clamp((gap - t.knockOut * roam) / ((t.gapFull - t.knockOut) * roam));
       const rest = clamp(this.rest);
       if (far > 0) this.budget = Math.max(0, this.budget - t.gapDrain * far * dt);
       else if (this.budget > rest) this.budget = Math.max(rest, this.budget - t.restSink * dt);
-      else if (!this.reeling && this.since >= t.regainAfter) this.budget = Math.min(rest, this.budget + t.regain * dt);
+      else if (!this.reeling && this.since >= t.regainAfter) this.budget = Math.min(rest, this.budget + t.regain * (this.between?.temper.grit ?? 1) * dt);
       if (this.told) this.budget = Math.max(this.budget, t.toldFloor);
     }
     // Led and out of any stagger (stage 4b), its owner carries its weight where it walks it: only the budget holds it back.
     const steady = this.led && !this.reeling && DevFlags.alwaysOn;
     const want = clamp(steady ? this.budget : Math.min(this.budget, this.balance(err)));
     this.support += (want - this.support) * (1 - Math.exp(-t.supportRate * dt));
+    this.between?.advance(dt, this.support, this.keep);
+  }
+
+  /** How much further than today it may hang off its animation. */
+  get roam(): number {
+    return this.between ? BetweenTuning.roam : 1;
   }
 
   /** What arms, spine and head are driven at: loose at the hit, then holding. Led, as slack as its strength is low. */

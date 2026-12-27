@@ -129,4 +129,80 @@ describe('animation and movement inside a building', () => {
     expect(wrist.x).toBeLessThan(0.92);
     expect(wrist.distanceTo(char.bones[B.foreArmL]!.getWorldPosition(v()))).toBeCloseTo(hand.position.length(), 5);
   });
+
+  it('keeps the legs of a man lying with his feet at a wall on the floor, whichever way they swing', () => {
+    const { char } = npc();
+    Object.assign(char.anim, { prone: true });
+    const joints = [B.shinL, B.footL, B.shinR, B.footR];
+    const hips = char.bones[B.hips]!;
+    // On his belly, head away from the wall, legs straight at it.
+    char.root.position.x = 0.2;
+    char.root.rotation.y = -Math.PI / 2;
+    hips.position.set(0, 0.16, -0.35);
+    hips.rotation.x = 1.42;
+    let was: THREE.Vector3[] | null = null;
+    for (let i = 0; i < 120; i++) {
+      for (const thigh of [B.thighL, B.thighR]) {
+        char.bones[thigh]!.rotation.set(0.12, 0, 0.5 * Math.sin(i / 19));
+        char.bones[thigh + 1]!.quaternion.identity();
+      }
+      hips.position.z = -0.35;
+      char.root.updateMatrixWorld(true);
+      constrainPose(physics, char, true, 1 / 60);
+      const now = joints.map(j => char.bones[j]!.getWorldPosition(v()));
+      for (const p of now) expect(p.y).toBeGreaterThan(-0.01);
+      if (was && i > 60) now.forEach((p, k) => expect(p.distanceTo(was![k]!)).toBeLessThan(0.2));
+      was = now;
+    }
+  });
+
+  it('has a man on the floor haul himself round, slower the worse he is hurt, and still come round to a player behind him', () => {
+    const seconds = (health: number, floored: boolean) => {
+      const e = npc();
+      e.face = 'player';
+      e.maim.legs = 0;
+      e.maxHealth = 100;
+      e.health = health;
+      e.yaw = Math.PI;
+      e.position.set(-5, 0, -5);
+      const world = { ...w, player: { position: v(-5, 0, 0), eye: v(-5, 1.6) }, enemies: { outpost: { blocksRoomEntry: () => false, wounds: { bodyOf: () => ({ floored }) } } } } as unknown as AiWorld;
+      let t = 0;
+      // Round far enough for his arms to do the rest.
+      while (Math.abs(Math.atan2(Math.sin(e.yaw), Math.cos(e.yaw))) > 1.2 && t < 10) {
+        const was = e.yaw;
+        updateMovement(e, world, 1 / 60, [e]);
+        if (floored) expect(Math.abs(Math.atan2(Math.sin(e.yaw - was), Math.cos(e.yaw - was))) * 60).toBeLessThan(2.3);
+        t += 1 / 60;
+      }
+      return t;
+    };
+    const fit = seconds(100, true), bad = seconds(25, true), before = seconds(25, false);
+    expect(before).toBeLessThan(fit);
+    expect(fit).toBeLessThan(bad - 0.2);
+    expect(bad).toBeLessThan(2.5);
+  });
+
+  it('has the slowest crawler still turn to where he is dragging himself', () => {
+    // On one arm with a broken back, and with no arm left to haul with.
+    for (const [haul, arms, most] of [[0.45, 1, 14], [0.19, 0, 14]] as const) {
+      const e = npc();
+      e.stagger = 0;
+      e.dummy = false;
+      e.face = 'move';
+      e.mode = 'point';
+      e.maim.legs = 0;
+      e.maim.arms = arms;
+      e.maxHealth = 100;
+      e.health = 5;
+      e.yaw = Math.PI - 0.05;
+      e.position.set(-5, 0, -8);
+      e.moveTarget.set(-5, 0, 9);
+      e.pace = (1.15 * haul) / (e.def.speed * e.speedMul);
+      const world = { ...w, director: { spendRay: () => false }, enemies: { outpost: { blocksRoomEntry: () => false, wounds: { bodyOf: () => ({ floored: true }) } } } } as unknown as AiWorld;
+      let t = 0;
+      for (; Math.abs(e.yaw) > 0.4 && t < 40; t += 1 / 60) updateMovement(e, world, 1 / 60, [e]);
+      expect(t, `${arms} arms`).toBeLessThan(most);
+      expect(t).toBeGreaterThan(3);
+    }
+  });
 });

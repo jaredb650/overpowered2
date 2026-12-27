@@ -17,6 +17,7 @@
 import * as THREE from 'three';
 import { panel, shell } from '../plating';
 import { HumanoidBone as B, humanoidRig, type RigDef } from '../../../../characters/rig';
+import type { WeaponGrip } from '../../../../characters/animation/HumanoidAnimator';
 import { CG, type CharacterInstance, type Ctx } from '../../../../core/contracts';
 import type { EnemyInstance, KillEvent } from '../../../../core/gameplay';
 import { randomUnit } from '../../../../core/math';
@@ -30,7 +31,7 @@ import type { Enemy } from '../../../Enemy';
 import { SOLDIER_BEHAVIOURS } from '../../behaviours';
 import type { RoleDef } from '../../doctrine';
 import type { Outpost } from '../../index';
-import { pose, soldierOf, type Soldier } from '../../soldier';
+import { pose, soldierOf, terrified, type Soldier } from '../../soldier';
 import { TROOPS } from '../plan';
 import { registerTroop } from '../troops';
 
@@ -506,12 +507,18 @@ export function measureFlameTrooperGeometry(rig: RigDef = humanoidRig('trooper')
 // ---------------------------------------------------------------------------------------------------------------------------
 
 interface DressedRecord {
+  prevGrip: WeaponGrip | null;
   prevMuzzle: THREE.Object3D | null;
   hiddenOriginals: THREE.Object3D[];
   tanks: THREE.Group;
   lance: THREE.Group;
 }
 
+/** The animator of a body with hands (a test's stand-in has none). */
+const gripping = (char: CharacterInstance): { grip: WeaponGrip | null; setGrip(grip: WeaponGrip | null): void } | undefined => {
+  const anim = char.anim as unknown as { grip: WeaponGrip | null; setGrip?(grip: WeaponGrip | null): void } | undefined;
+  return anim?.setGrip ? anim as { grip: WeaponGrip | null; setGrip(grip: WeaponGrip | null): void } : undefined;
+};
 type MutableChar = CharacterInstance & { muzzle?: THREE.Object3D | null; reset?: () => void };
 
 const dressedByChar = new WeakMap<CharacterInstance, DressedRecord>();
@@ -587,14 +594,20 @@ export function dressFlameTrooperChar(char: CharacterInstance, ctx?: Ctx): Flame
   const mc = char as MutableChar;
   const prevMuzzle = mc.muzzle ?? null;
   mc.muzzle = parts.muzzle;
-  dressedByChar.set(char, { prevMuzzle, hiddenOriginals, tanks: parts.tanks, lance: parts.lance });
+  // His hands know the gun they hold: how far it reaches (it hangs clear of the floor) and what they put down when he cowers.
+  const anim = gripping(char);
+  const prevGrip = anim?.grip ?? null;
+  if (prevGrip) anim!.setGrip({ ...prevGrip, prop: parts.lance, reach: parts.muzzle.position.z * parts.lance.scale.z });
+  dressedByChar.set(char, { prevMuzzle, prevGrip, hiddenOriginals, tanks: parts.tanks, lance: parts.lance });
 
   if (!resetHooked.has(char) && typeof mc.reset === 'function') {
     resetHooked.add(char);
     const baseReset = mc.reset.bind(mc);
     mc.reset = () => {
+      const own = dressedByChar.get(char)?.prevGrip;
       restoreFlameTrooperChar(char);
       baseReset();
+      if (own) gripping(char)?.setGrip(own); // after the reset, which hands a disarmed man back whatever he dropped
     };
   }
   return parts;
@@ -606,6 +619,7 @@ export function restoreFlameTrooperChar(char: CharacterInstance): void {
   if (!rec) return;
   dressedByChar.delete(char);
   (char as MutableChar).muzzle = rec.prevMuzzle;
+  if (rec.prevGrip) gripping(char)?.setGrip(rec.prevGrip);
   for (const obj of rec.hiddenOriginals) obj.visible = true;
 }
 
@@ -761,7 +775,7 @@ export const followShieldBehaviour: Behaviour = {
   name: 'flamerFollowShield',
   score(e, w) {
     const s = soldierOf(e);
-    if (!s || !s.fighting || s.silent || s.downed || s.fate !== 'none') return 0;
+    if (!s || !s.fighting || s.silent || s.downed || s.fate !== 'none' || terrified(s)) return 0;
     const lead = findLeadMan(s, w);
     if (!lead) return 0;
     // Stay tucked behind the shield man while closing into flame range; yield once already in close pocket.

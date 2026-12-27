@@ -11,6 +11,7 @@
  * screen stopping rounds on him (`shield`) and walking at his pace.
  */
 import * as THREE from 'three';
+import { FEAR_POSTURES, FLOOR_POSTURES } from '../../characters/animation/postures';
 import type { PlayerDamage } from '../../core/contracts';
 import type { Enemy } from '../../enemies/Enemy';
 import { gesture, holdFill } from '../../enemies/outpost/capture';
@@ -50,7 +51,7 @@ const PROMPT_COLOR = '#ffc14a';
 const FEED_COLOR = '#79f1ad';
 const KEYS_PER_SECOND = 20;
 /** Postures of a man who is out of the fight: a question's reveal lights everyone else. */
-const OUT_OF_IT = new Set(['handsUp', 'kneel', 'cower', 'cuffed', 'downed', 'drag']);
+const OUT_OF_IT: ReadonlySet<string> = new Set(['handsUp', 'kneel', 'cuffed', 'drag', ...FLOOR_POSTURES, ...FEAR_POSTURES]);
 
 /** A man who has given up and can still be cuffed. */
 export function capturable(enemy: Enemy): boolean {

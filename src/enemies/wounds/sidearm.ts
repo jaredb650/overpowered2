@@ -18,7 +18,7 @@ interface Attachable {
 }
 
 interface Gripping {
-  setGrip?(grip: { socketPos: THREE.Vector3; socketRot: THREE.Quaternion; foregrip: THREE.Vector3 | null } | null): void;
+  setGrip?(grip: { socketPos: THREE.Vector3; socketRot: THREE.Quaternion; foregrip: THREE.Vector3 | null; prop?: THREE.Object3D } | null): void;
 }
 
 interface Pair {
@@ -113,7 +113,7 @@ export class Sidearms {
     mesh.visible = true;
     if (!right) return true;
     (e.char.anim as unknown as Gripping).setGrip?.({
-      socketPos: mesh.position.clone(), socketRot: mesh.quaternion.clone(), foregrip: null,
+      socketPos: mesh.position.clone(), socketRot: mesh.quaternion.clone(), foregrip: null, prop: mesh,
     });
     return true;
   }

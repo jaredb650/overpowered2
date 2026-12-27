@@ -8,10 +8,9 @@ import type { AiWorld } from '../aiWorld';
 import type { Enemy } from '../Enemy';
 import type { Outpost } from '../outpost';
 import type { Soldier } from '../outpost/soldier';
+import { CRAWL_SPEED } from './crawlPace';
 import type { Injuries } from './injuries';
 
-/** Metres per second on two good arms. A real wounded crawl, not the swarm's. */
-const CRAWL_SPEED = 1.15;
 const ONE_ARM = 0.6;
 /** Nothing left to haul with: heels and shoulders. */
 const NO_ARMS = 0.25;

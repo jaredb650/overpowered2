@@ -1,6 +1,8 @@
 /** One man's state. The Enemy is the body; this is what he knows, what he has been told and how he feels. */
 import * as THREE from 'three';
-import type { PostureName } from '../../characters/animation/postures';
+import { FEAR_POSTURES, type PostureName } from '../../characters/animation/postures';
+import { chance } from '../../core/math';
+import { finishAttack } from '../brain';
 import { Attention } from './attention';
 import { Injuries } from '../wounds/injuries';
 import type { Enemy } from '../Enemy';
@@ -140,6 +142,21 @@ export class Soldier {
   exposed = false;
   /** Firing round the corner without looking. */
   blind = false;
+  /** What his body was last asked to do (`pose`, below), which is what says whether he may fire. */
+  posture: PostureName = 'stand';
+  /** What he was last told to do with it, before his wounds had their say (`worn`). */
+  asked: PostureName = 'stand';
+  /** The way he cowers, picked once each time his nerve goes. Null while he has it. */
+  cowers: PostureName | null = null;
+  /** Getting hold of himself after cowering in the open: gun in hand, not up yet. */
+  gatherUntil = 0;
+  /** Down on a knee to fire in the open, and since when he has stood still. */
+  kneeling = false;
+  stillSince = 0;
+  /** Going back or sideways with the gun on the threat, rather than turning to run. */
+  backing = false;
+  /** Running with his hands over his head until then: rounds have just gone past. */
+  duckUntil = 0;
   /** Told to keep a position under fire while the other team moves. */
   suppressing = false;
   /** Where the gun points when he cannot see the player. */
@@ -306,7 +323,10 @@ export class Soldier {
     this.noShotSince = this.checkCoverAt = 0;
     this.coverGone = false;
     this.nextPeekAt = this.peekUntil = 0;
-    this.exposed = this.blind = this.suppressing = false;
+    this.exposed = this.blind = this.suppressing = this.kneeling = this.backing = false;
+    this.posture = this.asked = 'stand';
+    this.cowers = null;
+    this.gatherUntil = this.stillSince = this.duckUntil = 0;
     this.watch.set(0, 0, 0);
     this.hasWatch = false;
     this.mag = this.reserve = 0;
@@ -387,19 +407,82 @@ interface Posed {
 }
 
 /** Postures a man holds a pistol out in, when the hand with the grip is gone. */
-const AIMING: ReadonlySet<PostureName> = new Set<PostureName>(['stand', 'peek', 'leanLeft', 'leanRight']);
+const AIMING: ReadonlySet<PostureName> = new Set<PostureName>(['stand', 'ready', 'guard', 'kneelFire', 'peek', 'leanLeft', 'leanRight']);
 /** Postures a gut wound will not let him straighten up into. */
-const UPRIGHT: ReadonlySet<PostureName> = new Set<PostureName>(['stand', 'crouch', 'peek', 'flee']);
+const UPRIGHT: ReadonlySet<PostureName> = new Set<PostureName>(['stand', 'ready', 'guard', 'kneelFire', 'crouch', 'peek']);
+/** Seconds between a man's last moment of cowering and the first thing he can do with his hands: he has to pick the gun up. */
+const COLLECT = 0.45;
+export const COWERS: readonly PostureName[] = ['cower', 'cowerPlead', 'cowerHuddle'];
 
 /**
  * Every posture goes through here, so a wound can overrule whatever his orders want from his body. A man on the floor stays on it
  * whatever behaviour last finished, and a gut-shot man does not stand up straight because he has been told to walk.
+ *
+ * It is also where fear and fighting are kept apart. No wound turns a fear posture into a fighting one, whatever he was firing
+ * or throwing stops as he goes into it, and nothing starts until he has had time to come out of it (`calm`, weapons.ts).
  */
 export function pose(e: Enemy, posture: PostureName): void {
   const s = soldierOf(e);
   let wanted = posture;
-  if (s?.injuries.floored) wanted = 'downed';
-  else if (s?.sidearmLeft && s.weapon === 'sidearm' && AIMING.has(posture)) wanted = 'pistol';
-  else if (s?.injuries.hunched && UPRIGHT.has(posture)) wanted = 'hunched';
+  if (s) {
+    wanted = worn(s, posture);
+    const was = !calm(s);
+    s.asked = posture;
+    s.posture = wanted;
+    if (!calm(s)) {
+      s.throwKind = null;
+      if (e.attack) finishAttack(e, s.squad.outpost.w, true);
+    } else if (was) e.attackReadyAt = Math.max(e.attackReadyAt, s.squad.outpost.w.now + COLLECT);
+  }
   (e.char.anim as unknown as Posed).setPosture?.(wanted);
+}
+
+/** Neither afraid nor busy with his own wound: a man in either posture uses no weapon of any kind. */
+export const calm = (s: Soldier): boolean => !FEAR_POSTURES.has(s.posture) && s.posture !== 'tend';
+
+/**
+ * What a posture looks like on this man, with his wounds. One thing at a time, the one that shows most: a fighting posture
+ * becomes a wounded fighting one, flight becomes a limping flight, and the floor is told apart by what he is doing on it.
+ * Cover, leans, cowers and prisoners stay as they are.
+ */
+export function worn(s: Soldier, posture: PostureName): PostureName {
+  const b = s.injuries;
+  const { e } = s;
+  // Still staggering before he drops (`fallIn`), he is on his feet: lying down is the fall's to do, not the pose's.
+  if (b.floored && (e.downed || !(e.fallIn > 0))) {
+    // Gore has him: he gets back to the floor postures when it hands him over.
+    if (e.downed) return 'downed';
+    const still = e.mode !== 'point';
+    if (s.weapon === 'sidearm' && (e.attack !== null || still)) return 'floorFire';
+    if (still) return 'floorDying';
+    return b.limp < 0 ? 'floorCrawlRight' : 'floorCrawlLeft';
+  }
+  if (posture === 'flee' || posture === 'fleeDuck') {
+    if (b.limp === 0 && !b.hunched && !b.breathless && b.condition !== 'mortal') return posture;
+    return b.limp < 0 ? 'fleeHurtRight' : 'fleeHurtLeft';
+  }
+  if (posture === 'panicRun') {
+    // A free hand goes to the wound, not to his helmet, and never with a pistol in it.
+    if (b.limp === 0 && !b.hunched && !b.breathless && b.condition !== 'mortal' && !s.sidearmLeft) return posture;
+    return b.limp < 0 ? 'panicRunRight' : 'panicRunLeft';
+  }
+  if (s.sidearmLeft && s.weapon === 'sidearm' && AIMING.has(posture)) return 'armRight';
+  if (!UPRIGHT.has(posture)) return posture;
+  if (b.concussed(s.squad.outpost.w.now)) return 'dazed';
+  if (b.hunched) return 'hunched';
+  if (b.limp !== 0) {
+    if (posture === 'kneelFire' || posture === 'crouch') return b.limp > 0 ? 'limpKneelLeft' : 'limpKneelRight';
+    return b.limp > 0 ? 'limpLeft' : 'limpRight';
+  }
+  if (b.breathless || b.condition === 'mortal') return 'lung';
+  return b.armL || b.handL ? 'armLeft' : posture;
+}
+
+/** His nerve is gone and he is no use. A holdout's has gone too, but he has chosen to go down fighting. */
+export const terrified = (s: Soldier): boolean => s.state === 'panicked' && !s.holdout;
+
+/** How this man cowers, this time: picked as his nerve goes and kept until he has it back. */
+export function cowerPose(s: Soldier): PostureName {
+  s.cowers ??= COWERS[chance(1 / 3) ? 0 : chance(0.5) ? 1 : 2]!;
+  return s.cowers;
 }

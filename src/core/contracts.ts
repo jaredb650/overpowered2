@@ -535,7 +535,9 @@ export interface LocomotionInput {
   aimYaw: number;
   aimPitch: number;
   /** Additive head turns and protective shoulder movement, independent of aim. */
-  attention?: { yaw: number; pitch: number; tilt: number; brace: number };
+  attention?: { yaw: number; pitch: number; tilt: number; brace: number; near?: number };
+  /** An armed soldier: true with his gun on someone, false with nobody to aim at. Left out, a body carries its weapon as its stance says and no more. */
+  aiming?: boolean;
   /** 0 = upright, 1 = fully crawling. Set automatically once legs are lost. */
   grounded: boolean;
 }
@@ -576,6 +578,8 @@ export interface CharacterAnimation {
   update(dt: number, lod: number, probing?: boolean): void;
   /** Apply any ticks deferred at lower detail before replacing the animation with a scripted pose. */
   catchUp?(): void;
+  /** After physics has written the bones of a body, standing, falling or dead: puts a gun he left on the floor back there. */
+  settleGun?(): void;
 }
 
 export interface TorsoTrauma {

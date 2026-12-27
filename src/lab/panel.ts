@@ -5,7 +5,7 @@ import { EXEC_IDS, type ExecId } from '../enemies/outpost/executions/scene';
 import { MISSIONS } from '../campaign/missions';
 import type { VehicleKind } from '../campaign/types';
 import { CONTRACTS, type ContractId } from '../contracts/data';
-import { ON_RANGE, type ReactSwitch } from '../core/devflags';
+import { ON_RANGE, type ReactSwitch, type Recovery } from '../core/devflags';
 import type { CallInId, EnemyId, ModId, PerkId, PowerupId, WeaponId } from '../core/gameplay';
 import { ENEMIES } from '../enemies/data';
 import { ADAPTATIONS, ELITE_ADAPTATIONS, ELITE_IDS, ELITE_TEAM_IDS, ELITE_TEAMS, ELITES, type EliteAdaptationId, type EliteId, type EliteTeamId } from '../enemies/outpost/elite/plan';
@@ -34,6 +34,9 @@ const MOVE_SWITCHES: readonly (readonly [MoveSwitch, string])[] = [
   ['anim', 'Move animations'], ['camera', 'Camera roll and settle on moves'], ['tumble', 'Head goes right over in a landing roll'],
   ['legs', 'Your own legs on moves'], ['autoVault', 'Vault cover without a key, from a run'],
 ];
+
+/** How a body on its feet gets over a hit, `DevFlags.recovery`. */
+const RECOVERY_ROW: readonly (readonly [Recovery, string])[] = [['today', 'Today'], ['between', 'In-between'], ['old', 'Old self-balancing']];
 
 const VEHICLE_ORDER: readonly VehicleKind[] = ['humvee', 'truck', 'tank', 'chopper'];
 const DRIVEABLE_ORDER = ['jackal', 'quad', 'moto', 'viper', 'aegis', 'bastion', 'kestrel', 'valkyrie', 'harrier', 'warthog'] as const;
@@ -882,12 +885,27 @@ export class LabPanel {
     this.check(general.body, 'Muscles', 'muscles');
     this.check(general.body, 'Aim readout', 'overlay');
 
-    const hits = this.subSection(body, 'Hit reactions', '5');
+    const hits = this.subSection(body, 'Hit reactions', '6');
     this.check(hits.body, 'Hits: every hit shows', 'flinch');
     this.check(hits.body, 'Hits: hand to the wound', 'clutch');
     this.check(hits.body, 'Hits: struck part physical', 'sway');
     this.check(hits.body, 'Hits: spoil his aim', 'aimspoil');
     this.check(hits.body, 'Hits: dying carries shots', 'carry');
+    const after = el('div', 'lab-row lab-unit');
+    after.style.cssText = 'margin-top:6px;flex-wrap:wrap';
+    after.dataset.search = 'After a hit recovery balance ragdoll';
+    const afterLabel = el('span', '', 'After a hit');
+    afterLabel.style.cssText = 'flex:0 0 100%;font-size:11px';
+    after.append(afterLabel);
+    const ways = new Map<Recovery, HTMLButtonElement>();
+    const markWay = () => { for (const [w, b] of ways) b.classList.toggle('on', w === DevFlags.recovery); };
+    for (const [way, label] of RECOVERY_ROW) {
+      const b = this.button(after, label, () => { DevFlags.recovery = way; markWay(); });
+      b.style.flex = '1 1 auto';
+      ways.set(way, b);
+    }
+    markWay();
+    hits.body.appendChild(after);
 
     const blood = this.subSection(body, 'Blood, wear & fire', '7');
     this.check(blood.body, 'Blood on the weapon', 'vmBlood');

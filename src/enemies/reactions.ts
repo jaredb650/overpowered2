@@ -13,9 +13,12 @@ import type { GoreRegion } from '../characters/rig';
 import type { DamageInfo } from '../core/contracts';
 import type { EnemyId } from '../core/gameplay';
 import { clamp, smoothstep } from '../core/math';
+import { DevFlags } from '../core/devflags';
+import { newTemper, temper, type Condition } from '../gore/between';
 import type { Enemy } from './Enemy';
 import { limbPoolSize, usesJointLimbPools } from './limbPools';
 import { ELITE_IDS } from './outpost/elite/plan';
+import { soldierOf } from './outpost/soldier';
 import { HEAVY_ROUND } from './wounds/rules';
 
 export interface ReactionProfile {
@@ -70,6 +73,49 @@ export function profileOf(e: Enemy): ReactionProfile | null {
   if (e.isBoss || e.def.machine) return null;
   return BODIES[e.id] ?? FLESH;
 }
+
+const _condition: Condition = { hurt: 0, woozy: 0 };
+const _temper = newTemper();
+
+/**
+ * What shape he is in, for a body that gets over hits by its condition (`DevFlags.recovery` 'between', gore/between.ts): his
+ * health under 85%, all of it gone at 30%; what he bleeds a second, a gut wound's 1.2% a third of the way, 3.5% all of it;
+ * dying on his feet, all of it; and concussed or dazed. Null for one that feels nothing: zombies, bosses and machines.
+ */
+export function conditionOf(e: Enemy, out: Condition = _condition): Condition | null {
+  const pain = profileOf(e)?.pain ?? 0;
+  if (pain <= 0) return null;
+  const mortal = soldierOf(e)?.injuries.condition === 'mortal' ? 1 : 0;
+  out.hurt = pain * Math.max(mortal, clamp((0.85 - e.health / e.maxHealth) / 0.55), clamp(e.bleed / e.maxHealth / 0.035));
+  out.woozy = clamp((e.char.anim as { dazed?: number }).dazed ?? 0);
+  return out;
+}
+
+/** How much a hit's shock counts toward putting him down: his condition's, in between; today it is the dice alone. */
+function brittle(e: Enemy): number {
+  const c = DevFlags.recovery === 'between' ? conditionOf(e) : null;
+  return c ? temper(c, _temper).brittle : 1;
+}
+
+/**
+ * In between, a standing man on his muscles goes down only when his own legs cannot reach or hold him (gore/legs.ts): no
+ * roll here or in his wounds (wounds/index.ts) drops him. One who kneels, squats or cowers has no step to take.
+ */
+export function legsDecide(e: Enemy): boolean {
+  return DevFlags.recovery === 'between' && e.physical && !(e.char.anim as { low?: boolean }).low && conditionOf(e) !== null;
+}
+
+/**
+ * On legs his body can be kept on. A leg wound makes `maim.legs` 1, and today that hands him back to his animation; in
+ * between he stays on it as long as both legs are still his: he is the one who has to struggle.
+ */
+export function onLegs(e: Enemy): boolean {
+  if (e.maim.legs === 2) return true;
+  if (e.maim.legs < 1 || DevFlags.recovery !== 'between' || !conditionOf(e)) return false;
+  for (const r of LEG_REGIONS) if (e.char.severed.has(r)) return false;
+  return true;
+}
+const LEG_REGIONS = ['legL', 'legR', 'shinL', 'shinR', 'footL', 'footR'] as const;
 
 /** How much of a hit reaches balance. An arm can take it. A leg is what the body was standing on. */
 const REGION_SHOCK: Record<GoreRegion, number> = {
@@ -242,13 +288,14 @@ export function chooseReaction(e: Enemy, d: DamageInfo, profile: ReactionProfile
     const running = Math.hypot(e.velocity.x, e.velocity.z);
     const trip = running >= TRIP_SPEED && d.type !== 'slash' ? profile.trip : 0;
     if (dice(seed, 0) < Math.max(trip, legGone(e, region) * profile.trip)) {
-      out.level = 'fall';
-      out.tripped = running >= TRIP_SPEED;
+      const own = legsDecide(e);
+      out.level = own ? 'stagger' : 'fall';
+      out.tripped = !own && running >= TRIP_SPEED;
       out.strength = Math.max(out.strength, 0.5);
       return out;
     }
   }
-  if (dice(seed, 1) < smoothstep(profile.fall * 0.75, profile.fall * 1.25, e.shock)) out.level = 'fall';
+  if (dice(seed, 1) < smoothstep(profile.fall * 0.75, profile.fall * 1.25, e.shock * brittle(e))) out.level = legsDecide(e) ? 'stagger' : 'fall';
   // A head hit that does not kill always rattles them.
   else if (region === 'head' || dice(seed, 2) < smoothstep(profile.stagger * 0.7, profile.stagger * 1.2, e.shock)) out.level = 'stagger';
   return out;

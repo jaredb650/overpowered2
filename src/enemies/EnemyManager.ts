@@ -9,6 +9,7 @@ import { clearRise, slideBody } from '../characters/bodyCollision';
 import { HumanoidBone as B, type GoreRegion } from '../characters/rig';
 import { CG, type CharacterInstance, type CorpsePlate, type Ctx, type DamageInfo, type LocomotionInput, type PlayerSystem, type RagdollOptions, type RayHit } from '../core/contracts';
 import { constrainPose } from '../characters/animation/poseCollision';
+import { FLOOR_POSTURES, type PostureName } from '../characters/animation/postures';
 import { SwayWorld } from '../characters/animation/sway';
 import type { CollapseOptions, KnockdownOptions } from '../gore/muscles';
 import { mayAim, StandTuning } from '../gore/stand';
@@ -17,7 +18,7 @@ import type { BurnMode, DamageResult, EnemyId, EnemyInstance, EnemyRayHit, Enemy
 import { chance, clamp, rand, TAU } from '../core/math';
 import { Pool } from '../core/pool';
 import { mountOfVehicle, PlayerSense, type AiWorld } from './aiWorld';
-import { SPOIL } from './reactions';
+import { onLegs, SPOIL } from './reactions';
 import { bucklePlate, deformPlateLocal, isHelmetPlate, piercePlate, plateContact, PlateDebris, plateGeometry, plateMaterial, resetPlateDeform, type Plate, type PlateSpec } from './armor';
 import { isBlunt } from '../weapons/mattock';
 import { shout } from './attacks';
@@ -1171,7 +1172,7 @@ export class EnemyManager implements EnemySystem {
       // What its AI does next, a body on its muscles cannot follow (a leap, ice, a climb, a crawl), or nobody is near
       // enough to see it: handed back to its animation here and now.
       if (e.airborne || e.frozen > 0 || e.pinned || e.carried || e.scriptedNpc || e.eliteBody?.scripted
-        || e.entrance !== 'none' || e.rising > 0 || e.maim.legs < 2 || e.char.anim.prone === true
+        || e.entrance !== 'none' || e.rising > 0 || !onLegs(e) || e.char.anim.prone === true
         || this.localView(e).lod >= 2) {
         gore.giveBack?.(e.char);
         e.physical = false;
@@ -1187,6 +1188,7 @@ export class EnemyManager implements EnemySystem {
     e.bodyStrength = 1;
     // Handed back standing: the root is where the AI had it, and there is nothing to get up from.
     if (!down) return;
+    this.model.feelFall(e);
     this.model.offFeet(e);
   }
 
@@ -1568,11 +1570,11 @@ export class EnemyManager implements EnemySystem {
     if (DevFlags.boxer && e.alive && (e.burning > 0 || e.burnCollapseAt > 0) && fearsFire(e) && !e.def.machine) {
       // Caught by white phosphorus he claws at himself, on his feet and then on his knees (enemies/phosphorus.ts).
       const want = searedReacts(e) ? searedPosture(e) : 'burning';
-      if (now !== want && now !== 'downed' && now !== 'cuffed' && now !== 'bound') anim.setPosture(want);
+      if (now !== want && !FLOOR_POSTURES.has(now as PostureName) && now !== 'cuffed' && now !== 'bound') anim.setPosture(want);
     } else if (e.alive && e.burnSurvivor && !e.downed) {
       // Rolled it out and lived (enemies/slowBurn.ts): hunched over his burns, arms drawn in, whatever his orders say. It
       // is also how a co-op guest knows him (the posture number crosses; `placeReplica`).
-      if (now !== 'scorched' && now !== 'downed' && now !== 'cuffed' && now !== 'bound' && now !== 'handsUp' && now !== 'kneel') anim.setPosture('scorched');
+      if (now !== 'scorched' && !FLOOR_POSTURES.has(now as PostureName) && now !== 'cuffed' && now !== 'bound' && now !== 'handsUp' && now !== 'kneel') anim.setPosture('scorched');
     } else if (now === 'burning' || now === 'seared' || now === 'searedKneel' || now === 'scorched') anim.setPosture('stand');
   }
 
@@ -1757,7 +1759,10 @@ export class EnemyManager implements EnemySystem {
     const s = soldierOf(e);
     // The locomotion input is shared by the whole cast. Clear even on a non-human.
     l.attention = undefined;
+    l.aiming = s ? aiming : undefined;
     if (s) {
+      // The worse off he is, the more he stoops (on a guest too: his health crosses). Not a prisoner's or an execution's pose.
+      if (!s.elite && !e.isBoss) e.char.anim.setHurt?.(s.fighting || s.downed ? 0.38 * clamp((0.7 - e.health / e.maxHealth) / 0.55) : 0, 0);
       const replica = isGuest(this.ctx);
       s.attention.step(s, this.w.now, dt, replica);
       l.attention = s.attention;
@@ -1789,7 +1794,7 @@ export class EnemyManager implements EnemySystem {
     // A motion of the whole body over the animation (an Elite's roll, outpost/elite/survivalStunts.ts).
     if (!e.physical) e.eliteBody?.stunt?.(e, dt, this.ctx);
     if (!e.physical && drawn < 3) {
-      constrainPose(this.ctx.physics, e.char, e.rising > 0 || e.pinned || e.maim.legs === 0 || e.char.anim.prone === true);
+      constrainPose(this.ctx.physics, e.char, e.rising > 0 || e.pinned || e.maim.legs === 0 || e.char.anim.prone === true, dt);
     }
     (e.char as unknown as Skin).setLod(drawn);
     e.char.setShadowActive?.(e.isBoss || view.dist < 54);

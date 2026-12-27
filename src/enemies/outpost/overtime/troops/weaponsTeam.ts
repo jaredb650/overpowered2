@@ -34,7 +34,7 @@ import type { Enemy } from '../../../Enemy';
 import { SOLDIER_BEHAVIOURS } from '../../behaviours';
 import type { Outpost } from '../../index';
 import { Route } from '../../routes';
-import type { Soldier } from '../../soldier';
+import { pose, type Soldier } from '../../soldier';
 import { TROOPS } from '../plan';
 import { registerTroop } from '../troops';
 import { dressSpecialist } from '../../../../characters/elite/specialistKit';
@@ -745,6 +745,8 @@ const WEAPONS_TEAM_BEHAVIOUR: Behaviour = {
   enter(e) {
     e.mode = 'hold';
     e.face = 'lock';
+    // Whatever he was doing before, cowering included: a crewman works his gun on his feet.
+    pose(e, 'stand');
   },
   frame(e) {
     const link = teamByEnemy.get(e);

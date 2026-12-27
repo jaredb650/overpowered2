@@ -17,6 +17,7 @@ import { GoreLoad } from '../gore/load';
 import type { Ctx } from '../core/contracts';
 import type { KnockdownOptions } from '../gore/muscles';
 import type { Enemy } from './Enemy';
+import { conditionOf, onLegs } from './reactions';
 
 /** The "Physical bodies" setting: how many of the nearest enemies are always on their body. */
 export const PHYSICAL_BODY_COUNTS = [0, 4, 6, 8, 12, 16] as const;
@@ -164,6 +165,7 @@ export class AlwaysOn {
     for (const e of this.held) if (!picked.has(e)) this.release(e);
     for (const e of picked) if (!this.held.has(e)) this.take(e, guest);
     for (let i = 0; i < cands.length; i++) cands[i]!.e = null;
+    const between = DevFlags.recovery === 'between';
     // Fire and a daze loosen it: its strength rests lower, and on fire it shakes.
     for (const e of this.held) {
       const dazed = (e.char.anim as { dazed?: number }).dazed ?? 0;
@@ -173,14 +175,16 @@ export class AlwaysOn {
         rest = Math.min(rest, t.burnRest);
         shake = e.burnKind === 'wp' ? t.wpShake : t.burnShake;
       }
-      gore.loosen?.(e.char, rest, shake);
+      gore.loosen?.(e.char, rest, shake, between ? conditionOf(e) : null);
     }
+    // And one a hard hit put on its muscles from further out gets over it the same way.
+    if (between) for (const e of alive) if (e.physical && !this.held.has(e)) gore.loosen?.(e.char, 1, 0, conditionOf(e));
   }
 
   /** Could it be on its body at all? A body on its muscles cannot follow a leap, ice, a climb, a vehicle or a crawl. */
   private fit(e: Enemy, held: boolean): boolean {
     if (!e.alive || e.downed || e.isBoss || e.def.machine || e.scriptedNpc || e.carried || e.pinned) return false;
-    if (e.airborne || e.frozen > 0 || e.entrance !== 'none' || e.rising > 0 || e.maim.legs < 2) return false;
+    if (e.airborne || e.frozen > 0 || e.entrance !== 'none' || e.rising > 0 || !onLegs(e)) return false;
     const anim = e.char.anim as { prone?: boolean; dazed?: number };
     // Nor an Elite posed by a survival job (a roll, a drag: outpost/elite/survivalCore.ts): muscles take him and drop him.
     if (!e.char.anim.getUp || anim.prone === true || e.eliteBody?.scripted) return false;
@@ -228,7 +232,10 @@ export class AlwaysOn {
     this.forget(e);
     if (!down?.led) return;
     this.released++;
-    if (down.strength >= AlwaysOnTuning.handBack && gore.giveBack?.(e.char)) {
+    // In between, full strength can still hang loose: gore hands that one back once it has its posture again. Switched to the
+    // old balancer, he goes back at any strength: that one takes him from his next stagger, never one already held.
+    const now = DevFlags.balancer || (DevFlags.recovery !== 'between' && down.strength >= AlwaysOnTuning.handBack);
+    if (now && gore.giveBack?.(e.char)) {
       e.physical = false;
       e.bodyStrength = 1;
       return;

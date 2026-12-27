@@ -21,6 +21,7 @@ function yard(pool?: 'pool' | 'rain') {
   const source = { kind: pool, at: new THREE.Vector3(8, 0, 0), radius: 3, top: 0.25, until: 99 };
   const wet = { sources: pool ? [source] : [], nearest: () => (pool ? source : null), add: vi.fn(() => ({ at: new THREE.Vector3() })) };
   Object.assign(w, { now: 0, director: { clearLine: () => true } });
+  Object.assign(o, { w });
   Object.assign(w.ctx, { audio: { play: vi.fn() }, fx: { foam: vi.fn(), splash: vi.fn() }, world: { nav: { nearest: () => true }, objects: { props, wet } } });
   for (const s of soldiers) Object.assign(s.e, { char: { anim: { setPosture: vi.fn(), scriptPosture: vi.fn() } }, burning: 0 });
   const dive = vi.fn(), drill = new FireDrill({ w: w as AiWorld, soldiers, routeTo: () => true, mayHelp: () => true, dive });

@@ -177,7 +177,7 @@ export class AllySystem implements GameSystem {
     anchor: new THREE.Vector3(), radius: 0, threat: new THREE.Vector3(), near: 0, far: 0, bearing: Number.NaN, bearingSlack: 0,
     needShot: true, spacing: 1.6, uid: 0, from: new THREE.Vector3(), height: 0, anyFloor: false,
   };
-  private readonly loco = { speed: 0, moveX: 0, moveZ: 0, aimYaw: 0, aimPitch: 0, grounded: true };
+  private readonly loco = { speed: 0, moveX: 0, moveZ: 0, aimYaw: 0, aimPitch: 0, grounded: true, aiming: false };
   private readonly hurtInfo: DamageInfo = { amount: 0, type: 'bullet', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0, source: '' };
 
   constructor(private readonly ctx: Ctx) {
@@ -1024,10 +1024,11 @@ export class AllySystem implements GameSystem {
       const firing = a.burstLeft > 0 || now >= a.nextShotAt - 0.15;
       if (a.spot && e.position.distanceTo(a.dest) < 0.8) {
         want = firing ? (a.fireSide < 0 ? 'leanLeft' : a.fireSide > 0 ? 'leanRight' : 'peek') : 'cover';
-      // 'crouch', never 'kneel': that posture is a prisoner's, hands up.
-      } else if (a.def.kneels) want = 'crouch';
+      // 'kneelFire', never 'kneel': that posture is a prisoner's, hands up.
+      } else if (a.def.kneels) want = 'kneelFire';
+      else want = 'ready';
     }
-    if (a.injuries.hunched && (want === 'stand' || want === 'peek')) want = 'hunched';
+    if (a.injuries.hunched && (want === 'stand' || want === 'ready' || want === 'kneelFire' || want === 'peek')) want = 'hunched';
     (e.char.anim as unknown as Posed).setPosture?.(want);
   }
 
@@ -1070,10 +1071,11 @@ export class AllySystem implements GameSystem {
       l.aimYaw = clamp(off, -1.2, 1.2);
       l.aimPitch = clamp(Math.atan2(at.y - (e.position.y + e.def.eyeHeight), Math.hypot(dx, dz) || 1), -0.8, 0.8);
     } else l.aimYaw = l.aimPitch = 0;
+    l.aiming = at !== null;
     l.grounded = !e.airborne;
     e.char.anim.setLocomotion(l);
     e.char.anim.update(dt, e.lod);
-    if (e.lod < 3) constrainPose(this.ctx.physics, e.char, a.state === 'down');
+    if (e.lod < 3) constrainPose(this.ctx.physics, e.char, a.state === 'down', dt);
     e.char.setLod?.(e.lod);
     e.char.setShadowActive?.(dist < 54);
   }

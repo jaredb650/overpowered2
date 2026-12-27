@@ -52,7 +52,7 @@ import { say } from './attacks';
 import { burnHuman, burnMuted } from './burnt';
 import { seizureVoice } from './hitVoice';
 import { finishAttack } from './brain';
-import { chooseReaction, mustFall, profileOf, reactionSeed, shakenBy, SPOIL, type ReactionLevel, type ReactionProfile } from './reactions';
+import { chooseReaction, conditionOf, mustFall, onLegs, profileOf, reactionSeed, shakenBy, SPOIL, type ReactionLevel, type ReactionProfile } from './reactions';
 import { dropOff } from './roles';
 import type { Enemy } from './Enemy';
 import { attachPinnedShield, bucklePlate, DEFAULT_SHATTER_CHANCE, deformPlateLocal, isHelmetPlate, piercePlate, plateContact, type Plate } from './armor';
@@ -3477,7 +3477,7 @@ export class DamageModel {
 
   /** Where a body on its muscles and on its feet reads, and can be: near, in view, at full detail, on the ground on two legs. */
   private seenStanding(e: Enemy): boolean {
-    return STAND_PASS && e.lod === 0 && e.inView && e.dist < STUMBLE_RANGE && !e.airborne && e.maim.legs === 2;
+    return STAND_PASS && e.lod === 0 && e.inView && e.dist < STUMBLE_RANGE && !e.airborne && onLegs(e);
   }
 
   /**
@@ -3509,7 +3509,8 @@ export class DamageModel {
    */
   private fallFrom(e: Enemy, dir: THREE.Vector3, strength: number, bone: number, profile: ReactionProfile | null, roll?: number, point?: THREE.Vector3, force?: number, react?: React): boolean {
     const lead = rand(FALL_LEAD_MIN, FALL_LEAD_MAX);
-    if (profile && this.seenStanding(e)) {
+    // In between, a wound that ends his standing (`maim.legs` 0) takes him from the body he is on, not from his animation.
+    if (profile && (this.seenStanding(e) || (e.physical && DevFlags.recovery === 'between'))) {
       _fall.copy(dir).setY(0);
       if (_fall.lengthSq() < 1e-6) _fall.set(Math.sin(e.yaw), 0, Math.cos(e.yaw));
       const how = knockAs(null, undefined, false, point, lead + STUMBLE_EXTRA, undefined, roll, force);
@@ -4080,6 +4081,21 @@ export class DamageModel {
     if (led) o.lie = this.facts ? lerp(0.15, profile.lie[1], hurt) : REPLICA_LIE;
   }
 
+  /**
+   * In between: a man on his way down gets up the way his shape lets him, however light the hit that did it was. Called once
+   * gore has him, before anything reads how long he takes. A floored man (his wounds keep him down) and today's are left be.
+   */
+  feelFall(e: Enemy): void {
+    if (DevFlags.recovery !== 'between' || e.maim.legs === 0 || this.m.outpost?.wounds.bodyOf(e)?.floored) return;
+    const profile = profileOf(e);
+    const c = profile && conditionOf(e);
+    if (!c) return;
+    const hurt = Math.max(this.recoveryPain(e, profile), 0.75 * c.hurt, 0.5 * c.woozy);
+    // Even a fresh man needs a second to get from the seat of his trousers onto his feet.
+    e.riseSeconds = Math.max(1, this.riseTime(e, profile, hurt) * (1 + 0.2 * Math.max(c.hurt, c.woozy)));
+    this.w.ctx.gore.feel?.(e.char, c, hurt, e.riseSeconds);
+  }
+
   /** False if gore has no room for another body on the floor. */
   private knockDown(e: Enemy, dir: THREE.Vector3, strength: number, bone: number, profile: ReactionProfile, thrown: boolean, how?: Knock, impulseDir = dir): boolean {
     const { ctx } = this.w;
@@ -4171,6 +4187,7 @@ export class DamageModel {
       e.fallIn = 0;
       return false;
     }
+    this.feelFall(e);
     // Led (stage 4a): gore has the bones and the enemy is still in the fight. Its stagger, its reel and its place stay the
     // AI's, as on a stagger the animation plays, and gore's body follows them (`EnemyManager.syncPhysical`).
     const down = ctx.gore.downed(e.char);

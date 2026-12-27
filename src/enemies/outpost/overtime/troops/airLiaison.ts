@@ -24,7 +24,7 @@ import type { Enemy } from '../../../Enemy';
 import { SOLDIER_BEHAVIOURS } from '../../behaviours';
 import type { RoleDef } from '../../doctrine';
 import type { Outpost } from '../../index';
-import { soldierOf, type Soldier } from '../../soldier';
+import { soldierOf, terrified, type Soldier } from '../../soldier';
 import { TROOPS } from '../plan';
 import { registerTroop } from '../troops';
 import { dressSpecialist, setSpecialistGlow, specialistKitOf, type SpecialistKit } from '../../../../characters/elite/specialistKit';
@@ -563,7 +563,7 @@ export const airLiaisonStandOffBehaviour: Behaviour = {
   name: 'airLiaisonStandOff',
   score(e) {
     const s = soldierOf(e);
-    if (!s || !s.fighting || !e.alive) return 0;
+    if (!s || !s.fighting || !e.alive || terrified(s)) return 0;
     const dist = e.dist;
     if (dist < AIR_LIAISON_STANDOFF_MIN && s.sees) return 1.55;
     if (dist <= AIR_LIAISON_STANDOFF_MAX && s.sees) return 1.45;

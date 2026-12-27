@@ -113,6 +113,39 @@ Goals are `destroy`, `survive`, `recover`, `waylay`. A drill that fails is off t
 - **Soldier state lives in a WeakMap**, not on `Enemy`, because only this contract needs it. A soldier leaves the roster a frame late,
   because `enemy:killed` still reads him, and the pool can hand his body to a new man first. `flushLeaving` checks for that.
 
+## Posture: fighting or afraid (2026-12-26)
+
+What each looks like is in `docs/notes/characters.md`, "Fighting, wounded, afraid". This is who does what.
+
+- **`pose()` in `soldier.ts` keeps the two apart.** It records the posture on the man (`Soldier.posture`). Going into a fear posture stops any
+  attack under way, a throw included; every weapon's `requires` asks `calm(s)`; and coming out of one, no attack starts for 0.45 s, so the
+  gun is back in his hands first. No behaviour can get round it. Before this, a panicked man fired out of his cower: 163
+  frames of attack in a fear posture over three bot runs, and 0 now.
+- **Panicked, no wall:** he goes down where he is, and stays there until his nerve or an order gets him up. Then 0.8 s at the low ready before
+  he fires. Which of the three ways he cowers is picked when his nerve goes (`cowerPose`) and kept until it is back. **Panicked, with a
+  wall:** he cowers behind it and now and then sticks the gun round it blind, as before (60% of his looks). A **holdout** is
+  `panicked` too but has chosen to fight: he never cowers (`terrified`).
+- **Panicked, on the move** (`move`): whoever sent him, he runs in `panicRun`, so he cannot fire, reload or look where he shoots; the last part of the
+  way is a run too, not a backing off. Arriving still panicked he goes straight down into his cower; if his nerve is only just back he
+  gathers himself first; if it came back on the way he is fighting again already. A shaken man and a holdout keep the fighting run.
+- **In the open** (`kneels`): on his feet inside 7.5 m; on one knee from 15 m once he has stood still 0.6 s, or from 9 m after 4 s; in between he
+  stays as he was. Shield men and machine gunners never kneel in the open. With nobody to aim at he is at the low ready.
+- **On the move:** gun up and eyes on the player inside 14 m, as before, if he can fire on the move. For the last 9 m of a way that does not lead toward
+  the threat he backs or sidesteps, facing it; in an ordered fall back that part is at 3.4 m/s and not a sprint. Longer than
+  that he turns and runs. Sprints to cover are as they were.
+- **Wounded** (`worn`, called by `pose`): the wound picks the look of whatever he was told to do, and never whether he fights. The last order is kept in
+  `Soldier.asked`, and `WoundSystem.tick` poses him again when a wound comes or goes. One wound shows at a time, the first that fits:
+  concussed `dazed`; gun arm gone `armRight`; gut `hunched`; leg `limpLeft`/`limpRight`, or `limpKneel...` where he would kneel; lung, or a mortal wound,
+  `lung`; the other arm `armLeft`. Hurt in the leg, gut or lung he runs as `fleeHurt...` or `panicRun...`. Cover, leans, cowers and prisoners do not change.
+  On the floor: `floorFire` with a pistol while he holds still or shoots, `floorCrawl...` while he moves, `floorDying` when he stops.
+  A hand on a wound leaves it for the gun while an attack runs, and goes back after (looks only: the pressure it counts for is as it was).
+- **Seeing to himself** (`selfAid`, posture `tend`) he uses no weapon either, by the same `calm(s)`.
+- **Broken:** `flee`, `fleeDuck` for 0.8 s after rounds go close by (`Enemy.pressure`), `breather` when nobody can see him.
+- **Elites** (`tac/move.ts` `wear`): their `crouch` is `kneelFire` and their `stand` is `ready`. **Allies** the same, and they carry the gun by the same rule.
+
+It is looks, not lethality: over 48 two-minute fights a build (`human-bench.ts`), men fired 226 and 227 rounds a minute at the bot that holds
+its ground and 162 and 165 at the one that runs, before and after.
+
 ## Attention, memory and squad reactions
 
 A regular soldier now looks toward a sound or a partial glimpse before committing to a target. A glance toward
@@ -413,6 +446,7 @@ nice -n 19 npx tsx tools/scripts/human-bench.ts runner 120 3 1  # real Player an
 nice -n 19 npx tsx tools/scripts/human-cases.ts all 7           # every surrender and prisoner rule on the real systems
 HUMAN_MAP=outpost nice -n 19 npx tsx tools/scripts/human-cases.ts tower,climb,sniper 7
 nice -n 19 npx vite-node tools/scripts/human-cases.ts cuff 7    # cuffed in the open, under a roof, four in a row. tsx fails on import.meta.env today; vite-node runs it
+node tools/shot.mjs --port <yours> --url "/?contract=outpost&autostart=1" --wait 0 --quiet --w 480 --h 270 --script tools/scripts/soldier-postures.mjs --out tools/out/<you>/p.png  # who is in what posture, frame by frame, and whether anyone fires while afraid
 node tools/shot.mjs --url "/?contract=defense&autostart=1" --dpr 2 --w 1440 --h 900 --script tools/scripts/prisoners-live.mjs --out tools/out/prisoners/prisoners.png --wait 500 --timeout 220
 HUMAN_CASES=suppress,flash node tools/shot.mjs --url "/?contract=outpost&autostart=1&dev=1" --dpr 2 --w 1440 --h 900 --script tools/scripts/humans-live.mjs --out tools/out/humans.png --wait 500 --timeout 170
 nice -n 19 npx tsx tools/scripts/outpost-sim.ts hold 120 7      # about 3 s, no browser. camp, hold, hunter, spree, rescue, tour

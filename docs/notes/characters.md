@@ -61,7 +61,7 @@ The animator measures velocity from `root.position`, so feet stay planted howeve
 | `Character.fracture(bone, style, skew?)`, `isFractured(bone)` | Broken limbs. See Wounds below |
 | `Character.skinMaterial` | What a world-space copy of the body is drawn with. `bakePose` output cannot use the wounded program |
 | `Character.stress` | Per bone, hits that broke nothing yet. Gore reads and writes it |
-| `anim.setPosture(name)`, `anim.disarm()` | Soldier postures from `animation/postures.ts`: crouch, cover, lean, hands up, kneel, cower, flee, drag, revive, downed. `disarm` empties the hands until the pool resets the body |
+| `anim.setPosture(name)`, `anim.disarm()` | Soldier postures from `animation/postures.ts`: fighting, afraid, giving up, hurt ("Fighting, wounded, afraid" below). `disarm` empties the hands until the pool resets the body |
 | `library.plainMaterial(id)` | The archetype's skin without the engine's light volume and shadows, for a scene the world renderer does not light. Made on request, freed by `unload` |
 | `library.unload(id)` | Frees an archetype: geometry, atlases, materials, pooled instances. Refuses, and returns false, while any body or limb is out |
 | `library.arm(char, kit, stance)` | Fits baked props to one body as if its archetype carried them (grip, shield, muzzle) and sets the stance (`anim.setStance`). Replaces what the last `arm` fitted. For one body worn with different kit, the Bailiffs. Load the props first with `prop(id)` |
@@ -179,6 +179,79 @@ approximation does not include individual armour plates or pouches.
 For a standard kneel, the thigh length and resting hip height set the drop. As the shin folds, the heel lifts around
 the toe. Scripted scenes retain their own drop and foot positions. `gait.test.ts` checks elbow clearance and palm contact
 against baked sockets during movement, and checks knee height on several builds.
+
+### Fighting, wounded, afraid (2026-12-26)
+
+The rule the owner set for human soldiers: from 20 m each man reads as fighting, wounded but still fighting, or afraid, and never as a
+mix. A man in a fear posture never fires; a man who fires is in a fighting one. The rows are in `postures.ts`, and the look is made by
+the one animator. Which row a man is in is chosen in `docs/notes/outpost.md`, "Posture".
+
+- **How he carries the gun is the animator's, not a row's.** `LocomotionInput.aiming` says whether he has it on someone. Left out (zombies,
+  civilians, bosses, other players), a body moves exactly as it did before this. Given, he is an armed soldier (`stepCarriage`, `Carry`):
+  aiming, the butt sits in the shoulder pocket, his cheek is on the stock and the support hand is under it; not aiming, the muzzle hangs
+  and his eyes stay up; running ahead over 3.7 m/s, it is slung across the chest, muzzle low and to his left. It comes up at 15/s, which
+  is inside the shortest windup (0.26 s), and goes down at 7/s. `WeaponGrip.stock`, `reach` and `prop` come from the mesh's own bounds.
+- **Combat glide** (`glideW`): knees bent, hips 3% of his height lower, a quarter of the bounce, a fifth of the trunk's swing, and quicker,
+  shorter steps, more so sideways and going back. Feet stay planted in the world as before.
+- **Fighting rows:** `ready` (feet apart and staggered), `guard` (the same, muzzle down, nobody to aim at), `kneelFire`, `cover` (sat on the rear
+  heel, gun in close; a barrel longer than half a metre is held flatter, so it does not show over the wall), `peek`, `leanLeft`,
+  `leanRight`, and `blindLeft`, `blindRight`, `blindOver`: panic, but firing, the gun out at arm's length and his face turned away.
+- **Fear rows** (`FEAR_POSTURES`): `flee` (arms anywhere, uneven stride, looks back, a stumble every 4 s or so), `fleeDuck` (bent double, hands on the
+  helmet), `breather` (hands on knees, looking back), and three ways to cower: `cower` (a ball on his knees), `cowerPlead` (one knee, a palm
+  out, face away), `cowerHuddle` (squatting, arms over his head). Going from any other row into one of these he starts back first
+  (`Postures.recoil`, a third of a second).
+- **Nor is a man holding a fighting pose** (`stepLife`, for any armed soldier who is not afraid or in a scripted scene). On his own clock his
+  weight goes from foot to foot, he sinks and rises on his knees, sets one foot again every few seconds, breathes, looks round, and the gun
+  wanders and follows his eyes. Over 13 s his head travels 15 to 20 cm (1 before). His trunk's weight is a soft spring (`lag`) that trails
+  his feet when he starts, stops, kneels or rises, and takes part of every hit. His own shot (`shotKick`) goes through shoulder, trunk, hips
+  and head: the chest goes 4 to 5 cm (0.1 before), the hand on the gun 12 to 14.
+- **A hit knocks the aimed gun off its line** (`Carry.jolt`; `mountGun` adds what the hit did to the hands). A hand to the leg brings the gun
+  down off the shoulder too, unless he is firing. A gun laid on the floor keeps its place in the world (`layGun`); gore calls `settleGun`
+  after it has written a physical body's bones, or the gun would swing with the hand.
+- **A wounded soldier on the floor** (`floorFire`, `floorCrawl...`, `floorDying`) is not on a physical body, so the animation shows the hit: a struck leg
+  kicks its foot 30 to 50 cm (`hitLeg`, `HitShape.floorLeg`), the back jerks 1.8 times as far as a standing man's (`floorTrunk`), and a belly hit
+  doubles him up. Face down only the shin moves: a thigh drawn up from there goes into the floor. `downed` (zombies too) is as it was.
+- **None of them is a still picture** (`stepDread`), and none of them shivers: `cower`, `cowerPlead` and `floorDying` had the shake of `quake` and
+  `tremble` and read as a seizure (owner, 2026-12-26). Fear is slow: heavy uneven breaths of two to three seconds, and nothing repeats faster
+  than about once a second but a flinch (`gait.test.ts`). `cowerPlead` pushes you off twice with the open hand, draws it in, sneaks a look and turns away
+  again every 5 s, and bends lower and shuffles back 9 cm from a shot or from you inside 8 m (`Attention.near`); `cowerHuddle`, which the owner
+  likes as it is, rocks, sobs in the shoulders, gasps, and grabs his helmet again after every bang; `floorDying` draws a knee slowly up and lets it
+  go, and a hand slides off the wound to the floor and gropes back. It reads `palm`, `helmL/R` and `curl`, on a clock
+  and a pace of his own (`gait.test.ts` holds that two men never match). A finisher's scene fades it out.
+- **The panicked run** (`panicRun`, `panicRunLeft/Right`): a man whose nerve is gone, running with his gun. Bent low with his head in, the gun forgotten
+  at the end of a slack right arm (`dangle`: muzzle to the floor, never through it, never on anyone), the left hand on his helmet but for
+  the looks back, on `flee`'s uneven stride. Hurt (`...Left/Right`), that hand goes to the wound and the bad leg limps.
+- **`lay`: a cowering man's gun is on the floor beside him.** The prop still hangs from his hand bone and is moved from there, so nothing
+  about ownership changes. Once down it stays where it is (`settleGun`) while he is shot, falls, lies and gets up. `regrip` puts it back
+  in his hand at once when he is disarmed, on reset, and when gore takes the body before the gun has reached the floor.
+- **A push does not stand a low man up.** A soldier whose posture lets his hips down by more than `LOW` (kneeling, squatting, cowering) and
+  who is not walking anywhere himself stays down when a hit moves him: he slides and sets his feet again. The walk reads how far his root
+  really moved, so a chest hit used to look like the start of a walk, and nobody walks on his knees.
+- **Wounded rows** are fighting (or fleeing, or lying) with one thing plainly wrong. Each is one row, so it crosses to co-op guests as any
+  posture does. Six numbers of a row make them (`PostureShape`):
+  - `limp` (-1..1, + is his left leg; `limpLeft`, `limpRight`, `fleeHurtLeft/Right`): the gait's clock runs 65% faster while the bad leg carries
+    him and 26% slower over the good one, so he is off it at once and swings it long; that foot clears the floor by 40% of the usual; his
+    hips dip 7% of his height onto it and his trunk goes over with them. Standing, his weight is on the good leg and the other foot is out ahead on its
+    toe. Planted feet still do not slide (`gait.test.ts`).
+  - `swap` kneels him on the left knee (`limpKneelLeft`; `limpKneelRight` is on the right), so he always goes down on the bad one.
+  - `low` holds a raised gun against the ribs, not in the shoulder (`hunched`, the gut: folded 40 degrees with his head up at you; `lung`: heaving).
+  - `twist` turns the trunk side on under a head and gun that are not (`armLeft`, the pistol at the end of the good arm and the bad one held in or
+    hanging; `armRight`, the same with the pistol in the left hand). `pistol` is as it was, for the scripted people who use it.
+  - `woozy` (`dazed`): sways, head down and shaken every 2.3 s, a hand going up to it and back, the muzzle wandering, less while he aims.
+  - `prop`, `curl`: on the floor (`FLOOR_POSTURES`). `floorFire` is up on the left elbow with the pistol out ahead, one knee drawn up;
+    `floorCrawlLeft/Right` hauls himself in pulls, the dead leg trailing flat and the good one shoving; `floorDying` is on his side, curled round it.
+  - `tend` is a man seeing to himself: one knee, gun on the floor, head down at his own hands. No hands in the air, so not a prisoner.
+- **How bad it is shows** too: a fighting or floored soldier stoops by the health he has lost, from 70% down (`setHurt` in `EnemyManager.animate`, at
+  most 38% of `HurtShape`). Elites and bosses do not.
+- **Nothing goes into the floor:** sat back on his heels (`sit`), the hips go back as far as they go down (`shift`), or the knees end up under it
+  (`gait.test.ts` holds this for four bodies).
+- **Going down is the fall's job, not the pose's.** A floored man keeps his standing posture while his fall is still coming (`worn`, `e.fallIn`), so
+  the ragdoll takes him from his feet. Where gore has no room for one he goes down from the pose he is in over 0.6 s (`POSE_MATCH_FALL`). Handed
+  back lying, he rolls to his crawl along the floor, each arm and leg kept out of it by itself (`limbsAboveFloor`), and hauls himself round in the
+  pulls he crawls in (against his own pace: on one arm or none he still comes round), at 1.2 rad/s (no health) to 2.2 (full) at the height of one: 1.3 s (full health) to 2.2 (a quarter) to bring a pistol to bear on a player straight
+  behind him. One floor posture eases into another slowly too (`FLOOR_EASE`), so a man giving up his crawl sinks over a second.
+- **Look at them** at `/?sandbox=soldiers&who=trooper&shot=advance&view=side,front` (`src/sandbox/soldiers.ts` lists the shots), with
+  `tools/sheet.mjs` for motion, or all of them standing with `tools/scripts/outpost-poses.mjs`.
 
 ### On hands and knees: the `braced` posture (2026-12-06)
 

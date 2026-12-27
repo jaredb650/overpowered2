@@ -24,6 +24,7 @@ import { Counterstep, soleHeight } from './counterstep';
 import { Footing, type Correction, type SwingOffset } from './footing';
 import type { FallPose } from './fall';
 import { MovePlayer, type MoveBody, type MoveClip, type MoveOpts } from './moveClip';
+import { swingUp } from './poseCollision';
 import { BREATH_BEND, Postures, type PostureName, type PostureShape } from './postures';
 import { newSelfPose, selfPose, type SelfPose } from './selfShot';
 import { HitSpring, Spring3 } from './springs';
@@ -131,6 +132,9 @@ export const HitShape = {
   legFold: 0.1,
   legLean: 0.12,
   legShift: 0.024,
+  /** On the floor: how far a struck leg jerks up along it (1 is the knee drawn right up), and how much more the trunk gives. */
+  floorLeg: 0.9,
+  floorTrunk: 0.8,
   /**
    * A hit to the trunk this big (its size for this build) on a body standing still takes a catch step along the
    * impact this far, in body heights, and the idle walks it home. Not again for `stepGap` seconds, or held
@@ -163,6 +167,12 @@ export const HurtShape = {
   limpDip: 0.04,
   limpRoll: 0.14,
   limpRest: 0.025,
+  /** What a posture's `limp` (a wounded soldier's) adds to those three, the share it hurries the step on the bad leg by, and how low that foot swings. */
+  heavyDip: 0.03,
+  heavyRoll: 0.1,
+  heavyRest: 0.03,
+  hurry: 0.65,
+  drag: 0.6,
 };
 
 /** How a body takes a hit that upsets its balance. */
@@ -194,15 +204,46 @@ const POSE_MATCH = 0.42;
 const POSE_MATCH_PART = 0.25;
 /** Longer for a body with no clip, whose whole change of pose is this blend. */
 const POSE_MATCH_CRAWL = 0.7;
+/** From on his feet or knees to lying, where gore had no room for a ragdoll. Hips from standing height reach 1.9 m/s, a real fall 3.7. */
+const POSE_MATCH_FALL = 0.6;
 /** Seconds a wound hold takes to arrive and to let go. */
 const CLUTCH_RATE = 9;
 /** The joints that reach the floor first, and how far above it their bones ride, which is about a limb's radius. */
 const LOW_BONES = [H.foreArmL, H.handL, H.foreArmR, H.handR, H.shinL, H.footL, H.shinR, H.footR];
 const FLOOR_CLEARANCE = 0.04;
+/** Body heights a posture lets the hips down from which a man is off his feet: kneeling, squatting, cowering, not stooping. */
+const LOW = 0.15;
+/** Seconds a scripted man takes to settle to his pose's own height after a blend held him over the floor. */
+const LIFT_FADE = 0.25;
 /** Radians a body folds and leans to get a hand down a leg. */
 const CLUTCH_BEND = 0.7;
 const CLUTCH_ROLL = 0.2;
 const GUARD_RATE = 12;
+/**
+ * How an armed soldier carries his gun (`LocomotionInput.aiming`). Angles in radians, places in unit-body metres.
+ * The gun is mounted by its butt: that stays in the shoulder pocket and the muzzle comes up to the aim or hangs from it.
+ */
+const Carry = {
+  /** Rates, 1/s, the gun comes up at (faster than any windup) and is let down or slung across at. */
+  up: 15,
+  down: 7,
+  /** Where the butt sits: shares of the shoulder's width in, and up and ahead of the joint. */
+  pocketX: 0.66,
+  pocketY: 0.045,
+  pocketZ: 0.085,
+  /** Muzzle down at the low ready, and strolling with nobody about. */
+  low: 0.62,
+  rest: 0.86,
+  /** The cheek goes to the stock: how far the head tips over and down to it. */
+  tilt: 0.2,
+  nod: 0.1,
+  /** Forward lean behind an aimed gun. */
+  lean: 0.07,
+  /** Share of a hit's turn and fold of his trunk that takes the muzzle off its line. */
+  jolt: 0.9,
+  /** Speed from which a man running ahead carries it across his chest. */
+  portFrom: 3.7,
+};
 /** Radians of sway at full daze, and how fast it goes. */
 const DAZE_SWAY = 0.2;
 /**
@@ -325,6 +366,10 @@ export interface WeaponGrip {
   socketRot: THREE.Quaternion;
   /** Where the off hand holds, in prop space. Null for one-handed weapons. */
   foregrip: THREE.Vector3 | null;
+  /** From the grip back to the butt and on to the muzzle, metres; the mesh itself, which a cowering man lays on the floor. */
+  stock?: number;
+  reach?: number;
+  prop?: THREE.Object3D;
 }
 
 interface Foot {
@@ -585,6 +630,37 @@ export class HumanoidAnimator implements CharacterAnimation {
   private lookTilt = 0;
   private duck = 0;
   private airborne = false;
+  /** An armed soldier's carriage (`Carry`): whether he has one, and how far the gun is up, slung across, let hang, tucked in. */
+  private armedMan = false;
+  private aiming = false;
+  private tacW = 0;
+  private upW = 0;
+  private portW = 0;
+  private restW = 0;
+  /** How much of his step is the combat glide: hips low and level, short quick steps, the trunk held still over them. */
+  private glideW = 0;
+  /** 0..1 the gun is on the floor beside him (posture `lay`). */
+  private layW = 0;
+  /** How much of `keepAboveFloor` he gets this frame. */
+  private liftW = 0;
+  private laid = false;
+  /** It has come to rest, and where, in the world. */
+  private laidDown = false;
+  private readonly laidAt = new THREE.Vector3();
+  private readonly laidQ = new THREE.Quaternion();
+  /** Blind panic (posture `panic`): the clock of its looks back and stumbles, and how far into a look he is. */
+  private panicAt = 0;
+  private glance = 0;
+  /** This frame's movement of a cowering or dying man (`stepDread`): how much of each he is, and what it adds where. */
+  private readonly dread = { on: 1, plead: 0, huddle: 0, dying: 0, bend: 0, head: 0, turn: 0, y: 0, z: 0, edge: 0, sob: 0, off: 0, slip: 0, draw: 0, bang: false, since: 9, hand: new THREE.Vector3() };
+  private near = 0;
+  /**
+   * This frame's movement of a man holding a fighting pose (`stepLife`): how much of it he has, what it adds where, how long
+   * since he fired, and what his feet were doing a moment ago.
+   */
+  private readonly life = { on: 0, shift: 0, sink: 0, footL: 0, footR: 0, bend: 0, twist: 0, look: 0, trail: 0, pitch: 0, yaw: 0, quiet: 9, fwd: 0, side: 0, drop: 0 };
+  /** The weight of his trunk, in radians: x to his left, y bent over, z ahead. Soft, so it trails his feet, runs past and comes back. */
+  private readonly lag = new Spring3(60, 8);
 
   private readonly frame = new THREE.Vector3();
   private readonly vel = new THREE.Vector3();
@@ -744,6 +820,8 @@ export class HumanoidAnimator implements CharacterAnimation {
   private counterstep?: Counterstep;
   private chainPending = 0;
   private readonly hitArm = [new HitSpring(15, 7, 0.55), new HitSpring(15, 7, 0.55)];
+  /** A struck leg of a man on the floor (`trailLeg`). On his feet his knee gives instead (`buckleLeg`). */
+  private readonly hitLeg = [new HitSpring(15, 7, 0.55), new HitSpring(15, 7, 0.55)];
   private readonly hitFore = [new HitSpring(10, 5.5, 0.6), new HitSpring(10, 5.5, 0.6)];
   /** The parts of the body a hit has put on physics (`sway.ts`), made the first time one is asked for. */
   private swayRig: Sway | null = null;
@@ -804,7 +882,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.hands = [arm(1, H.upperArmL, H.foreArmL, H.handL), arm(-1, H.upperArmR, H.foreArmR, H.handR)];
     this.limbL = this.feet[0]!.limb;
     const kneeHeight = this.limbL!.l1 - this.feet[0]!.hipOffset.y + this.L * 0.025;
-    this.posture = new Postures((this.hipY * this.style.crouch - kneeHeight) / this.L);
+    this.posture = new Postures((this.hipY * this.style.crouch - kneeHeight) / this.L, this.seed);
     this.limbR = this.feet[1]!.limb;
     this.snapQ = bones.map(() => new THREE.Quaternion());
     this.restQ = bones.map(() => new THREE.Quaternion());
@@ -908,6 +986,11 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.posture.set(name);
     // On the floor he is a crawler with his legs along for the ride, however many he has.
     if (prone !== this.posture.prone) this.severedCount = -1;
+    // Put on the floor with no ragdoll to take him there: down from the pose he is in, over the time a fall takes.
+    if (!prone && this.posture.prone && this.planBlend < 0.5) {
+      this.planBlend = 1;
+      this.matchPose(POSE_MATCH_FALL);
+    }
   }
 
   /** A scene's own shape (postures.ts `Postures.script`): an execution's victim. Any `setPosture` afterwards ends it. */
@@ -964,6 +1047,7 @@ export class HumanoidAnimator implements CharacterAnimation {
 
   /** Empty hands: the weapon is on the floor. They stay empty until he picks it back up or the pool resets him. */
   disarm(): void {
+    this.regrip();
     this.droppedGrip ??= this.grip;
     this.droppedShield ??= this.shieldRot;
     this.grip = null;
@@ -985,13 +1069,17 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.lookPitch = input.attention?.pitch ?? 0;
     this.lookTilt = input.attention?.tilt ?? 0;
     this.duck = input.attention?.brace ?? 0;
+    this.near = input.attention?.near ?? 0;
     this.airborne = input.grounded === false;
+    this.armedMan = input.aiming !== undefined;
+    this.aiming = input.aiming === true;
   }
 
   play(action: AnimAction, speed = 1): number {
     if (action === 'shoot') {
       this.recoil.kick(0, 0, -2.4 / Math.max(0.6, this.weight * 1.6 + 0.6));
       this.chest.kick(-1.1, 0, 0);
+      this.shotKick();
       return DURATION.shoot / speed;
     }
     if (action === 'land') this.landing.kick(0, -2.6 - this.weight * 2, 0);
@@ -1009,6 +1097,21 @@ export class HumanoidAnimator implements CharacterAnimation {
     if (action === 'attackMelee' || action === 'attackHeavy' || action === 'throw') this.stepAside = 0.3;
     else if (action === 'stagger') this.stepAside = -0.26;
     return duration;
+  }
+
+  /** A soldier's own shot goes into his shoulder, turns it back, and runs on into his head, his hips and his balance. */
+  private shotKick(): void {
+    this.life.quiet = 0;
+    const k = (this.life.on * (1 + 0.3 * noise1(this.time * 9 + this.seed))) / (1 + this.weight);
+    if (k < 0.01) return;
+    // Held fire leans him into a limit, not over.
+    const room = clamp(1 + this.chest.y / 0.42);
+    this.recoil.kick(0, 0, -7 * k);
+    this.chest.kick(-1.2 * k * room, -8 * k * room, 0);
+    this.spine.kick(-1.2 * k * room, -4 * k * room, 0);
+    this.head.kick(-1.6 * k * room, 1.2 * k * room, 1 * k * room);
+    this.pelvis.kick(0, -3 * k, -5 * k);
+    this.lag.kick(0.15 * k, 0, -0.55 * k * room);
   }
 
   beginFall(pose: FallPose): boolean {
@@ -1103,15 +1206,24 @@ export class HumanoidAnimator implements CharacterAnimation {
     // Keep the local strike. Divert some of the simultaneous trunk and hip
     // response into the linked joints, especially on a distant limb hit.
     const travels = this.transmit(name, m, side, dx, dz);
-    const trunk = m * (travels ? arm ? 0.64 : leg ? 0.74 : 0.83 : 1);
+    // A wounded soldier on the floor has nothing to brace with: his back jerks further.
+    const { limp, prop, curl } = this.posture.live;
+    const floored = this.planBlend * Math.max(Math.abs(limp), prop, curl);
+    const trunk = m * (1 + S.floorTrunk * floored) * (travels ? arm ? 0.64 : leg ? 0.74 : 0.83 : 1);
     const hips = m * (travels && !leg ? 0.72 : 1);
+    // The push also goes into a fighting man's weight, which carries him past where he stood and brings him back.
+    const sway = Math.min(m, 1.6) * this.life.on;
+    this.lag.kick(dx * sway, 0, dz * sway);
     this.hitTrunk.hit(lean * trunk, twist * trunk, roll * trunk, S.trunkMax);
     this.hitHips.hit(shift * hips, -sink * hips, back * hips, S.hipsMax);
 
     if (leg) {
       if (this.plan === 'biped') this.buckleLeg(side, Math.min(S.knee * m, S.kneeMax));
+      else if (floored > 0.5) this.hitLeg[side > 0 ? 0 : 1]!.hit(S.floorLeg * m, 0, 0, 1);
       return;
     }
+    // Hit in the belly down there, he doubles up round it.
+    if (name === 'abdomen' && floored > 0.5) for (const l of this.hitLeg) l.hit(0.6 * S.floorLeg * m, 0, 0, 1);
     // Step along the horizontal impulse. A sideways catch uses the outside foot so the legs never cross.
     if (!arm && name !== 'head' && m >= S.stepFrom && this.hitStep <= 0 && this.plan === 'biped' && !this.airborne
         && this.moveBlend < 0.3 && this.stepAside === 0 && !this.action && this.reel <= 0 && dx * dx + dz * dz > 0.16) {
@@ -1332,6 +1444,8 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.limp = clamp(limp, -1, 1);
   }
 
+  /** Down on a knee, squatting or cowering: too low to take a step. */
+  get low(): boolean { return this.posture.drop > LOW; }
   get adjustingFooting(): boolean { return !!this.footing?.active; }
 
   weightOnLeft(share: number, x = 0, z = 0, measured?: number, confidence?: number): void {
@@ -1422,6 +1536,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     for (let i = 0; i < 2; i++) {
       this.hitArm[i]!.clear();
       this.hitFore[i]!.clear();
+      this.hitLeg[i]!.clear();
     }
   }
 
@@ -1444,6 +1559,8 @@ export class HumanoidAnimator implements CharacterAnimation {
    */
   resume(seconds: number, local: readonly THREE.Quaternion[], hips: THREE.Vector3, was?: readonly THREE.Quaternion[] | null, wasHips?: THREE.Vector3, dt = 0): void {
     this.swayRig?.stop();
+    // Told to lie down meanwhile: there is no standing pose to be off by, and he goes down from where he is.
+    if (this.posture.prone) return this.matchPose(POSE_MATCH_FALL);
     const bones = this.bones;
     const n = bones.length;
     const x = (this.offX ??= new Float32Array(n * 3 + 3));
@@ -1561,6 +1678,9 @@ export class HumanoidAnimator implements CharacterAnimation {
   reset(): void {
     this.balancePlant = null;
     this.lookYaw = this.lookPitch = this.lookTilt = this.duck = 0;
+    this.regrip();
+    this.armedMan = this.aiming = false;
+    this.tacW = this.upW = this.portW = this.restW = this.glideW = this.layW = this.liftW = this.panicAt = this.glance = 0;
     this.feet[0]!.limb = this.limbL;
     this.feet[1]!.limb = this.limbR;
     this.plan = 'biped';
@@ -1572,11 +1692,11 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.stepAside = 0;
     this.moveBlend = this.runBlend = this.carryReach = 0;
     this.leanFwd = this.leanSide = 0;
-    this.fwdAccel = this.lastFwd = 0;
+    this.fwdAccel = this.lastFwd = this.life.on = this.life.fwd = this.life.side = 0;
     this.speed = 0;
     this.stride = 0;
     this.spine.clear(); this.chest.clear(); this.head.clear(); this.pelvis.clear();
-    this.armLS.clear(); this.armRS.clear(); this.recoil.clear(); this.landing.clear();
+    this.armLS.clear(); this.armRS.clear(); this.recoil.clear(); this.landing.clear(); this.lag.clear();
     this.clearHitState();
     for (const h of this.hands) h.limb?.a.position.copy(h.shoulderOffset);
     this.hands[0]!.planted.set(0, 0, 0);
@@ -1606,9 +1726,12 @@ export class HumanoidAnimator implements CharacterAnimation {
 
   private homeFoot(f: Foot, out: THREE.Vector3): void {
     const yaw = this.yaw;
-    const w = f.hipOffset.x * (1 + (this.style.stance - 1) * 0.6) * 1.15;
+    const w = f.hipOffset.x * (1 + (this.style.stance - 1) * 0.6) * 1.15 * (1 + 0.34 * this.glideW);
     const c = Math.cos(yaw), s = Math.sin(yaw);
-    out.set(this.frame.x + w * c, this.frame.y + this.ankleY, this.frame.z - w * s);
+    // A shooter's stance, taken by stepping into it. Sideways his feet pass one before the other instead of through it.
+    const z = this.tacW > 0 ? f.side * this.L * (this.posture.live.stagger * (1 - this.moveBlend) + 0.03 * this.glideW * Math.abs(this.moveX) * this.moveBlend)
+      + this.L * (f.side > 0 ? this.life.footL : this.life.footR) : 0;
+    out.set(this.frame.x + w * c + z * s, this.frame.y + this.ankleY, this.frame.z - w * s + z * c);
   }
 
   private groundHeight(x: number, y: number, z: number): number {
@@ -1723,6 +1846,8 @@ export class HumanoidAnimator implements CharacterAnimation {
    * has since moved on reads as a foot moving at metres a second. Nothing to do at LOD 0.
    */
   catchUp(): void {
+    // Gore is about to take the body: a gun he had only half put down goes with it, in his hand. One on the floor stays there (`settleGun`).
+    if (!this.laidDown) this.regrip();
     if (this.acc <= 0) return;
     const step = this.acc;
     this.acc = 0;
@@ -1738,6 +1863,9 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.stepSprings(step, hitDt);
     this.stepAction(step, probing, hitDt);
     this.posture.step(step);
+    this.stepCarriage(step);
+    this.stepDread(step);
+    this.stepLife(step);
     if (this.chain?.active) {
       if (this.canTransmit()) this.chain.step(probing ? step : this.chainPending);
       else this.chain.clear();
@@ -1777,13 +1905,23 @@ export class HumanoidAnimator implements CharacterAnimation {
     if (!probing) this.recoveryPending = 0;
     if (this.clipKind) this.stepClip(recoveryDt);
     if (this.snapLeft > 0) this.blendSnapshot(recoveryDt);
-    if (rising) this.keepAboveFloor();
+    // A scene's kneel rests lower than this holds a joint: let go over a moment, or he drops 8 cm in the frame the blend ends.
+    // One already lying there needs none of it.
+    const scene = this.posture.scriptedPose && this.clipKind === null;
+    this.liftW = rising ? (scene && this.posture.prone ? 0 : 1) : scene ? Math.max(0, this.liftW - recoveryDt / LIFT_FADE) : 0;
+    // Along the floor each limb is kept out of it by itself: riding up over his own arms threw him half a metre up.
+    // The clearance goes with the blend, since a man lying there has joints lower than that.
+    const lying = !scene && this.clipKind === null && this.posture.prone && (this.snapLeft <= 0 || this.snapHips.y < 0.12 * this.L);
+    const clear = FLOOR_CLEARANCE * (this.L / 1.85) * (lying ? Math.min(1, this.snapLeft / LIFT_FADE) : 1);
+    if (lying) this.limbsAboveFloor(clear);
+    if (this.liftW > 0) this.keepAboveFloor(smooth(this.liftW), clear);
     // A struck part on physics, over the pose just made. Only at full detail, and never over a get-up, which is keyed.
     const sway = this.swayRig;
     if (sway?.live) {
       if (lod === 0 && this.clipKind === null) sway.step(step);
       else if (!probing) sway.stop();
     }
+    if (this.laid && !probing) this.settleGun();
   }
 
   private integrateRoot(dt: number): void {
@@ -1840,6 +1978,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     for (let i = 0; i < 2; i++) {
       this.hitArm[i]!.step(hitDt + (this.armLead === (i === 0 ? 1 : -1) ? lead * 0.5 : 0));
       this.hitFore[i]!.step(hitDt);
+      this.hitLeg[i]!.step(hitDt);
     }
   }
 
@@ -1859,7 +1998,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.guardFor = Math.max(0, this.guardFor - hitDt);
     this.guardW = damp(this.guardW, this.guardFor > 0 ? 1 : 0, GUARD_RATE, hitDt);
     this.dazeFor = Math.max(0, this.dazeFor - dt);
-    this.dazeW = damp(this.dazeW, this.dazeFor > 0 ? 1 : 0, 4, dt);
+    this.dazeW = damp(this.dazeW, this.dazeFor > 0 ? 1 : this.posture.live.woozy, 4, dt);
     if (this.reloadFor > 0) {
       this.reloadT += dt;
       if (!this.reloadSeated && this.reloadT >= this.reloadFor * 0.6) {
@@ -1883,7 +2022,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     else if (!supporting) this.clutchFor = Math.max(0, this.clutchFor - hitDt);
     this.clutchW = damp(this.clutchW, !supporting && this.clutchFor > 0 && this.clutchIn <= 0 ? 1 : 0, CLUTCH_RATE, hitDt);
     this.hurtW = damp(this.hurtW, this.hurt, HurtShape.rate, dt);
-    this.limpW = damp(this.limpW, this.limp, HurtShape.rate, dt);
+    this.limpW = damp(this.limpW, this.posture.live.limp || this.limp, HurtShape.rate * (this.posture.live.limp ? 2.5 : 1), dt);
     // Badly hurt, a hand keeps going back to the last wound.
     if (this.hurtW >= HurtShape.guardFrom && this.clutchBone >= 0 && this.clutchFor <= 0) {
       this.guardWait -= dt;
@@ -1894,10 +2033,155 @@ export class HumanoidAnimator implements CharacterAnimation {
     }
   }
 
+  /** What his hands and feet make of the situation he is in: gun up, low, slung across at a run, or on the floor. */
+  private stepCarriage(dt: number): void {
+    const p = this.posture.live;
+    const tac = this.armedMan && this.plan === 'biped';
+    this.tacW = damp(this.tacW, tac ? 1 : 0, 9, dt);
+    if (this.tacW < 0.001 && !tac) {
+      this.tacW = this.upW = this.portW = this.restW = this.glideW = 0;
+    } else {
+      const slung = !this.aiming && this.speed > Carry.portFrom && this.moveZ > 0.4 ? 1 : 0;
+      const idle = !this.aiming && !slung && this.posture.called === 'stand' ? 1 : 0;
+      const up = this.aiming ? 1 - p.tuck : 0;
+      this.upW = damp(this.upW, up, up > this.upW ? Carry.up : Carry.down, dt);
+      this.portW = damp(this.portW, slung, slung ? 6 : Carry.up, dt);
+      this.restW = damp(this.restW, idle, Carry.down, dt);
+      this.glideW = damp(this.glideW, tac && !slung && !idle && p.panic < 0.5 ? 1 : 0, 7, dt);
+    }
+    const lay = this.grip?.prop && !this.armGoneR ? p.lay : 0;
+    this.layW = damp(this.layW, lay, 11, dt);
+    if (lay < 0.5 && this.layW < 0.004) this.layW = 0;
+    if (p.panic > 0.05) {
+      this.panicAt += dt;
+      // A look back every few seconds, on his own clock.
+      const u = (this.panicAt + this.seed) % 3.1;
+      this.glance = damp(this.glance, u < 0.62 ? 1 : 0, 9, dt);
+      if (this.moveBlend > 0.7 && this.reel <= 0 && (this.panicAt + this.seed * 1.7) % 4.3 < dt) {
+        this.buckle = Math.max(this.buckle, 0.75);
+        this.buckleSide = -this.buckleSide;
+        this.reel = Math.max(this.reel, 0.34);
+      }
+    } else this.glance = damp(this.glance, 0, 9, dt);
+  }
+
+  /**
+   * What keeps a cowering or a dying man from being a photograph. All of it is read off the posture he is in (`palm`, both
+   * hands on the helmet, `curl`) and off his own clock, so no two men match, and a scripted scene fades it out.
+   */
+  private stepDread(dt: number): void {
+    const p = this.posture.live, d = this.dread;
+    d.on = damp(d.on, this.posture.scriptedPose ? 0 : 1, 12, dt);
+    const still = d.on * (1 - this.moveBlend);
+    d.plead = p.palm * still;
+    d.huddle = Math.min(p.helmL, p.helmR) * (1 - p.panic) * still * (1 - this.planBlend);
+    d.dying = p.curl * d.on;
+    d.bend = d.head = d.turn = d.y = d.z = d.edge = d.off = d.slip = d.draw = 0;
+    d.hand.set(0, 0, 0);
+    // A bang near him: his hands fly off the helmet and grab it again.
+    if (this.duck > 0.5 && !d.bang) d.since = 0;
+    d.bang = this.duck > (d.bang ? 0.3 : 0.5);
+    d.since += dt;
+    if (d.plead + d.huddle + d.dying < 0.01) return;
+    const t = this.time * (0.86 + 0.28 * ((this.seed * 7.3) % 1)) + this.seed * 3;
+    // Heavy breaths, no two alike: two to three seconds each, some deep, some caught short.
+    const air = t * 2.6 + 0.9 * Math.sin(t * 0.7);
+    const breath = (Math.sin(air) + 0.25 * Math.sin(2 * air + 0.9)) * (0.75 + 0.25 * Math.sin(t * 0.43)) * (d.plead + d.huddle * p.kneel + d.dying);
+    d.bend = -0.09 * breath;
+    d.head = 0.05 * breath;
+    d.y = 0.007 * Math.max(0, breath);
+    if (d.plead > 0.01) {
+      // Pushes him off with the open hand, twice, draws it in, sneaks a look past it, and turns away again.
+      const u = t % 5.2;
+      const shrink = Math.max(this.duck, this.near * 0.8);
+      const wave = swell(u, 0.05, 0.4, 2.2, 0.4) * (1 - this.duck);
+      const back = Math.max(swell(u, 2.4, 0.35, 3.7, 0.8), this.duck);
+      const peek = swell(u, 2.95, 0.35, 4.2, 0.3) * (1 - this.duck);
+      const push = Math.sin(u * 5.4) * wave;
+      d.hand.set(-0.12 * push, 0.1 * wave + 0.1 * back + 0.16 * shrink, 0.1 * wave + 0.17 * push - 0.5 * back).multiplyScalar(d.plead);
+      d.turn = (0.95 * peek - 0.2 * back * (1 - peek)) * d.plead;
+      d.head += (0.22 * shrink - 0.3 * peek) * d.plead;
+      d.bend += (0.42 * shrink + 0.22 * back - 0.1 * wave) * d.plead;
+      d.edge = -0.05 * shrink * d.plead;
+    }
+    if (d.huddle > 0.01) {
+      // Rocks on his heels and sobs: a run of catches in the shoulders, then one long breath in.
+      const u = t % 3.9, w = d.huddle * (1 - 0.35 * p.kneel);
+      const rock = Math.sin(t * 4.1) * (0.8 + 0.2 * Math.sin(t * 0.9)) * (1 - p.kneel);
+      const sob = (1 - p.kneel) * swell(u, 0.2, 0.3, 2.3, 0.3) * Math.max(0, Math.sin(u * 17));
+      const gasp = swell(u, 2.7, 0.3, 3.2, 0.5);
+      d.bend += (0.19 * rock + 0.13 * sob - 0.24 * gasp + 0.12 * this.duck) * w;
+      d.head += (0.06 * rock + 0.2 * sob - 0.16 * gasp) * w;
+      d.y += (0.01 * sob + 0.014 * gasp) * w;
+      d.z += 0.026 * rock * w;
+      d.sob = sob * w;
+      d.off = Math.max(swell(d.since, 0, 0.09, 0.17, 0.13), 0.7 * swell(u, 3.35, 0.12, 3.5, 0.14)) * d.huddle;
+    } else d.sob = 0;
+    if (d.dying > 0.01) {
+      // One knee drawn slowly up and let go; the hand slides off the wound, lies there, and gropes its way back.
+      d.draw = swell(t % 6.7, 0.3, 2.2, 3.1, 1.7);
+      d.slip = swell((t + 2.9) % 5.9, 0.4, 0.5, 2.1, 1.5) * d.dying;
+      d.bend += (0.3 * d.draw - 0.3 * d.slip) * d.dying;
+      d.head += (0.35 * d.slip - 0.6 * swell(t % 8.3, 4.4, 1.1, 5.8, 1.2)) * d.dying;
+    }
+  }
+
+  /**
+   * What keeps a fighting man from being a statue with a gun. His weight goes from foot to foot, he breathes, the gun wanders
+   * and is brought back, his head goes looking and the gun comes after it, and his trunk trails his feet when they start, stop,
+   * turn, kneel or rise. All on his own clock; fear has its own (`stepDread`), and a scripted scene fades it out.
+   */
+  private stepLife(dt: number): void {
+    const p = this.posture.live, l = this.life, lag = this.lag;
+    const afraid = Math.max(p.panic, p.palm, p.curl, Math.min(p.helmL, p.helmR));
+    l.on = damp(l.on, this.armedMan && this.grip && !this.posture.scriptedPose ? 1 - clamp(afraid) : 0, 8, dt);
+    l.quiet += dt;
+    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
+    const fwd = this.vel.x * s + this.vel.z * c, side = this.vel.x * c - this.vel.z * s;
+    if (l.on < 0.01) {
+      l.on = l.shift = l.sink = l.footL = l.footR = l.bend = l.twist = l.look = l.trail = l.pitch = l.yaw = 0;
+      if (lag.active) lag.clear();
+    } else {
+      const kneel = clamp(this.posture.drop * 5), hold = l.on * (1 - this.moveBlend);
+      lag.kick(-1.2 * clamp(side - l.side, -0.6, 0.6) * l.on, 9 * Math.min(0.05, Math.abs(this.posture.drop - l.drop)) * l.on, -1.2 * clamp(fwd - l.fwd, -0.6, 0.6) * l.on);
+      lag.step(dt);
+      const t = this.time * (0.86 + 0.28 * ((this.seed * 7.3) % 1)) + this.seed * 3;
+      // Braced behind a burst; loose again once it is out.
+      const loose = clamp((l.quiet - 0.15) / 0.8);
+      l.shift = Math.tanh(2.4 * (Math.sin(t * 1.15) + 0.5 * Math.sin(t * 2.7 + 1.3))) * (0.45 + 0.55 * loose) * (1 - 0.5 * kneel) * hold;
+      // On one knee, his weight going over would press that knee through the floor.
+      l.sink = (0.014 + 0.016 * noise1(t * 0.9 + 20)) * (1 - kneel) * hold - 0.013 * kneel * Math.abs(l.shift);
+      // Standing his ground he does not stand on one spot: first one foot is set again, then the other.
+      if (loose > 0.4) {
+        const free = hold > 0.9 && kneel < 0.2 ? 0.045 : 0;
+        l.footL = Math.sin(t * 0.8) > 0 ? free : -free;
+        l.footR = Math.sin(t * 0.8 + 1.9) > 0 ? free : -free;
+      }
+      const breath = Math.sin(t * (2.1 + 0.9 * this.hurtW)) * (1 - 0.7 * clamp(p.breath)) * l.on;
+      const u = t % 5.9;
+      const look = (0.75 * swell(u, 0.8, 0.22, 1.7, 0.3) - 0.65 * swell(u, 2.9, 0.22, 3.6, 0.3)) * clamp((l.quiet - 0.7) / 0.5) * (1 - 0.35 * this.upW) * l.on;
+      l.look = damp(l.look, look, 14, dt);
+      l.trail = damp(l.trail, look, 3.5, dt);
+      const wander = loose * (1 + 0.9 * (1 - this.upW)) * l.on;
+      l.pitch = 0.045 * noise1(t * 1.1) * wander + 0.024 * breath - 0.25 * lag.z;
+      l.yaw = 0.06 * noise1(t * 0.8 + 40) * wander + 0.3 * l.trail;
+      l.bend = -0.055 * breath + lag.y + lag.z;
+      l.twist = 0.22 * l.trail - clamp(this.yawRate * 0.075, -0.3, 0.3) * l.on;
+    }
+    l.fwd = fwd;
+    l.side = side;
+    l.drop = this.posture.drop;
+  }
+
   private cycleTime(): number {
     // Longer legs swing slower, as a pendulum does.
     const scale = Math.sqrt(0.9 / this.legLength);
-    const f = (0.82 + 0.17 * Math.min(this.speed, 12)) * scale * this.style.cadence;
+    let f = (0.82 + 0.17 * Math.min(this.speed, 12)) * scale * this.style.cadence;
+    // Gun up he takes short quick steps, shorter still going sideways or back; in blind panic he keeps no time at all.
+    f *= 1 + this.glideW * (0.42 + 0.3 * Math.abs(this.moveX) + (this.moveZ < 0 ? 0.12 : 0));
+    const panic = this.posture.live.panic;
+    f *= 1 - 0.22 * Math.abs(this.posture.live.limp);
+    if (panic > 0.01) f *= 1 + panic * (0.12 + 0.2 * noise1(this.time * 1.9 + this.seed));
     return 1 / (f * lerp(1, REEL.cadence, clamp(this.reel * 4)));
   }
 
@@ -1946,15 +2230,24 @@ export class HumanoidAnimator implements CharacterAnimation {
     // while the AI is still standing. A commanded stride takes over as usual.
     const carried = recovery?.lead && (recovery.tracking || recovery.age === 0) &&
       this.speedIn < 0.2 && this.speed <= 1.05 && !this.treadmill;
-    const moving = !carried && this.speed > 0.25 * Math.sqrt(this.L / 1.85);
+    // Nor does a hit that pushes a soldier who kneels, squats or cowers walk him off: he slides, sets his feet again and stays down.
+    const pushed = this.armedMan && this.posture.drop > LOW && !this.posture.scriptedPose && this.speedIn < 0.2 && !this.treadmill;
+    const moving = !carried && !pushed && this.speed > 0.25 * Math.sqrt(this.L / 1.85);
     const norm = this.speed / Math.sqrt(9.8 * this.legLength);
-    const run = clamp((norm - 0.65) / 0.5) * (1 - this.weight * 0.6);
+    const run = clamp((norm - 0.65) / 0.5) * (1 - this.weight * 0.6) * (1 - 0.8 * this.glideW);
     this.runBlend = damp(this.runBlend, run, 6, dt);
     this.moveBlend = damp(this.moveBlend, moving ? 1 : 0, 7, dt);
     const T = this.cycleTime();
     const duty = lerp(0.62, 0.27, this.runBlend);
     this.stride = this.speed * T;
-    if (moving) this.phase = (this.phase + dt / T) % 1;
+    // Off the bad leg as fast as he can be, and slow over the good one: the whole of a limp is in that.
+    const lame = this.posture.live.limp;
+    let pace = dt;
+    if (moving && lame) {
+      const psi = (this.phase + this.feet[lame > 0 ? 0 : 1]!.phaseOffset) % 1;
+      pace *= 1 + Math.abs(lame) * (psi < duty * 0.85 ? HurtShape.hurry : -HurtShape.hurry * 0.4);
+    }
+    if (moving) this.phase = (this.phase + pace / T) % 1;
 
     if (moving || this.airborne || this.action) {
       this.cancelBalanceStep();
@@ -2065,7 +2358,7 @@ export class HumanoidAnimator implements CharacterAnimation {
         }
       }
       f.lastPsi = psi;
-      this.stepFoot(f, f === catching ? hitDt : dt, T, duty);
+      this.stepFoot(f, f === catching ? hitDt : pace, T, duty);
     }
   }
 
@@ -2158,7 +2451,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       if (this.moveBlend > 0.3 && this.toeRoll) {
         const psi = (this.phase + f.phaseOffset) % 1;
         const u = clamp((psi / duty - 0.55) / 0.45);
-        f.roll = damp(f.roll, u * u * lerp(0.55, 0.9, this.runBlend), 30, dt);
+        f.roll = damp(f.roll, u * u * lerp(0.55, 0.9, this.runBlend) * (1 - 0.45 * this.glideW), 30, dt);
       } else f.roll = damp(f.roll, 0, 12, dt);
       return;
     }
@@ -2177,7 +2470,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       f.to.z = damp(f.to.z, vA.z, 14, dt);
     }
     const e = smooth(s);
-    const h = this.L * (lerp(0.045, 0.2, this.runBlend) + 0.012 * Math.min(this.stride, 2)) * (1 - this.weight * 0.3);
+    const h = this.L * (lerp(0.045, 0.2, this.runBlend) + 0.012 * Math.min(this.stride, 2)) * (1 - this.weight * 0.3) * (1 - HurtShape.drag * Math.max(0, f.side * this.posture.live.limp));
     // Runners kick the heel up early in the swing; walkers just clear the ground.
     const arc = Math.pow(Math.sin(Math.PI * Math.pow(s, lerp(1, 0.7, this.runBlend))), 1.3);
     f.pos.lerpVectors(f.from, f.to, e);
@@ -2187,7 +2480,9 @@ export class HumanoidAnimator implements CharacterAnimation {
     // Carry the raised heel into the swing instead of dropping it to the
     // ground and snapping the ankle to the first swing key in one frame.
     const release = smooth(clamp(s / 0.24));
-    f.pitch = lerp(f.liftPitch, lerp(key(s, PITCH_STILL), key(s, PITCH_STRIDE), this.moveBlend), release);
+    // Going backwards the ball of the foot lands first, and there is no heel to strike with.
+    const stride = this.glideW > 0.01 ? lerp(1, clamp(0.35 + 0.45 * this.moveZ, 0.1, 0.8), this.glideW) : 1;
+    f.pitch = lerp(f.liftPitch, lerp(key(s, PITCH_STILL), key(s, PITCH_STRIDE) * stride, this.moveBlend), release);
     f.roll = f.liftPitch * (1 - release);
     if (s >= 1) {
       f.planted = true;
@@ -2251,13 +2546,16 @@ export class HumanoidAnimator implements CharacterAnimation {
     const mv = this.moveBlend;
     const run = this.runBlend;
     const L = this.L;
-    const bounce = st.bounce * (1 + this.weight * 0.6);
+    const glide = this.glideW;
+    const bounce = st.bounce * (1 + this.weight * 0.6) * (1 - 0.5 * glide);
 
     // Height drop grows with stride because the legs must reach further.
     const strideDrop = Math.min(0.14, (this.stride / L) * 0.022) * L * mv * (this.plan === 'biped' ? 1 : 0);
     const heavyDrop = this.weight * 0.018 * L * mv;
     const breathe = Math.sin(this.time * 1.7 + this.seed) * 0.0035 * L;
     let y = this.hipY * st.crouch - strideDrop - heavyDrop + breathe * (1 - mv);
+    // Knees bent and the hips kept there.
+    y -= glide * mv * 0.03 * L;
     const twoPhase = Math.cos(ph * 2);
     // Walks peak mid-stance, runs dip there. The phase shift swaps which.
     y += lerp(-1, 1, run) * twoPhase * L * lerp(0.012, 0.02, run) * bounce * mv;
@@ -2267,20 +2565,21 @@ export class HumanoidAnimator implements CharacterAnimation {
     // Hurt, it stands lower. On a weak leg the hips dip while that leg carries the body, and the trunk lurches over it.
     y -= this.hurtW * HurtShape.drop * L;
     const limp = Math.abs(this.limpW);
+    const heavy = Math.abs(this.posture.live.limp);
     let lurch = 0;
     if (limp > 0.01 && this.plan === 'biped') {
       const weak = this.feet[this.limpW > 0 ? 0 : 1]!;
       const duty = lerp(0.62, 0.27, run);
       const psi = (this.phase + weak.phaseOffset) % 1;
       lurch = limp * (psi < duty ? Math.sin(Math.PI * (psi / duty)) : 0) * mv;
-      y -= lurch * HurtShape.limpDip * L;
+      y -= lurch * (HurtShape.limpDip + HurtShape.heavyDip * heavy) * L;
     }
 
     let swayX = 0, x = 0, z = 0;
     if (this.plan === 'biped') swayX = Math.sin(ph) * L * lerp(0.018, 0.008, run) * bounce * mv;
     x += swayX;
     // Standing, the weight rests on the good leg.
-    if (limp > 0.01 && this.plan === 'biped') x -= Math.sign(this.limpW) * limp * HurtShape.limpRest * L * (1 - mv);
+    if (limp > 0.01 && this.plan === 'biped') x -= Math.sign(this.limpW) * limp * (HurtShape.limpRest + HurtShape.heavyRest * heavy) * L * (1 - mv);
     z += this.leanFwd * L * 0.08;
     if (this.plan === 'hop') {
       const good = this.feet[0]!.limb ? 1 : -1;
@@ -2288,7 +2587,8 @@ export class HumanoidAnimator implements CharacterAnimation {
       y = lerp(y, this.hipY * st.crouch * 0.96 + this.hopHeight, this.hopBlend);
     }
     if (this.plan === 'crawl' || this.plan === 'writhe') {
-      const surge = Math.sin(this.crawlPhase * TAU) * 0.018 * L * this.moveBlend;
+      // Hauling a dead leg he comes on in pulls.
+      const surge = Math.sin(this.crawlPhase * TAU) * (0.018 + 0.03 * heavy) * L * this.moveBlend;
       y = lerp(y, L * 0.105, this.planBlend);
       z = lerp(z, -L * 0.2 + surge, this.planBlend);
     }
@@ -2350,12 +2650,17 @@ export class HumanoidAnimator implements CharacterAnimation {
     const dazed = this.dazeW * DAZE_SWAY;
     const sway = Math.sin(this.time * 1.9 + this.seed);
     x += this.posture.sway * L + sway * dazed * 0.25 * L;
-    y -= this.posture.drop * L;
+    // Nobody walks on his knees: ordered to move out of a kneel, he comes up into a crouch as his feet start to go.
+    y -= this.posture.drop * (this.tacW > 0 ? 1 - 0.62 * this.tacW * mv * this.posture.live.brace : 1) * L;
     z += this.posture.shift * L;
     // Hard breathing and shaking (postures `breath`, `quake`) reach the hips too: a man down on his knees, heaving and
     // shaking, has no part of his trunk that holds still.
-    y += this.posture.heave * BREATH_LIFT * L + this.posture.shiver(1) * 0.1 * L - this.fourSink * L * this.posture.fours;
+    y += this.posture.heave * BREATH_LIFT * L + this.posture.shiver(1) * 0.1 * L - this.fourSink * L * this.posture.fours + 0.02 * this.posture.live.curl * L;
     x += this.posture.shiver(0) * 0.12 * L;
+    y += (this.dread.y - this.life.sink) * L;
+    x += (0.04 * this.life.shift + 0.1 * this.lag.x) * L * (1 - this.planBlend);
+    z += 0.1 * this.lag.z * L * (1 - this.planBlend);
+    z += (this.dread.z + this.dread.edge) * L;
     z += this.posture.shiver(6) * 0.1 * L;
     // A hit shifts the hips over planted feet. On the floor there is nothing under them to sink into.
     const load = this.wave?.load;
@@ -2398,18 +2703,22 @@ export class HumanoidAnimator implements CharacterAnimation {
       z += 0.12*footing.pitch*L;
       y -= footing.drop * L;
     }
-    this.pelvisPos.set(x + this.pelvis.x * 0.08 * L + hh.x * L, y + this.pelvis.y * 0.05 * L + hh.y * L * (1 - this.planBlend), z + this.pelvis.z * 0.08 * L + hh.z * L);
+    this.pelvisPos.set(x + this.pelvis.x * 0.08 * L + hh.x * L, y + this.pelvis.y * 0.05 * L + hh.y * L * (1 - this.planBlend) * (1 - 0.8 * this.life.on * clamp(this.posture.drop * 5)), z + this.pelvis.z * 0.08 * L + hh.z * L);
 
     const yawP = Math.sin(ph) * lerp(0.1, 0.2, run) * mv * bounce * 0.8;
     const rollP = Math.cos(ph) * lerp(0.05, 0.03, run) * mv * bounce;
     // On all fours the pelvis tips forward with the back (the hips flex over vertical thighs), not the spine alone.
-    const pitchP = 0.035 * mv + run * 0.08 + this.leanFwd * 0.5 + this.posture.fours * FOURS_PELVIS;
+    const pitchP = 0.035 * mv + run * 0.08 + this.leanFwd * 0.5 + this.posture.fours * FOURS_PELVIS
+      + this.posture.live.sit * this.posture.live.kneel * 0.55;
     const ht = this.hitTrunk;
-    qEuler(this.pelvisQ, pitchP, yawP + actYaw + ht.y * HitShape.hipsTurn + (footing?.turn ?? 0), rollP + (footing?.roll ?? 0) + this.leanSide * 0.5 - this.buckleSide * this.buckleW * REEL.buckleRoll + sway * dazed * 0.5 + ht.z * HitShape.hipsTurn
-      - Math.sign(this.limpW) * lurch * HurtShape.limpRoll);
+    qEuler(this.pelvisQ, pitchP, yawP + actYaw + ht.y * HitShape.hipsTurn + (footing?.turn ?? 0), rollP + (footing?.roll ?? 0) + this.leanSide * 0.5 - this.buckleSide * this.buckleW * REEL.buckleRoll + sway * dazed * 0.5 + ht.z * HitShape.hipsTurn + 0.09 * this.life.shift * (1 - 0.7 * clamp(this.posture.drop * 5))
+      - Math.sign(this.limpW) * lurch * (HurtShape.limpRoll + HurtShape.heavyRoll * heavy));
     if (this.planBlend > 0.001) {
       // Prone: the spine lies along the direction of travel.
       qEuler(qA, 1.42, Math.sin(this.crawlPhase * TAU) * 0.16 * this.moveBlend, Math.sin(this.crawlPhase * TAU) * 0.1 * this.moveBlend);
+      // Over on his side, or on the hip under the elbow he is propped on.
+      const over = (1.45 + 0.1 * Math.sin(this.time * 1.3 + this.seed) - 0.3 * this.dread.slip) * this.posture.live.curl - 0.4 * this.posture.live.prop * (this.grip && !this.armGoneR ? 1 : -1);
+      if (Math.abs(over) > 0.001) qA.multiply(qEuler(qB, 0, over, 0));
       this.pelvisQ.slerp(qA, this.planBlend);
     }
     if (this.plan === 'hop') {
@@ -2437,6 +2746,21 @@ export class HumanoidAnimator implements CharacterAnimation {
     let headYaw = 0;
     let headRoll = 0;
     const selfT = this.posture.selfClock;
+    // Behind an aimed gun the trunk is a platform: the legs work under it and it stays on the target.
+    const still = 1 - 0.55 * this.glideW;
+    if (this.glideW > 0) {
+      twist *= still;
+      roll -= Math.cos(ph) * 0.03 * mv * (1 - still);
+    }
+    const panic = this.posture.live.panic;
+    if (panic > 0.01) {
+      // Ahead of his own feet, thrown about by them, and looking back.
+      bend += 0.12 * panic * mv;
+      twist += (Math.sin(ph) * -0.12 + this.glance * 0.42) * panic;
+      roll += noise1(this.time * 2.6 + this.seed) * 0.12 * panic * mv;
+      headYaw += this.glance * 0.95 * panic;
+      headPitch += noise1(this.time * 3.1 + this.seed * 2) * 0.08 * panic;
+    }
     if (selfT >= 0) {
       // A cornered man's end (selfShot.ts): eyes on the gun, then the head turned and tilted away from it, shaking.
       const p = selfPose(selfT, _self);
@@ -2496,7 +2820,14 @@ export class HumanoidAnimator implements CharacterAnimation {
     roll += this.posture.shiver(3);
     twist += this.posture.shiver(4) * 0.6;
     headPitch += this.posture.shiver(5) * 1.4 + heave * 0.05;
-    headYaw += this.posture.turn;
+    bend += this.dread.bend + this.life.bend;
+    twist += this.life.twist;
+    roll -= 0.135 * this.life.shift + 0.7 * this.lag.x;
+    headYaw += this.life.look - this.life.twist * 0.6;
+    headPitch += this.dread.head;
+    headYaw += this.posture.turn + this.dread.turn;
+    twist += this.posture.live.twist;
+    headYaw -= this.posture.live.twist * 0.5;
     headPitch += this.hurtW * HurtShape.head;
     if (this.dazeW > 0.01) {
       // Head down and rolling, with the body a beat behind it; stay upright while shield stance is kicked wide open.
@@ -2505,6 +2836,9 @@ export class HumanoidAnimator implements CharacterAnimation {
       roll += Math.sin(this.time * 1.9 + this.seed + 0.7) * DAZE_SWAY * this.dazeW;
       headPitch += (0.28 * open + 0.14 * Math.sin(this.time * 2.7)) * this.dazeW;
       headYaw += Math.sin(this.time * 1.3 + this.seed) * 0.3 * this.dazeW;
+      // Every couple of seconds he tries to shake it off.
+      const u = (this.time + this.seed) % 2.3;
+      if (u < 0.55) headYaw += Math.sin(u * 23) * Math.sin((u / 0.55) * Math.PI) * 0.38 * this.posture.live.woozy;
     }
     if (this.shieldBreakW > 0.01) {
       const sb = this.shieldBreakW;
@@ -2541,7 +2875,18 @@ export class HumanoidAnimator implements CharacterAnimation {
       twist += this.lookYaw * 0.15 * aimOn;
       headRoll += this.lookTilt * aimOn;
       headPitch += (this.lookPitch + this.duck * 0.18) * aimOn;
-      bend += this.duck * 0.22 * aimOn;
+      bend += this.duck * 0.22 * aimOn - this.posture.recoil * 0.45;
+      // Cowering, every shot near him goes right through him.
+      roll += this.duck * 0.16 * this.posture.live.lay * (this.seed % 2 < 1 ? 1 : -1);
+    }
+
+    if (this.upW > 0.001 && this.grip) {
+      const cheek = this.upW * this.tacW * (1 - this.posture.live.blind) * (1 - this.posture.live.low) * this.posture.carryWeight * Math.max(0, 1 - 1.4 * Math.abs(this.life.look));
+      bend += Carry.lean * cheek;
+      if (this.shouldered) {
+        headRoll += Carry.tilt * cheek;
+        headPitch += Carry.nod * cheek;
+      }
     }
 
     if (st.twitch > 0) {
@@ -2606,8 +2951,9 @@ export class HumanoidAnimator implements CharacterAnimation {
     if (this.armGoneL && this.armGoneR && this.plan === 'biped') bend += 0.4;
     if (this.planBlend > 0.01) {
       // Crawling: arch the back so the head stays up off the floor.
-      bend = lerp(bend, -0.62, this.planBlend);
-      headPitch = lerp(headPitch, -0.6, this.planBlend);
+      const { prop, curl, limp } = this.posture.live;
+      bend = lerp(bend, -0.62 - 0.12 * prop + 1.2 * curl - heave * 0.05 * curl + this.dread.bend + this.life.bend, this.planBlend);
+      headPitch = lerp(headPitch, -0.6 + 0.9 * curl + this.dread.head + this.hurtW * 0.6 * Math.abs(limp), this.planBlend);
     }
 
     const sp = this.spine, ch = this.chest, hd = this.head;
@@ -2645,8 +2991,10 @@ export class HumanoidAnimator implements CharacterAnimation {
       // the head hangs from it by the posture's `head`. The chest's pitch is read off its own up (Euler angles flip as the
       // chest passes level, and turned the head half round for a frame).
       const level = this.posture.fours;
-      const keepUp = 1 - level;
-      const counterX = -euler.x * gaze, counterY = -euler.y * 0.5 * keepUp, counterZ = -euler.z * 0.6 * keepUp;
+      // Hiding his face under his arms, the head goes with the back and looks at nothing.
+      const up = 1 - Math.min(this.posture.live.helmL, this.posture.live.helmR);
+      const keepUp = (1 - level) * up;
+      const counterX = -euler.x * gaze * up, counterY = -euler.y * 0.5 * keepUp, counterZ = -euler.z * 0.6 * keepUp;
       let neckX = counterX * 0.45;
       if (level > 0.001) {
         vB.set(0, 1, 0).applyQuaternion(this.chestQ);
@@ -2697,8 +3045,17 @@ export class HumanoidAnimator implements CharacterAnimation {
       // A siege shield stays where it is held while the body goes down behind it: no posture takes that hand away.
       if (!(h.side > 0 && this.shieldRot && this.carry?.shield)) this.posture.hand(h.side, h.limb.l1 + h.limb.l2, this.chestQ, shoulder, h.target, h.pole);
       if (h.side < 0) this.selfHand(h, armed);
+      this.afraid(h, shoulder);
       if (this.planBlend <= 0.5) this.protect(h, armed, shoulder, katana);
-      else this.clutch(h);
+      else {
+        this.clutch(h);
+        // Off the wound and onto the floor in front of him.
+        if (this.dread.slip > 0.001 && h.side === (this.clutchW > 0.1 ? this.clutchHand : -1)) {
+          vB.set(-h.side * 0.05, -0.12, 0.42).multiplyScalar(this.L / 1.85).applyQuaternion(this.chestQ).add(this.chestPos);
+          vB.y = 0.045 * (this.L / 1.85);
+          h.target.lerp(vB, this.dread.slip);
+        }
+      }
       const reaching = this.posture.carryWeight < 0.999 || (!armed && (this.action || this.posture.roll !== 0))
         || (h.side > 0 && this.reloading);
       if (reaching && !katana && this.planBlend < 0.01 && !this.posture.scriptedPose && this.posture.fours < 0.01
@@ -2777,6 +3134,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       } else if (armed && h.side < 0) {
         // Hand orientation: the socket on the hand must line up with the weapon.
         qB.copy(this.weaponQ).multiply(qC.copy(this.grip!.socketRot).invert());
+        if (this.layW > 0.001) qB.slerp(h.limb.lowerQ, smooth(clamp(this.layW * 1.4)));
         h.limb.setHand(qB);
       } else if (extension > 0) {
         this.support.orient(h.limb, this.weaponQ, this.posture.carryWeight);
@@ -2791,6 +3149,13 @@ export class HumanoidAnimator implements CharacterAnimation {
           const palm = path?.palm ?? chain.prop;
           qEuler(h.limb.c.quaternion, Math.min(0.48, 0.56 * palm.pressure) * give, 0, -0.25 * palm.side * give);
         }
+      }
+      if (h.side < 0 && (this.laid || this.layW > 0.3)) this.layGun();
+      if (h.side > 0 && this.posture.live.palm > 0.01 && !this.shieldRot) {
+        // Fingers up, palm to whoever is in front of him.
+        frameQuat(qB, vB.set(-0.12, 0.98, 0.16).normalize(), vC.set(0, -0.161, 0.987).normalize()).multiply(h.palmRest);
+        qC.copy(h.limb.lowerQ).multiply(h.limb.c.quaternion).slerp(qB, this.posture.live.palm);
+        h.limb.setHand(qC);
       }
       if (press > 0) {
         // Rotate the palm onto the vest instead of retaining its grip pose.
@@ -2903,6 +3268,95 @@ export class HumanoidAnimator implements CharacterAnimation {
     limb.c.quaternion.multiply(qEuler(qB, Math.abs(f.x) * HitShape.wrist * weight, 0, 0));
   }
 
+  /** What fear does with a hand (postures `helmL`, `helmR`, `knees`, `panic`), and a hand on its way to or from a gun on the floor. */
+  private afraid(h: Hand, shoulder: THREE.Vector3): void {
+    const p = this.posture.live;
+    const s = this.L / 1.85;
+    const side = h.side;
+    if (side > 0 && this.shieldRot) return;
+    const armLen = h.limb!.l1 + h.limb!.l2;
+    if (p.panic > 0.01 && !(side < 0 && this.grip && this.layW < 0.5)) {
+      // Thrown up and about, neither arm in time with the other or with his feet.
+      const n = this.time * 5.4 + side * 2.7 + this.seed;
+      const up = 0.5 + 0.5 * noise1(n);
+      vB.set(side * (0.42 + 0.22 * noise1(n * 0.7 + 3)), lerp(-0.3, 0.62, up), lerp(0.5, 0.18, up)).multiplyScalar(armLen).applyQuaternion(this.chestQ).add(shoulder);
+      const w = Math.max(p.panic, p.dangle);
+      h.target.lerp(vB, w * clamp(0.35 + this.moveBlend));
+      h.pole.lerp(vC.set(side, -0.5, -0.35), w);
+    }
+    // Off his head for the look back, when he runs with a gun in the other one.
+    const helm = (side > 0 ? p.helmL : p.helmR) * (1 - p.dangle * this.glance);
+    if (helm > 0.001 && !this.headGone) {
+      const neck = this.bones[H.neck]!, head = this.bones[H.head]!;
+      qB.copy(this.chestQ).multiply(neck.quaternion);
+      vB.copy(neck.position).applyQuaternion(this.chestQ).add(this.chestPos).add(vC.copy(head.position).applyQuaternion(qB));
+      qB.multiply(head.quaternion);
+      const shake = Math.sin(this.time * 21 + side) * 0.012 * p.tremble;
+      const off = this.dread.off;
+      vC.set(side * (0.145 + shake + 0.1 * off), 0.13 + shake + 0.05 * off, 0.01 + 0.04 * side + 0.05 * off).multiplyScalar(s).applyQuaternion(qB);
+      h.target.lerp(vB.add(vC), helm);
+      // Elbows forward and in, so the forearms close over the face.
+      h.pole.lerp(vC.set(side * (0.55 + 0.9 * this.dread.sob), -0.5, 0.75).applyQuaternion(this.chestQ), helm);
+    }
+    if (side > 0 && this.dread.plead > 0.01) h.target.add(vB.copy(this.dread.hand).multiplyScalar(armLen).applyQuaternion(this.chestQ));
+    if (p.knees > 0.001) {
+      const limb = this.feet[side > 0 ? 0 : 1]!.limb;
+      if (limb) h.target.lerp(vB.copy(limb.joint).add(vC.set(side * 0.02 * s, 0.1 * s, 0.05 * s)), p.knees);
+      h.pole.lerp(vC.set(side, 0.1, -0.35), p.knees);
+    }
+    // Between his hands and the floor the hand goes with the gun: down to leave it, down again to take it back.
+    if (side < 0 && this.layW > 0.001 && this.grip) {
+      this.gripToHand(vB);
+      h.target.lerp(vB, 4 * this.layW * (1 - this.layW));
+    }
+  }
+
+  /**
+   * The gun left on the floor (`lay`): its mesh hangs on the hand's bone, so it is put where the floor is from there, by
+   * how far he has let go of it (`settleGun`). Once down it keeps its place in the world. `regrip` puts it back in the hand.
+   */
+  private layGun(): void {
+    if (!this.grip?.prop) return;
+    if (this.layW <= 0.35) {
+      this.regrip();
+      return;
+    }
+    this.laid = true;
+    const root = this.root.position;
+    qEuler(qC, 0, this.yaw, 0);
+    vB.copy(this.weaponPos).applyQuaternion(qC).add(root);
+    // Down, it stays; unless he has gone off without it. The floor under him may be moving, so its height is always his.
+    if (!this.laidDown || Math.hypot(this.laidAt.x - vB.x, this.laidAt.z - vB.z) > 3) {
+      this.laidAt.copy(vB);
+      this.laidQ.copy(qC).multiply(this.weaponQ);
+      this.laidDown = this.layW > 0.95;
+    }
+    this.laidAt.y = vB.y;
+  }
+
+  /**
+   * Holds the laid gun where it is on the floor, whatever has just moved the hand it hangs from: this animation, a get-up blending
+   * out of the pose he lay in, or gore, which calls it after it has written the bones of a body it has.
+   */
+  settleGun(): void {
+    const prop = this.grip?.prop, hand = this.bones[H.handR]!;
+    if (!this.laid || prop?.parent !== hand || this.hidden(H.handR)) return;
+    hand.updateWorldMatrix(true, false);
+    hand.matrixWorld.decompose(vB, qB, vC);
+    const w = smooth(clamp((this.layW - 0.35) / 0.5));
+    qB.invert();
+    vB.subVectors(this.laidAt, vB).applyQuaternion(qB);
+    prop.position.copy(this.grip!.socketPos).lerp(vB, w);
+    prop.quaternion.copy(this.grip!.socketRot).slerp(qB.multiply(this.laidQ), w);
+  }
+
+  private regrip(): void {
+    if (!this.laid) return;
+    this.laid = this.laidDown = false;
+    this.grip!.prop!.position.copy(this.grip!.socketPos);
+    this.grip!.prop!.quaternion.copy(this.grip!.socketRot);
+  }
+
   /** What a hand does for the body's sake, over whatever it was doing: out for balance, to a wound, up to the face. */
   private protect(h: Hand, armed: boolean, shoulder: THREE.Vector3, katana = false): void {
     const s = this.L / 1.85;
@@ -2929,8 +3383,11 @@ export class HumanoidAnimator implements CharacterAnimation {
     }
     if (this.dazeW > 0.01 && side === (this.grip ? 1 : -1)) {
       vB.set(side * 0.1 * s, 0.56 * s, 0.13 * s).applyQuaternion(this.chestQ).add(this.chestPos);
-      h.target.lerp(vB, this.dazeW);
-      h.pole.set(side * 0.9, -0.5, -0.2);
+      // A soldier's comes and goes, and stays on the gun while he is using it.
+      const woozy = this.posture.live.woozy;
+      const w = this.dazeW * lerp(1, clamp(0.4 + 1.6 * Math.sin(this.time * 1.5 + this.seed)) * (1 - this.upW), woozy);
+      h.target.lerp(vB, w);
+      h.pole.lerp(vC.set(side * 0.9, -0.5, -0.2), woozy > 0.01 ? w : 1);
     }
     this.clutch(h);
   }
@@ -2958,7 +3415,8 @@ export class HumanoidAnimator implements CharacterAnimation {
     const c = Math.cos(yaw), sn = Math.sin(yaw);
     const dx = vB.x - this.root.position.x, dz = vB.z - this.root.position.z;
     vB.set(dx * c - dz * sn, vB.y - this.root.position.y, dx * sn + dz * c);
-    h.target.lerp(vB, this.clutchW);
+    // Propped on that elbow, or with a gun at the end of that arm, it has something better to do.
+    h.target.lerp(vB, this.clutchW * (1 - this.posture.live.prop));
     const press = this.chestPress(h);
     if (press > 0) {
       // The target is the visible palm. Solve the wrist behind it.
@@ -2975,7 +3433,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       h.target.y -= sweep * 0.26;
       h.target.z += sweep * 0.15;
     }
-    h.pole.set(side * 0.8, -0.3, -0.7);
+    h.pole.lerp(vC.set(side * 0.8, -0.3, -0.7), 1 - this.posture.live.prop);
   }
 
   /** Co-op sends light and heavy gestures. The hips lead the cut, the hands
@@ -3030,6 +3488,15 @@ export class HumanoidAnimator implements CharacterAnimation {
       wz -= run * 0.03;
       pitch += run * (carry.runPitch ?? 0.24);
     } else if (st === 'rifle') { wy -= run * 0.09; wz -= run * 0.04; pitch += run * 0.32; }
+    const live = this.posture.live;
+    const tac = this.tacW * (1 - this.shieldBreakW);
+    // How far his muzzle hangs when it is not on anyone: a little with it slung on the shoulder or hip, most with a rifle.
+    if (tac > 0) {
+      const light = this.shouldered ? 1 : st === 'shoulder' ? 0.3 : 0.55;
+      const hang = lerp(Carry.low, Carry.rest, this.restW) * light;
+      pitch += tac * (1 - this.upW) * (1 - this.portW) * (1 - live.tuck) * (1 - clamp(live.droop)) * hang;
+      if (!this.shouldered && live.tuck > 0) pitch -= tac * live.tuck * (st === 'heavy' ? 0.1 : st === 'shoulder' ? 0 : 0.35);
+    }
     // Leave room for the rear wrist in front of the vest, even on a broad build.
     if (this.grip!.foregrip) {
       const heavy = st === 'heavy';
@@ -3049,10 +3516,19 @@ export class HumanoidAnimator implements CharacterAnimation {
       }
     }
     // A posture that has stopped aiming it (on fire): the muzzle hangs.
-    pitch += this.posture.droop;
-    let weaponYawOff = 0;
+    // An attack can start before he next picks a stance: the gun is up for it whatever he was doing.
+    pitch += this.posture.droop * (1 - tac * this.upW);
+    let weaponYawOff = this.life.yaw;
+    pitch += this.life.pitch;
+    if (tac > 0.001 && !this.posture.scriptedPose) {
+      // Shot, he loses his line: the muzzle goes with his shoulders, and drops when the arm behind it is the one struck.
+      const ht = this.hitTrunk, arm = this.hitArm[1]!;
+      weaponYawOff += tac * (Carry.jolt * ht.y + 0.5 * arm.z);
+      pitch += tac * (Carry.jolt * ht.x + 0.6 * Math.abs(arm.x));
+    }
     // Shift the shared two-hand target before IK, keeping both wrists on
     // their grips. Scripted poses, reloads and shields keep their own path.
+    const wasX = wx, wasY = wy, wasZ = wz;
     const { snap, settle } = this.follow;
     if ((snap.active || settle.active) && !this.shieldRot && !this.action &&
         !this.posture.scriptedPose && this.posture.selfClock < 0 && this.planBlend < 0.01) {
@@ -3082,6 +3558,15 @@ export class HumanoidAnimator implements CharacterAnimation {
       wz -= 0.043 * wrist.pressure * grip;
       pitch += clamp(0.54 * prop.pressure - 0.24 * wrist.pressure, -0.18, 0.32) * grip;
     }
+    // What the hit did to the hands, for a gun mounted at the shoulder.
+    const hitX = wx - wasX, hitY = wy - wasY, hitZ = wz - wasZ;
+    if (live.woozy > 0.01) {
+      // It is in his hands and nowhere else.
+      const loose = live.woozy * (1 - 0.6 * this.upW) * Math.min(1, 0.5 / (this.grip!.reach || 0.5));
+      pitch += loose * (0.16 + 0.22 * Math.sin(this.time * 1.7 + this.seed));
+      weaponYawOff += loose * 0.34 * Math.sin(this.time * 1.15 + this.seed * 2);
+    }
+    if (!this.shouldered) wy -= 0.07 * live.low * this.upW;
     if (this.shieldBreakW > 0.01 && (st === 'shield' || this.shieldRot !== null)) {
       const sb = this.shieldBreakW;
       // Staggered off-balance: right-hand sidearm drops and swings wide off-aim.
@@ -3096,6 +3581,41 @@ export class HumanoidAnimator implements CharacterAnimation {
     // The muzzle follows the aim, with a little of the torso's stride sway left in so the gun feels held.
     qEuler(this.weaponQ, pitch + R.z * 0.4, this.aimYaw + (this.chestYaw() + this.carryTurn - this.aimYaw * 0.6) * 0.3 + weaponYawOff, 0);
     if (st === 'staff') qEuler(this.weaponQ, 0.05, this.chestYaw(), -0.05);
+    if (tac > 0.001 && this.shouldered) this.mountGun(tac, pitch + R.z * 0.4, weaponYawOff, re, hitX, hitY, hitZ);
+    if (live.blind > 0.001) {
+      // Round the corner or over the top at arm's length, on the aim, with nobody looking along it.
+      vB.set(live.bx, live.by, 0.42).multiplyScalar(s).add(this.chestPos);
+      vB.z += R.z * 0.07 * s;
+      this.weaponPos.lerp(vB, live.blind);
+    }
+    if (live.dangle > 0.001) {
+      // At the end of a slack arm, swinging with his stride, the muzzle at the floor and never through it.
+      const swing = Math.sin(this.phase * TAU) * 0.1 * this.moveBlend;
+      vB.copy(this.hands[1]!.shoulderOffset).applyQuaternion(this.chestQ).add(this.chestPos).add(vC.set(-0.07 * s, -0.43 * s, (0.1 + swing) * s));
+      this.weaponPos.lerp(vB, live.dangle);
+      const low = Math.asin(clamp((vB.y - 0.06 * s) / (this.grip!.reach || 0.5), 0.3, 0.9));
+      this.weaponQ.slerp(qEuler(qD, low - swing, this.chestYaw() - 0.3, 0), live.dangle);
+    }
+    if (this.layW > 0.001) {
+      // Beside his right knee, flat, muzzle ahead of him.
+      vB.set(-0.44 * s, 0.05 * s, 0.24 * s);
+      if (this.lastLod <= 1) vB.y += this.floorUnder(vB);
+      const w = smooth(clamp(this.layW));
+      this.weaponPos.lerp(vB, w);
+      this.weaponQ.slerp(qEuler(qD, 0.06, 0.3, 1.45), w);
+    }
+    if (live.twist > 0.001 && !this.grip!.foregrip) {
+      // Side on behind a pistol: at the end of the arm that shoulder is out in front for.
+      vB.copy(this.hands[1]!.shoulderOffset).applyQuaternion(this.chestQ).add(this.chestPos);
+      vC.set(0.04 * s, 0.02 * s, (0.56 + R.z * 0.07) * s).applyQuaternion(qEuler(qD, -this.aimPitch, this.aimYaw, 0));
+      this.weaponPos.lerp(vB.add(vC), clamp(live.twist * 2) * this.upW);
+    }
+    if (live.prop > 0.001) {
+      // Off the floor and out in front of his face, whatever his chest is doing.
+      vB.set(-0.12, 0.1, 0.5).multiplyScalar(s).add(this.chestPos);
+      vB.z += R.z * 0.07 * s;
+      this.weaponPos.lerp(vB, live.prop * this.planBlend);
+    }
     const selfT = this.posture.selfClock;
     if (selfT >= 0) {
       const p = selfPose(selfT, _self);
@@ -3109,6 +3629,46 @@ export class HumanoidAnimator implements CharacterAnimation {
       qEuler(qD, p.pitch + Math.sin(tt * 17.7) * 0.025 * p.shake, p.yaw + Math.sin(tt * 12.9 + 5) * 0.015 * p.shake, 0);
       this.weaponQ.slerp(qD, p.w);
     }
+  }
+
+  /** A long gun with a stock that goes to the shoulder, and arms to put it there. */
+  private get shouldered(): boolean {
+    return this.stance === 'rifle' && !!this.grip?.stock && !!this.grip.foregrip && (this.carry?.pitchShare ?? 1) === 1;
+  }
+
+  /**
+   * A soldier's long gun: the butt in the shoulder pocket, the muzzle on the aim or hanging from the shoulder; across the
+   * chest at a run; close in and upright behind a wall. `re`: how far a reload has taken it off all that.
+   */
+  private mountGun(w: number, pitch: number, yawOff: number, re: number, hitX: number, hitY: number, hitZ: number): void {
+    const s = this.L / 1.85;
+    const live = this.posture.live;
+    const x = this.shoulderX;
+    const thick = 0.32 * Math.max(0, x / s - 0.2);
+    qEuler(qB, pitch, this.aimYaw + yawOff, 0);
+    vB.set(-x * Carry.pocketX, this.hands[1]!.shoulderOffset.y + (Carry.pocketY - 0.13 * live.low * this.upW) * s, (Carry.pocketZ + thick) * s).applyQuaternion(this.chestQ).add(this.chestPos);
+    vC.set(0, -0.02 * s, this.grip!.stock! + this.recoil.z * (0.05 + 0.15 * this.life.on) * s).applyQuaternion(qB);
+    vB.add(vC).add(vC.set(hitX, hitY, hitZ).multiplyScalar(s).applyQuaternion(this.chestQ));
+    // Across the chest, muzzle low and to his left, riding on the trunk's own swing.
+    const port = this.portW * (1 - this.upW);
+    if (port > 0.001) {
+      const bob = Math.sin(this.phase * TAU * 2) * 0.012 * this.moveBlend;
+      vC.set(-0.15 * s, (0.035 + bob) * s, (0.27 + thick) * s).applyQuaternion(this.chestQ).add(this.chestPos);
+      vB.lerp(vC, port);
+      qB.slerp(qEuler(qD, 0.42, 0.98, 0).premultiply(this.chestQ), port);
+    }
+    const tuck = live.tuck * (1 - this.upW);
+    if (tuck > 0.001) {
+      vC.set(-0.1 * s, -0.03 * s, (0.25 + thick) * s).applyQuaternion(this.chestQ).add(this.chestPos);
+      vB.lerp(vC, tuck);
+      // Muzzle up in front of him, but not over the wall he is behind: a long barrel is held flatter.
+      qB.slerp(qEuler(qD, -Math.asin(Math.min(0.79, 0.4 * s / (this.grip!.reach || 0.5))), 0.3, 0), tuck);
+    }
+    w *= 1 - 0.6 * re;
+    // Bent down with a hand to his leg, he has the gun in the other one and off his shoulder, unless he is firing it.
+    if (this.clutchLow) w *= 1 - 0.8 * this.clutchW * clamp(this.life.quiet * 4 - 0.5);
+    this.weaponPos.lerp(vB, w);
+    this.weaponQ.slerp(qB, w);
   }
 
   /**
@@ -3158,6 +3718,7 @@ export class HumanoidAnimator implements CharacterAnimation {
 
     if (this.planBlend > 0.5) {
       this.crawlHand(h, dt);
+      this.lyingHand(h, armed, shoulder);
       return;
     }
 
@@ -3370,6 +3931,35 @@ export class HumanoidAnimator implements CharacterAnimation {
     h.target.lerp(vB, w);
   }
 
+  /** On the floor but not going anywhere: propped on an elbow behind a pistol, or curled up over the wound. */
+  private lyingHand(h: Hand, armed: boolean, shoulder: THREE.Vector3): void {
+    const { prop, curl } = this.posture.live;
+    const s = this.L / 1.85;
+    const side = h.side;
+    if (prop > 0.001) {
+      if (side < 0 && armed) {
+        this.gripToHand(vB);
+        vC.set(-0.6, -0.8, 0);
+      } else if (side > 0 && !armed) {
+        // The gun is in the left hand: it points where that arm does.
+        vB.set(Math.sin(this.aimYaw) * Math.cos(this.aimPitch), Math.sin(this.aimPitch), Math.cos(this.aimYaw) * Math.cos(this.aimPitch)).multiplyScalar((h.limb!.l1 + h.limb!.l2) * 0.93).add(shoulder);
+        vC.set(0.6, -0.8, 0);
+      } else {
+        vB.set(shoulder.x - side * 0.04 * s, 0.04 * s, shoulder.z + 0.24 * s);
+        vC.set(side * 0.35, -1, -0.1);
+      }
+      h.target.lerp(vB, prop);
+      h.pole.lerp(vC, prop);
+    }
+    if (curl > 0.001) {
+      // Both hands in at his belly; `clutch` puts one on the wound itself. The fingers work at it, weaker and weaker.
+      vB.set(-side * 0.02, -0.2 + 0.015 * Math.sin(this.time * 2.1 + side), 0.27).multiplyScalar(s).applyQuaternion(this.chestQ).add(this.chestPos);
+      vB.y = Math.max(vB.y, 0.05 * s);
+      h.target.lerp(vB, curl);
+      h.pole.lerp(vC.set(side * 0.5, -0.3, -0.8).applyQuaternion(this.chestQ), curl);
+    }
+  }
+
   private crawlHand(h: Hand, dt: number): void {
     const s = this.L / 1.85;
     const yaw = this.yaw;
@@ -3418,6 +4008,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       const dx = f.pos.x - this.frame.x + (correction?.x ?? 0), dz = f.pos.z - this.frame.z + (correction?.z ?? 0);
       vB.set(dx * c - dz * s, f.pos.y + (correction?.y ?? 0) - this.frame.y, dx * s + dz * c);
       this.posture.foot(f.side, this.L, this.moveBlend, vB);
+      vB.z += this.dread.edge * this.L;
       if (lod === 0 && f.roll > 0.01) {
         // Pivot the ankle around the ball of the foot.
         const toe = this.L * 0.075;
@@ -3571,7 +4162,7 @@ export class HumanoidAnimator implements CharacterAnimation {
    * can pass through it, and on a shorter or bulkier body than the keys were made on, so can a knee. The hips ride up
    * by however much that would be.
    */
-  private keepAboveFloor(): void {
+  private keepAboveFloor(share: number, clear: number): void {
     const { bones, root } = this;
     root.updateMatrixWorld(true);
     let low = Infinity;
@@ -3579,8 +4170,18 @@ export class HumanoidAnimator implements CharacterAnimation {
       const b = LOW_BONES[i]!;
       if (!this.hidden(b)) low = Math.min(low, bones[b]!.matrixWorld.elements[13]!);
     }
-    const under = root.position.y + FLOOR_CLEARANCE * (this.L / 1.85) - low;
-    if (under > 0) bones[H.hips]!.position.y += under;
+    const under = root.position.y + clear - low;
+    if (under > 0) bones[H.hips]!.position.y += under * share;
+  }
+
+  /** Every knee, foot, elbow and hand under the floor is swung up to it about the joint above. */
+  private limbsAboveFloor(clear: number): void {
+    const { bones, root } = this;
+    root.updateMatrixWorld(true);
+    for (let i = 0; i < LOW_BONES.length; i++) {
+      const end = bones[LOW_BONES[i]!]!;
+      if (!this.hidden(LOW_BONES[i]!)) swingUp(end.parent as THREE.Bone, end, root.position.y + clear);
+    }
   }
 
   private trailLeg(f: Foot): void {
@@ -3589,12 +4190,31 @@ export class HumanoidAnimator implements CharacterAnimation {
     qEuler(limb.a.quaternion, 0.15 + w, 0, f.side * 0.14);
     qEuler(limb.b.quaternion, 0.2, 0, 0);
     limb.relaxEnd();
+    const { limp, prop, curl } = this.posture.live;
+    const still = Math.max(prop, curl);
+    const w2 = Math.max(Math.abs(limp), still);
+    if (w2 < 0.001) return;
+    // A wounded man's legs lie along the floor on their laces. The bad one is only cargo; the good one draws up and shoves.
+    const good = still > 0.5 ? (f.side === (prop > 0.5 && this.grip && !this.armGoneR ? -1 : 1) ? prop * 0.75 + curl * (0.3 + 0.95 * this.dread.draw) : curl * (0.75 + 0.1 * Math.sin(this.time * 0.8 + this.seed)))
+      : f.side * limp > 0 ? 0 : 0.5 + 0.5 * Math.sin(this.crawlPhase * TAU) * this.moveBlend;
+    // Shot in it, it jerks: on his side the whole leg, on his front the shin, since a thigh drawn up from there goes into the floor.
+    const jerk = this.hitLeg[f.side > 0 ? 0 : 1]!.x * (curl > 0.5 && good > 0.55 ? -1 : 1);
+    const hip = good + jerk * curl;
+    // Drawn up along the floor, knee out to the side; on his side, up in front of him, the under one kept out of the floor.
+    limb.a.quaternion.slerp(qEuler(qB, 0.03 - (0.85 + 0.15 * curl) * hip, f.side * 1.35 * hip * (1 - curl), f.side * 0.1 + (f.side < 0 ? 0.35 * curl : 0)), w2);
+    limb.b.quaternion.slerp(qEuler(qB, 0.02 + (0.9 + 0.4 * curl) * good + (1.5 - 0.2 * curl) * jerk, 0, 0), w2);
+    limb.c.quaternion.slerp(qEuler(qB, 1.05 * (1 - 0.5 * good), 0, 0), w2);
   }
 }
 
 /** Ankle height at bind: the foot bone's position above the floor. */
 function bindAnkle(bones: readonly THREE.Bone[]): number {
   return bones[H.hips]!.position.y + bones[H.thighL]!.position.y + bones[H.shinL]!.position.y + bones[H.footL]!.position.y;
+}
+
+/** 0..1: up from `from` over `rise` seconds, down from `to` over `fall`. */
+function swell(u: number, from: number, rise: number, to: number, fall: number): number {
+  return smooth(clamp((u - from) / rise)) * (1 - smooth(clamp((u - to) / fall)));
 }
 
 /** Smooth 1D noise, about -1..1. */

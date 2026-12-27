@@ -1159,3 +1159,27 @@ describe('a body on the floor that an execution has hold of (`Gore.holdDown`)', 
     expect(at(c, B.head).y).toBeLessThan(1);
   });
 });
+
+it('leaves the gun a cowering man has put down where it lies while he is knocked over, lies there and gets up', () => {
+  const c = spawnLiving(-6, -6);
+  const anim = c.anim as unknown as HumanoidAnimator;
+  const prop = new THREE.Object3D();
+  c.bones[B.handR]!.add(prop);
+  anim.setGrip({ socketPos: v(0, -0.09, 0), socketRot: new THREE.Quaternion(), foregrip: v(0, 0, 0.26), stock: 0.28, reach: 0.5, prop });
+  anim.setPosture('cowerPlead');
+  run(c, 120);
+  const down = prop.getWorldPosition(v(0, 0, 0)), hand = at(c, B.handR);
+  expect(down.y).toBeLessThan(0.15);
+  expect(knock(c, 0, -3)).toBe(true);
+  let gun = 0, arm = 0, back = -1;
+  for (let f = 0; f < 60 * 7; f++) {
+    frame(c);
+    gun = Math.max(gun, prop.getWorldPosition(v(0, 0, 0)).distanceTo(down));
+    arm = Math.max(arm, at(c, B.handR).distanceTo(hand));
+    if (back < 0 && !gore.downed(c)) back = f;
+  }
+  expect(back).toBeGreaterThan(0);
+  expect(arm).toBeGreaterThan(0.4);
+  expect(gun).toBeLessThan(0.03);
+  gore.clear();
+});
