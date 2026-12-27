@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Bladework } from '../../enemies/bladework';
 import { bladesOut } from '../../enemies/bladework';
-import { BLOWS } from '../../enemies/outpost/overtime/bosses/duel/numbers';
+import { BLOWS, GUARD } from '../../enemies/outpost/overtime/bosses/duel/numbers';
 import { swingOf } from '../../enemies/outpost/overtime/bosses/duel/duelists';
 import { makeRange, type Range } from '../testkit';
 
@@ -13,9 +13,10 @@ const { duel_retainer_cut: cut, duel_incumbent_sweep: sweep, duel_incumbent_over
 
 describe('a sword on the guard', () => {
   let r: Range;
+  /** Up, and up long enough that the press itself no longer turns anything. */
   const guard = () => {
     r.input.simulate('aim', true);
-    for (let i = 0; i < 60 && !r.weapons.guarding; i++) r.run(1 / 60);
+    for (let i = 0; i < 60 && (!r.weapons.guarding || r.weapons.turning); i++) r.run(1 / 60);
     expect(r.weapons.guarding).toBe(true);
   };
   beforeEach(async () => {
@@ -50,6 +51,54 @@ describe('a sword on the guard', () => {
     r.run(1 / 60);
     r.input.simulate('aim', false);
     expect(r.weapons.meetBlow(AHEAD, sweep)).toBe('parry');
+  });
+
+  it('it is the press that turns it, however long the button is then held', () => {
+    for (const held of [0.05, 0.13, 0.15, 0.2, 0.28]) {
+      r.input.simulate('aim', true);
+      r.run(held);
+      expect(r.weapons.meetBlow(AHEAD, sweep), `held ${held}`).toBe('parry');
+      r.input.simulate('aim', false);
+      r.run(0.6);
+    }
+    r.input.simulate('aim', true);
+    r.run(GUARD.parry + 0.05);
+    expect(r.weapons.meetBlow(AHEAD, cut)).toBe('block');
+  });
+
+  it('a sword still in its sheath comes out into his, and is ready to answer', () => {
+    r.weapons.katanaSheath.state = 'sheathed';
+    expect(r.weapons.meetBlow(AHEAD, sweep)).toBeNull();
+    r.input.simulate('aim', true);
+    r.run(0.1);
+    expect(r.weapons.katanaSheath.state).not.toBe('drawn');
+    expect(r.weapons.meetBlow(AHEAD, sweep)).toBe('parry');
+    r.input.simulate('aim', false);
+    expect(r.weapons.katanaSheath.state).toBe('drawn');
+    r.run(0.1);
+    const e = r.enemies.add(0, -1.8, 1e5);
+    r.tap('fire');
+    r.run(0.4);
+    expect(e.hits.length).toBeGreaterThan(0);
+  });
+
+  it('a press in the middle of a swing turns it too', () => {
+    r.tap('fire');
+    r.run(0.05);
+    r.tap('aim');
+    r.run(0.05);
+    expect(r.weapons.meetBlow(AHEAD, cut)).toBe('parry');
+  });
+
+  it('a parry is gold and a block is not', () => {
+    const said: [string, string | undefined][] = [];
+    r.ctx.hud.callout = (text, tone) => { said.push([text, tone]); };
+    r.tap('aim');
+    r.weapons.meetBlow(AHEAD, cut);
+    r.run(0.6);
+    guard();
+    r.weapons.meetBlow(AHEAD, cut);
+    expect(said).toEqual([['PARRY', 'gold'], ['BLOCKED', undefined]]);
   });
 
   it('smacked enough it breaks, stays down a while, and comes back', () => {

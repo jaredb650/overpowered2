@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHeadlessGame, type HeadlessGame } from '../player/testkit/headless';
-import { ADS_ZOOM, AdsZoom, adsZoomFov } from './adsZoom';
+import { ADS_ZOOM, AdsZoom, adsZoomFov, armsFovNow, armsRestFov, focusArms } from './adsZoom';
 import { WEAPONS } from './data';
 import { makeRange, type Range } from './testkit';
 
@@ -24,6 +24,54 @@ describe('zoom factor and cap', () => {
     expect(adsZoomFov(awl, 3)).toBeCloseTo(ADS_ZOOM.minFov, 6);
     // A view already past the cap is never widened.
     expect(adsZoomFov(5, ADS_ZOOM.factor)).toBe(5);
+  });
+});
+
+describe('the hands and gun', () => {
+  it('grow exactly as much as the world while the breath is held, and go back after', async () => {
+    const { ctx, camera: rig, frame } = await createHeadlessGame();
+    const step = () => frame(1 / 60);
+    const { camera, viewCamera } = ctx.render;
+    step();
+    const world = camera.fov, arms = viewCamera.fov;
+    for (const m of [1.2, ADS_ZOOM.factor, 1.3]) {
+      rig.setAim(1, 1, m);
+      step();
+      expect(mag(world, camera.fov)).toBeCloseTo(m, 2);
+      expect(mag(arms, viewCamera.fov)).toBeCloseTo(m, 2);
+      expect(armsRestFov(viewCamera)).toBe(arms);
+    }
+    rig.setAim(1, 1, 1);
+    step();
+    expect(viewCamera.fov).toBe(arms);
+    // At rest the camera belongs to whoever borrows it.
+    viewCamera.fov = 40;
+    step();
+    expect(viewCamera.fov).toBe(40);
+  });
+
+  it('grow only as far as a capped scope lets the world', async () => {
+    const { ctx, camera: rig, frame } = await createHeadlessGame();
+    const step = () => frame(1 / 60);
+    const { camera, viewCamera } = ctx.render;
+    rig.setZoom(WEAPONS.awl.scopeFov!);
+    for (let i = 0; i < 120; i++) step();
+    const world = camera.fov, arms = viewCamera.fov;
+    rig.setAim(1, 1, 3);
+    step();
+    expect(mag(arms, viewCamera.fov)).toBeCloseTo(mag(world, camera.fov), 2);
+    expect(mag(arms, viewCamera.fov)).toBeLessThan(3);
+  });
+
+  it('hand a scene that starts mid-breath the view at rest', () => {
+    const cam = new THREE.PerspectiveCamera(58);
+    expect(armsFovNow(cam, 58)).toBe(58);
+    focusArms(cam, 1.5);
+    expect(armsRestFov(cam)).toBe(58);
+    expect(armsFovNow(cam, 58)).toBe(cam.fov);
+    cam.fov = 70; // the scene's own lens, late in the frame
+    focusArms(cam, 1);
+    expect(cam.fov).toBe(58);
   });
 });
 

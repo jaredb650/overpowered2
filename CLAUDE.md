@@ -108,8 +108,9 @@ https://jaredb650.github.io/overpowered2/ (GitHub Pages, `.github/workflows/page
   from round 15, no health bar, no slow motion.
 - **Overtime's two swordsmen** (`docs/notes/duelists.md`): the Retainer (cyber samurai, light: fast, cuts bullets) on round 15, the Incumbent
   (cyber knight, heavy: 26 plates, never cuts bullets) on 21, both together on 27 and every sixth after. Both turn rockets. Parrying is
-  how they are beaten; a kneeling one is executed with [F]. No capes, no gilding. While a duel is on, soldiers hold fire on a player with a
-  blade out and strikes wait.
+  how they are beaten; a kneeling one is executed with [F]. **Each blow is shown 0.42 s ahead, amber (a guard holds it) or red (only a
+  parry does), never white, and the press alone parries it, tapped or held;** a parry always staggers him. No capes, no gilding. While a duel
+  is on, soldiers hold fire on a player with a blade out and strikes wait.
 - **Prisoner capture stays as designed:** 0.4 s hold to capture, released by a second tap. Prompt: "Tap [E] to question · Hold [E]
   to capture" with a fill ring. Questioning reveals nearby enemies. Capture pays about 300 in Endless Humans.
 - Player text says **"brain chip"**, never just "chip". Brain chips (key T): Sonar, Thermal, Focus, Gun Kata (`src/contracts/chips.ts`).

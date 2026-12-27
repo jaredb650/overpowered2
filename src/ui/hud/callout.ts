@@ -31,8 +31,10 @@ export class Callout {
     this.name = new Label(name);
   }
 
-  show(text: string): void {
+  show(text: string, tone?: 'gold' | 'bad'): void {
     this.name.set(text);
+    this.el.classList.toggle('gold', tone === 'gold');
+    this.el.classList.toggle('bad', tone === 'bad');
     for (const a of this.running) a.cancel();
     // The element rests invisible: the animation is the only thing that shows it, so nothing has to hide it again.
     this.running = [this.el.animate(FRAMES, { duration: SHOWN_MS }), this.bar.animate(BAR, { duration: SHOWN_MS })];

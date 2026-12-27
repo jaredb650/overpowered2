@@ -359,9 +359,17 @@ export class OrionModel {
 
   // Dorsal Thrusters
   private readonly jetFlames = new THREE.Group();
-  private readonly jetLight: THREE.PointLight;
 
-  constructor(private readonly materials: ModelMaterials, scene: THREE.Scene) {
+  /** Made by the mission before its first frame: a light that joins or leaves the scene rebuilds every lit shader. */
+  static makeJetLight(): THREE.PointLight {
+    return new THREE.PointLight(0x28e4ff, 0, 56, 1.5);
+  }
+
+  constructor(
+    private readonly materials: ModelMaterials,
+    scene: THREE.Scene,
+    private readonly jetLight = OrionModel.makeJetLight(),
+  ) {
     // Dynamic emissive materials for state-driven color shifts & pulses.
     this.headGlowMat = new THREE.MeshBasicMaterial({
       color: HALO_COLORS.cyan.clone(),
@@ -465,9 +473,8 @@ export class OrionModel {
       this.spireBeamSheathB,
     );
 
-    this.jetLight = new THREE.PointLight(0x28e4ff, 0, 56, 1.5);
-    this.jetLight.position.set(0, -1.8, -0.6);
-    this.jetFlames.add(this.jetLight);
+    // Beside the flames, not in them: they are hidden between burns and the light must not be.
+    if (!this.jetLight.parent) scene.add(this.jetLight);
 
     scene.add(this.root);
     scene.add(this.beamWorldRoot);
@@ -819,6 +826,7 @@ export class OrionModel {
   setVisible(visible: boolean): void {
     this.root.visible = visible;
     if (!visible) {
+      this.jetLight.intensity = 0;
       this.hideAllBeams();
     }
   }
@@ -858,6 +866,8 @@ export class OrionModel {
       const flick = 0.88 + Math.sin(time * 42) * 0.18;
       this.jetFlames.scale.set(intensity * flick, intensity * (1.1 + Math.cos(time * 36) * 0.22), intensity * flick);
       this.jetLight.intensity = 42 * intensity * flick;
+      this.jetFlames.updateWorldMatrix(true, false);
+      this.jetLight.position.set(0, -1.8, -0.6).applyMatrix4(this.jetFlames.matrixWorld);
     } else {
       this.jetLight.intensity = 0;
     }
@@ -1144,6 +1154,7 @@ export class OrionModel {
   }
 
   dispose(): void {
+    this.jetLight.intensity = 0;
     this.root.removeFromParent();
     this.beamWorldRoot.removeFromParent();
     this.headGlowMat.dispose();

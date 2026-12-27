@@ -59,6 +59,7 @@ import { HIST_STRIDE, cutMetrics, fastRun, tipOf, writeRow } from './cutMetrics'
 import { bearing, fromApproach, strokeYaw } from './approach';
 import { scenesInPlay } from './registry';
 import { reward } from './reward';
+import { armsFovNow, armsRestFov } from '../../../weapons/adsZoom';
 import { bodyTypeOf } from '../elite/plan';
 import {
   GLIDE, GLIDE_AIR, GLIDE_TAKEDOWN, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, isTakedownId, levelAt, riseAt, segmentAt, smoothAt, smoothSegment, span, stepLegSmooth, stepsAt, topOf,
@@ -1517,7 +1518,7 @@ export class Executions {
       vYaw: keepBodyInPlace || scene.approach ? e.yaw : Math.atan2(at.spot.x - at.victim.x, at.spot.z - at.victim.z),
       carried: p.position.clone(), aimYaw: p.yaw, aimPitch: p.pitch, fatal: false, killed: false, drawn: false, freed: false, postureKey: -2,
       lane: this.laneDir.clone(), hasLane: this.hasLane, backRoom: Infinity,
-      viewFov0: ctx.render.viewCamera.fov, limb: null, holding: false, gaveHealth: 0, gaveArmour: 0, sinceKill: -1, handedOff: false,
+      viewFov0: armsRestFov(ctx.render.viewCamera), limb: null, holding: false, gaveHealth: 0, gaveArmour: 0, sinceKill: -1, handedOff: false,
       wasPrisoner: s.surrendered, api: null as unknown as Api, rewarded: false, retired: false,
       landing,
       bladeProp: scene.weapons?.includes('greatsword') ? 'claymore' : 'katana',
@@ -2338,7 +2339,7 @@ export class Executions {
     }
     // A `sheathed` scene has the sword in the hands from the tap: its arms' camera goes over with the glide.
     const handsActive = (sc.air || sc.sheathed === true || t >= HOLSTERED) && t < sc.drawAt;
-    const armsFov = !handsActive ? run.viewFov0 : sc.sheathed ? run.viewFov0 + (cam.fov - run.viewFov0) * wIn : cam.fov;
+    const armsFov = !handsActive ? armsFovNow(view, run.viewFov0) : sc.sheathed ? run.viewFov0 + (cam.fov - run.viewFov0) * wIn : cam.fov;
     if (Math.abs(view.fov - armsFov) > 1e-4) {
       view.fov = armsFov;
       view.updateProjectionMatrix();

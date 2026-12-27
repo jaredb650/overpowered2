@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import type { CameraRig, Ctx, SeatView } from '../core/contracts';
 import { clamp, damp, lerp, rand, smoothstep, TAU } from '../core/math';
-import { adsZoomFov } from '../weapons/adsZoom';
+import { adsZoomFov, focusArms } from '../weapons/adsZoom';
 import { ANIM } from './moveAnim';
 import { settle, springStep, type SpringState } from './moveMath';
 import { FEEDBACK, VIEW } from './tuning';
@@ -401,7 +401,10 @@ export class CameraRigSystem implements CameraRig {
     // Aim down sights scales the mouse by the ADS sensitivity setting alone, not by its narrower view.
     player.lookScale = (Math.tan((zoomed * DEG) / 2) / Math.tan((this.baseFov * DEG) / 2)) * this.aimLook;
     // The held-breath zoom slows the mouse as a scope does: by how much narrower it made the view.
-    if (this.fov !== aimed) player.lookScale *= Math.tan((this.fov * DEG) / 2) / Math.tan((aimed * DEG) / 2);
+    const focused = this.fov === aimed ? 1 : Math.tan((aimed * DEG) / 2) / Math.tan((this.fov * DEG) / 2);
+    player.lookScale /= focused;
+    // It is the player's eye narrowing, not a lens on the gun: the hands and weapon grow exactly as much as the world.
+    focusArms(this.ctx.render.viewCamera, focused);
   }
 
   private updateShake(real: number): void {

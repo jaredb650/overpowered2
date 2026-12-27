@@ -101,7 +101,7 @@ export const WIRE_WEAPONS = [
 export const WIRE_KIT_MODS: Readonly<Record<PvpStarterWeaponId, readonly ModId[]>> = {
   smg: ['suppressor', 'smgMag', 'smgTape', 'smgStock', 'smgAp', 'smgHp', 'smgPlusP', 'smgLight', 'smgAkimbo'],
   gimlet: ['gimletAcog', 'gimletDot', 'gimletHolo', 'gimletCan', 'gimletGl', 'gimletShort', 'gimletLong', 'gimletCarry', 'gimletHeatShield', 'gimletStock', 'gimletAp', 'gimletHp', 'gimletPlusP', 'gimletLight', 'gimletLam', 'gimletMagwell'],
-  harrow: ['reddot', 'harrowHolo', 'harrowAcog', 'harrowIsight', 'harrowShort', 'harrowSd', 'harrowLong', 'harrowCan', 'harrowBrake', 'harrowMag', 'harrowStock', 'harrowGreen', 'harrowBlack', 'harrowPoly', 'harrowBolt', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowLight', 'harrowLam', 'harrowMagwell', 'harrowApi', 'harrowFlatTop', 'harrow9mm', 'harrow556', 'harrowForend'],
+  harrow: ['reddot', 'harrowHolo', 'harrowAcog', 'harrowIsight', 'harrowShort', 'harrowSd', 'harrowLong', 'harrowCan', 'harrowBrake', 'harrowMag', 'harrowStock', 'harrowGreen', 'harrowBlack', 'harrowPoly', 'harrowBolt', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowLight', 'harrowLam', 'harrowMagwell', 'harrowApi', 'harrowFlatTop', 'harrow9mm', 'harrow556', 'harrowForend', 'harrowSkeleton'],
   shear: ['shearLight', 'shearLam', 'shearDot', 'shearAcog', 'shearBurst3', 'shearFast', 'shearMag', 'shearLong', 'shearShort', 'shearCan', 'shearBrake', 'shearAp', 'shearHp', 'shearPlusP', 'shearMagwell'],
   bodkin: ['bodkinLight', 'bodkinLam', 'bodkinAcog', 'bodkinMag', 'bodkinBurst5', 'bodkinAuto', 'bodkinTungsten', 'bodkinOicw', 'bodkinMagwell'],
   flail: ['flailDot', 'flailHolo', 'flailAcog', 'flailBox', 'flailHeavy', 'flailBolt', 'flailStock', 'flailAp', 'flailHp', 'flailPlusP', 'flailLam', 'flailApi'],

@@ -362,9 +362,13 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 700, wave: 4,
     lore: 'A black polymer receiver and a see-through thirty-round magazine in a smaller calibre. Quicker, lighter and politer to the shoulder. The magazine is clear so that the contractor can watch the Office\'s money leave.',
   },
+  harrowSkeleton: {
+    price: 350, wave: 2,
+    lore: 'A black hinged stock with most of the middle left out. It handles exactly as the walnut did and weighs less on the inventory. The Council admires any part that is largely an absence.',
+  },
   harrowForend: {
     price: 300, wave: 2,
-    lore: 'A slab-sided polymer handguard with long vents, cut in three lengths to suit the short, standard and long barrels. It covers the parts that get hot, which the Office had previously covered with a warning.',
+    lore: 'A tall polymer handguard with a row of vents, cut in three lengths to suit the short, standard and long barrels. It covers the parts that get hot, which the Office had previously covered with a warning.',
   },
   // Extended magazines and the Gimlet's short barrel (weapons/mods.ts): a mag slot and a barrel slot, beside the optic and the round.
   // The SMG's three cheap ones (weapons/mods.ts): the starter is kitted out in the first breaks. Mag and tape stack.

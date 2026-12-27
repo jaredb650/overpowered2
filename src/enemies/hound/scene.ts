@@ -6,6 +6,7 @@ import { HANDS } from '../../weapons/viewmodels/poses';
 import type { AiWorld } from '../aiWorld';
 import type { Enemy } from '../Enemy';
 import { Ligaments } from '../juggernaut/ligaments';
+import { armsRestFov } from '../../weapons/adsZoom';
 import { floorUnder } from '../outpost/executions/place';
 import { BONES, HoundBody, STEP } from './body';
 import { END_AT, JAW, KILL_AT, knocked, sample, type Script, script, SLAM, STOMP, WRENCH } from './direction';
@@ -93,7 +94,7 @@ export class HoundScene {
     this.pitch0 = player.pitch;
     this.eye0 = player.eye.y - player.position.y;
     this.fov0 = render.camera.fov;
-    this.armsFov = render.viewCamera.fov;
+    this.armsFov = armsRestFov(render.viewCamera);
     const { char } = e;
     char.root.updateMatrixWorld(true);
     this.initial = char.bones.map(b => ({ pos: b.position.clone(), rot: b.quaternion.clone() }));

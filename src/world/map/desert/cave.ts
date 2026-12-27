@@ -15,255 +15,194 @@
  *     emerging through a sculpted sandstone exit arch at `SALT_CAVE.northExit = [0, 0, -203]`
  *     for the dramatic reveal of the colossal crashed Cargo Plane straight ahead!
  */
+import { mulberry32 } from '../../../core/math';
 import type { StructuralClusterSpec, StructuralNodeSpec } from '../../destruction';
-import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
 import { cable } from '../../kit/props';
+import { Landform } from '../badlands/terrain';
+import { stone } from '../badlands/landmarks';
 import type { MapSpec } from '../spec';
+import { crate, decking, type Dye, hanging, part, pole, put } from './craft';
 import { DESERT_PALETTE, SALT_CAVE_PIT } from './dunes';
 import { SALT_CAVE } from './plan';
+import { boulder, cliff, wander } from './rock';
 
 const FLOOR_Y = SALT_CAVE.floorY; // -2.5
-const CEIL_Y = 5.4; // 7.9 m total floor-to-vault height inside main cavern!
-const HALF_W = 12.0; // 24 m wide main cavern (x = -12..+12)
-const PORTAL_HALF_W = 6.3; // 12.6 m wide ramp & portal mouth
+const CEIL_Y = 5.4;
+const HALF_W = 12.0;
+const PORTAL_HALF_W = 6.3;
+const POLE: Dye = [0.62, 0.46, 0.32];
+const { sin, cos, max, min, abs, PI } = Math;
+const smooth = (a: number, b: number, v: number) => { const t = max(0, min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-const SALT_TINT = [0.92, 0.96, 1.0] as const;
-const CAVE_WALL_DARK = [0.58, 0.34, 0.22] as const;
-const CAVE_WALL_MID = [0.74, 0.44, 0.28] as const;
-
-/**
- * Builds one of the 4 Destructible Timber Mine-Shoring Arch & Overhead Ammo Gantry Clusters.
- * Shooting out the vertical timber shoring posts (`materialClass: 'wood'`, `hp: 130`) splinters the
- * crossbeam and drops the overhead plank gantry & supply crates down into the cavern!
- */
+/** One mine-shoring frame with a loaded gantry over it. Shoot a prop and the beam, the boards and the crates come down on the drift. */
 function buildCaveShoringCluster(idx: number, z: number): StructuralClusterSpec {
-  const postX = 4.9;
-  const postH = 3.8; // y = -2.5 .. +1.3 (leaves 3.8 m clear vertical headroom underneath!)
-  const beamY = FLOOR_Y + postH + 0.16; // +1.46
-  const deckY = beamY + 0.22; // +1.68
-
+  const postX = 4.9, postH = 3.8, beamY = FLOOR_Y + postH + 0.16, deckY = beamY + 0.22, P = DESERT_PALETTE;
+  const load = (id: string, x: number, w: number, h: number, seed: number) =>
+    part(id, 'wall', [x, deckY + 0.1 + h, z], [w, h, 0.54], 'timber', P.wood, { hp: 90, supportRole: 'infill', impactRadius: 3.2, impactDamage: 160 }, g => crate(g, w, h, 0.54, P.wood, seed));
   const nodes: StructuralNodeSpec[] = [
-    // Twin anchored vertical timber mine-shoring posts
-    { id: 'post_w', pos: [-postX, FLOOR_Y + postH / 2, z], half: [0.22, postH / 2, 0.22], mat: 'plywood', color: 0x6c4b2e, hp: 130, tier: 0, anchored: true, kind: 'column', materialClass: 'wood', structuralMaterial: 'timber', supportRole: 'load_bearing', loadCapacity: 24_000 },
-    { id: 'post_e', pos: [postX, FLOOR_Y + postH / 2, z], half: [0.22, postH / 2, 0.22], mat: 'plywood', color: 0x6c4b2e, hp: 130, tier: 0, anchored: true, kind: 'column', materialClass: 'wood', structuralMaterial: 'timber', supportRole: 'load_bearing', loadCapacity: 24_000 },
-    // Heavy overhead timber header beam spanning the mine drift
-    { id: 'crossbeam', pos: [0, beamY, z], half: [postX + 0.65, 0.18, 0.24], mat: 'plywood', color: 0x7b5636, hp: 125, tier: 0, anchored: false, kind: 'slab', impactRadius: 7.0, materialClass: 'wood', structuralMaterial: 'timber', supportRole: 'load_bearing', lazyFracture: true },
-    // Wooden overhead loot/ammo gantry planks resting on the shoring beam
-    { id: 'gantry_deck', pos: [0, deckY, z], half: [postX + 0.3, 0.1, 1.05], mat: 'plywood', color: 0x8e6942, hp: 115, tier: 0, anchored: false, kind: 'catwalk', impactRadius: 7.5, materialClass: 'wood', structuralMaterial: 'timber', supportRole: 'load_bearing', lazyFracture: true, fractureGrid: [2, 1] },
-    // Supply & ammo crates perched on the overhead gantry (crash down when shoring snaps!)
-    { id: 'crate_w', pos: [-2.4, deckY + 0.58, z], half: [0.58, 0.48, 0.54], mat: 'plywood', color: 0x9c784a, hp: 90, tier: 0, anchored: false, kind: 'wall', materialClass: 'wood', structuralMaterial: 'timber', supportRole: 'infill' },
-    { id: 'crate_e', pos: [2.2, deckY + 0.58, z], half: [0.58, 0.48, 0.54], mat: 'plywood', color: 0x8c683e, hp: 90, tier: 0, anchored: false, kind: 'wall', materialClass: 'wood', structuralMaterial: 'timber', supportRole: 'infill' },
+    ...([['post_w', -1], ['post_e', 1]] as const).map(([id, s]) =>
+      part(id, 'column', [s * postX, FLOOR_Y + postH / 2, z], [0.22, postH / 2, 0.22], 'timber', P.woodDark, { hp: 130, anchored: true, loadCapacity: 24_000 }, g => pole(g, 0.2, postH / 2, POLE, idx + s))),
+    part('crossbeam', 'slab', [0, beamY, z], [postX + 0.65, 0.18, 0.24], 'timber', P.woodDark, { hp: 125, impactRadius: 7 }, g => {
+      g.tint(...POLE).cyl(-postX - 0.65, 0, 0, postX + 0.65, 0.03, 0, 0.19, 0.17, 8);
+      for (const s of [-1, 1]) for (let i = 0; i < 3; i++) g.tint(0.72, 0.6, 0.4).cyl(s * postX - 0.1 + i * 0.07, 0, 0, s * postX - 0.05 + i * 0.07, 0, 0, 0.22, 0.22, 8, false, false);
+    }),
+    part('gantry_deck', 'catwalk', [0, deckY, z], [postX + 0.3, 0.1, 1.05], 'timber', P.wood, { hp: 115, impactRadius: 7.5 }, g => decking(g, postX + 0.3, 0.1, 1.05, P.wood, idx)),
+    load('crate_w', -2.4, 0.62, 0.48, idx), load('crate_e', 2.2, 0.58, 0.44, idx + 7), load('crate_m', 0.1 + 0.4 * (idx % 2), 0.5, 0.34, idx + 13),
+    // Sacks of salt lashed under the boards.
+    part('sacks', 'wall', [idx % 2 ? 3.4 : -3.8, deckY + 0.36, z], [0.7, 0.26, 0.5], 'bags', [0.78, 0.7, 0.58], { hp: 60, supportRole: 'infill' }, g => {
+      for (let i = 0; i < 5; i++) g.tint(0.8 - 0.05 * (i % 3), 0.72 - 0.05 * (i % 3), 0.58).bevel(-0.44 + (i % 3) * 0.44, -0.13 + (i > 2 ? 0.24 : 0), i > 2 ? 0.1 : -0.02, 0.24, 0.14, 0.4, 0.1);
+    }),
   ];
-
   return {
-    id: `cave.shoring.${idx}`,
-    tag: `cave.shoring.${idx}`,
-    kind: 'caveShoring',
-    label: 'MINE SHORING GANTRY',
-    value: 44_000,
-    batched: true,
-    nodes,
-    links: [
-      ['post_w', 'crossbeam'],
-      ['post_e', 'crossbeam'],
-      ['crossbeam', 'gantry_deck'],
-      ['gantry_deck', 'crate_w'],
-      ['gantry_deck', 'crate_e'],
-    ],
-    collapseThreshold: 0.4,
+    id: `cave.shoring.${idx}`, tag: `cave.shoring.${idx}`, kind: 'caveShoring', label: 'MINE SHORING GANTRY', value: 44_000, batched: true, fracture: 'irregular', nodes, collapseThreshold: 0.4,
+    links: [['post_w', 'crossbeam'], ['post_e', 'crossbeam'], ['crossbeam', 'gantry_deck'], ['gantry_deck', 'crate_w'], ['gantry_deck', 'crate_e'], ['gantry_deck', 'crate_m'], ['gantry_deck', 'sacks']],
   };
 }
 
-/** Faceted crystalline pale salt-vein boulder (solid waist/chest-high cover inside the cavern). */
-function saltCrystalBoulder(
-  k: Kit,
-  x: number,
-  z: number,
-  rx: number,
-  rz: number,
-  h: number,
-  yaw: number,
-): void {
-  const g = k.geo;
-  k.push(x, FLOOR_Y, z, yaw);
-  // Faceted sandstone base pedestal
-  g.use('concrete').tint(CAVE_WALL_MID[0], CAVE_WALL_MID[1], CAVE_WALL_MID[2]);
-  g.bevel(0, h * 0.25, 0, rx * 1.05, h * 0.25, rz * 1.05, 0.22);
-  // Crystalline pale salt-vein upper spires
-  g.use('paintWhite').tint(SALT_TINT[0], SALT_TINT[1], SALT_TINT[2]);
-  g.bevel(0, h * 0.68, 0, rx * 0.82, h * 0.34, rz * 0.78, 0.25);
-  g.bevel(rx * 0.32, h * 0.88, -rz * 0.2, rx * 0.36, h * 0.24, rz * 0.34, 0.14);
+/** A burst of rock salt: six-sided spires leaning out of one root, clouded at the foot and clear at the points. */
+export function crystals(k: Kit, x: number, y: number, z: number, r: number, seed: number, solid = true, down = false): void {
+  const g = k.geo, rand = mulberry32(seed), n = 6 + Math.floor(rand() * 5), up = down ? -1 : 1;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * PI * 2 + rand() * 0.7, lean = i === 0 ? 0.08 : 0.25 + rand() * 0.6, len = r * (i === 0 ? 1.7 : 0.7 + rand() * 0.85), w = r * (0.15 + rand() * 0.13);
+    const bx = x + cos(a) * r * 0.22, bz = z + sin(a) * r * 0.22;
+    const dx = cos(a) * sin(lean), dy = cos(lean) * up, dz = sin(a) * sin(lean), at = (t: number) => [bx + dx * len * t, y + dy * len * t - 0.12 * r * up, bz + dz * len * t] as const;
+    g.use('plaster').tint(0.66, 0.68, 0.7).cyl(...at(0), ...at(0.45), w * 0.92, w, 6, false, false);
+    g.tint(0.86, 0.93, 0.98).cyl(...at(0.45), ...at(0.84), w, w * 0.9, 6, false, false);
+    g.tint(0.95, 1, 1).cyl(...at(0.84), ...at(1.04), w * 0.9, w * 0.08, 6, false, false);
+  }
   g.tint(1);
-  k.collide(0, h * 0.5, 0, rx * 0.9, h * 0.5, rz * 0.9, 'concrete');
-  k.pop();
+  if (solid) k.collide(x, y + r * 0.5, z, r * 0.62, r * 0.55, r * 0.62, 'concrete');
 }
 
-/** Hanging warm amber miner work-lamp suspended by cable from the cavern ceiling. */
+/**
+ * The cave itself: one skin of rock from floor to vault, swept along z. It opens from the mouth into the main chamber, breathes in and out
+ * along the way, and closes to the way out. Beds of red rock and seams of white salt run through it. What is drawn is what is solid.
+ */
+function shell(k: Kit): void {
+  const cp = SALT_CAVE_PIT, z0 = cp.z1 + 0.9, z1 = cp.z0 - 1.1, n = 44, m = 26, land = new Landform(k.geo), g = k.geo;
+  const bulge = wander(31), pocket = wander(32), seam = wander(33), rand = mulberry32(9);
+  const floorAt = (z: number) => z > -156.5 ? (FLOOR_Y * max(0, -148.5 - z)) / 8 : z < -193.5 ? FLOOR_Y * max(0, (z + 201.5) / 8) : FLOOR_Y;
+  for (let i = 0; i <= n; i++) {
+    const z = z0 + ((z1 - z0) * i) / n, open = smooth(-155.6, -159.4, z) * smooth(-194.4, -190.6, z);
+    const w = PORTAL_HALF_W + (HALF_W - PORTAL_HALF_W) * open, base = floorAt(z) - 0.5, top = 5.7 + open * (0.7 + 0.7 * bulge(z * 0.13));
+    for (let j = 0; j <= m; j++) {
+      // From the west foot, up over the vault, to the east foot. A flat-sided arch.
+      const a = PI * (1 - j / m), c = cos(a), q = sin(a), u = Math.sign(c) * abs(c) ** 0.42, v = q ** 0.62;
+      const out = (1.05 * (0.5 + 0.5 * pocket(j * 0.55 + z * 0.21)) + 0.5 * (0.5 + 0.5 * bulge(z * 0.5 + j * 2.3)) + 0.3 * rand()) * (0.35 + 0.65 * open);
+      land.vertex(u * (w + out * (0.3 + 0.7 * abs(u))), base + (top - base) * v + out * v * 0.55, z + (rand() - 0.5) * 0.5 * (i > 0 && i < n ? 1 : 0));
+    }
+  }
+  g.use('sand');
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
+    const a = i * (m + 1) + j, b = a + m + 1, h = sin(PI * ((j + 0.5) / m)), z = z0 + ((z1 - z0) * i) / n;
+    const salt = seam(h * 5.2 + z * 0.07) > 0.46 || (pocket(z * 0.31 + j * 0.4) > 0.72);
+    const v = (0.72 + rand() * 0.2) * (h > 0.9 ? 0.8 : 1);
+    if (salt) g.tint(v * 1.08, v * 0.84, v * 0.68); else g.tint(v, v * 0.46, v * 0.29);
+    // Faces look inward.
+    land.face(a, b, a + 1);
+    land.face(a + 1, b, b + 1);
+  }
+  g.tint(1);
+  k.noClimb(() => land.solid(k));
+}
+
+/** A lamp on a wire. */
 function hangingMinerLamp(k: Kit, x: number, y: number, z: number, intensity = 24, radius = 16): void {
   const g = k.geo;
-  g.use('steelDark').cyl(x, y + 0.12, z, x, CEIL_Y, z, 0.025, 0.025, 4, false, false);
-  g.use('rust').bevel(x, y + 0.12, z, 0.32, 0.08, 0.32, 0.03);
-  g.use('emissiveOrange').box(x, y - 0.06, z, 0.16, 0.12, 0.16, FACE.all);
+  g.use('steelDark').tint(0.7).cyl(x, y + 0.12, z, x, CEIL_Y + 0.6, z, 0.016, 0.016, 4, false, false);
+  g.use('rust').tint(0.7).lathe([0.05, 0.2, 0.1, 0.16, 0.3, 0.02, 0.29, 0], x, y + 0.06, z, 12, true);
+  g.tint(1).use('emissiveOrange').lathe([0.001, -0.12, 0.06, -0.1, 0.085, -0.02, 0.06, 0.06], x, y + 0.04, z, 8, true);
   k.light(x, y - 0.45, z, DESERT_PALETTE.dawnAmber, intensity, radius);
 }
 
-/** Sculpted hanging sandstone stalactite (purely visual overhead detail, well above player headroom). */
-function stalactite(k: Kit, x: number, z: number, r: number, drop: number): void {
-  const g = k.geo;
-  g.use('concrete').tint(CAVE_WALL_DARK[0], CAVE_WALL_DARK[1], CAVE_WALL_DARK[2]);
-  g.cyl(x, CEIL_Y - drop, z, x, CEIL_Y + 0.1, z, r * 0.12, r, 6, true, false);
-  g.tint(1);
-}
-
 export function authorDesertCave(k: Kit, spec: MapSpec): void {
-  const g = k.geo;
-  const cp = SALT_CAVE_PIT; // x: -13..+13, z: -201.5..-148.5
-  const rampS0 = cp.z1; // -148.5
-  const rampS1 = -156.5;
-  const rampN0 = -193.5;
-  const rampN1 = cp.z0; // -201.5
+  const g = k.geo, cp = SALT_CAVE_PIT, rampS0 = cp.z1, rampS1 = -156.5, rampN0 = -193.5, rampN1 = cp.z0, at = wander(12);
 
-  // --- 1. Smooth Walkable Entry & Exit Ramps + Main Salt Cavern Floor (exact y = -2.5) ---
-  // South descending ramp: (0, 0, -148.5) -> (0, -2.5, -156.5) (w = 12.6 m, run = 8.0 m, ny = 0.954!)
-  k.ramp(0, rampS0, 0, 0, rampS1, FLOOR_Y, PORTAL_HALF_W * 2, 'dirt', 0.7, false);
-  // Main Cavern compacted sandstone & salt floor (x = -12.8..+12.8, z = -194.2..-155.8, exact y = -2.5)
-  k.floor('dirt', -HALF_W - 0.8, rampN0 - 0.7, HALF_W + 0.8, rampS1 + 0.7, FLOOR_Y, 0.8, 6);
-  // North ascending exit ramp: (0, -2.5, -193.5) -> (0, 0, -201.5) (w = 12.6 m, run = 8.0 m, ny = 0.954!)
-  k.ramp(0, rampN0, FLOOR_Y, 0, rampN1, 0, PORTAL_HALF_W * 2, 'dirt', 0.7, false);
-
-  // Decorative pale crystalline salt crust inlays flush on the cavern floor
-  g.use('paintWhite').tint(SALT_TINT[0] * 0.88, SALT_TINT[1] * 0.90, SALT_TINT[2] * 0.92);
-  g.gridStep(-9.5, FLOOR_Y + 0.018, -158, 4.2, 0, 0, 0, 0, -33, 8);
-  g.gridStep(5.2, FLOOR_Y + 0.018, -158, 4.4, 0, 0, 0, 0, -33, 8);
+  // The way in, the floor and the way out, one unbroken slope.
+  k.ramp(0, rampS0, 0, 0, rampS1, FLOOR_Y, PORTAL_HALF_W * 2 + 1.6, 'sand', 0.7, false);
+  k.ramp(0, rampN0, FLOOR_Y, 0, rampN1, 0, PORTAL_HALF_W * 2 + 1.6, 'sand', 0.7, false);
+  g.use('sand').tint(0.84, 0.56, 0.38);
+  k.floor('sand', -HALF_W - 0.8, rampN0 - 0.7, HALF_W + 0.8, rampS1 + 0.7, FLOOR_Y, 0.8, 3);
   g.tint(1);
+  // Salt crust along the foot of the walls, thick where the brine stood.
+  for (const s of [-1, 1]) for (let i = 0; i < 17; i++) {
+    const z = -158.4 - i * 2.05, r = 1.5 + 0.9 * at(i * 1.7 + s * 9), x = s * (9.6 + 0.9 * at(i + s * 30));
+    g.use('plaster').tint(0.84, 0.82, 0.78).cyl(x, FLOOR_Y - 0.01, z, x, FLOOR_Y + 0.012 + 0.004 * (i % 3), z, r, r * 0.92, 11, false, true);
+  }
 
-  // --- 2. Sculpted South & North Sandstone Cave Mouth Arches + Ramp Funnel Walls ---
-  k.noClimb(() => {
-    // South portal piers & ramp chute walls (x = -13.8..-6.3 and +6.3..+13.8, z = -156.5..-148.0)
-    for (const side of [-1, 1] as const) {
-      const x0 = side < 0 ? -14.2 : PORTAL_HALF_W;
-      const x1 = side < 0 ? -PORTAL_HALF_W : 14.2;
-      g.use('concrete').tint(CAVE_WALL_MID[0], CAVE_WALL_MID[1], CAVE_WALL_MID[2]);
-      k.block('concrete', x0, FLOOR_Y, rampS1, x1, 6.2, rampS0 + 0.6, 0.35);
-      // North portal piers & exit ramp chute walls (z = -202.0..-193.5)
-      k.block('concrete', x0, FLOOR_Y, rampN1 - 0.6, x1, 6.2, rampN0, 0.35);
+  shell(k);
+  // Light and sound still need the rock behind the skin to be thick.
+  k.vox.fillBox(g.m, 0, CEIL_Y + 2.6, -175, HALF_W + 3, 1, 27);
+
+  // The rock over the cave, the massif to its west, and what closes the pocket on its east from the road.
+  k.noClimb(() => k.collide(-29.5, 6, -172, 13.5, 6, 23, 'dirt'));
+  for (const [x, y, z, w, h, d, s] of [[-1, 9.6, -160, 15, 3.4, 9, 1], [2, 9.9, -175, 16, 3.8, 10, 2], [-2, 9.4, -190, 15, 3.3, 10, 3], [-28, 11.5, -166, 13, 4.4, 14, 4], [-29, 10.6, -186, 13, 4, 12, 5], [-3, 14.4, -170, 10, 2.6, 12, 6]] as const)
+    put(g, 'sand', x, y, z, 0.1 * (s - 3), q => stone(q, w, h, d, 720 + s));
+  cliff(k, spec, [[-8, -203.4], [-15, -202.4], [-22, -198.8], [-46, -197.4]], { h: 13.5, seed: 730, back: 12, ragged: 0.6 });
+  cliff(k, spec, [[41.2, -181], [35.5, -192], [25, -198], [15, -201.6], [8, -203.4]], { h: 12.5, seed: 731, back: 12, ragged: 0.6 });
+  for (const [x, y, z, w, h, d, s] of [[0, 7.4, -201.6, 9.8, 2.2, 2.4, 7], [2, 10.4, -199.4, 7, 1.9, 3, 8]] as const) put(g, 'sand', x, y, z, 0.04, q => stone(q, w, h, d, 720 + s));
+
+  // Two pillars left by the miners, waisted, crusted with salt.
+  for (const [px, pz, seed] of [[-6.6, -167.5, 1], [6.6, -182.5, 2]] as const) {
+    const rand = mulberry32(seed + 90), land = new Landform(g), rings = 9, sides = 12;
+    for (let j = 0; j <= rings; j++) for (let i = 0; i < sides; i++) {
+      const t = j / rings, a = (i / sides) * PI * 2, r = (1.18 + 0.95 * abs(t - 0.45) ** 1.6 * 2.6) * (0.88 + rand() * 0.24);
+      land.vertex(px + cos(a) * r, FLOOR_Y - 0.2 + (CEIL_Y + 1.8 - FLOOR_Y) * t, pz + sin(a) * r);
     }
-    // Overhanging red-sandstone arch brows crowning both South Mouth (-148.5) & North Exit (-201.5)
-    g.use('concrete').tint(CAVE_WALL_DARK[0], CAVE_WALL_DARK[1], CAVE_WALL_DARK[2]);
-    k.block('concrete', -15.0, 5.3, rampS1, 15.0, 11.2, rampS0 + 0.8, 0.45);
-    k.block('concrete', -15.0, 5.3, rampN1 - 0.8, 15.0, 11.2, rampN0, 0.45);
-    g.tint(1);
-  });
-
-  // --- 3. Sculpted Stepped Sandstone Main Cavern Walls & Natural Vaulted Rock Ceiling ---
-  k.noClimb(() => {
-    // West & East main cavern walls (x = ±12.0, z = -194..-156, y = -2.5..+6.2)
-    g.use('concrete').tint(CAVE_WALL_MID[0], CAVE_WALL_MID[1], CAVE_WALL_MID[2]);
-    k.block('concrete', -HALF_W - 2.6, FLOOR_Y, rampN0 - 0.5, -HALF_W, CEIL_Y + 0.8, rampS1 + 0.5, 0.25);
-    k.block('concrete', HALF_W, FLOOR_Y, rampN0 - 0.5, HALF_W + 2.6, CEIL_Y + 0.8, rampS1 + 0.5, 0.25);
-
-    // Solid vaulted rock ceiling sealing the entire Salt Cavern (`y = 5.4 .. 7.4`)
-    g.use('concreteDark').tint(CAVE_WALL_DARK[0], CAVE_WALL_DARK[1], CAVE_WALL_DARK[2]);
-    k.block('concreteDark', -HALF_W - 2.8, CEIL_Y, rampN0 - 0.8, HALF_W + 2.8, CEIL_Y + 2.0, rampS1 + 0.8, 0.2);
-
-    // Exterior sculpted red-sandstone mountain massif crowning the cave (`y = 7.4 .. 15.5`, visual + collider)
-    g.use('concrete').tint(DESERT_PALETTE.mesaLight[0], DESERT_PALETTE.mesaLight[1], DESERT_PALETTE.mesaLight[2]);
-    g.bevel(0, 10.6, -175, 19.5, 3.4, 24.0, 1.8);
-    g.use('concrete').tint(DESERT_PALETTE.mesaDark[0], DESERT_PALETTE.mesaDark[1], DESERT_PALETTE.mesaDark[2]);
-    g.bevel(-4.0, 14.2, -173, 13.0, 2.2, 16.5, 1.4);
-    g.tint(1);
-
-    // Flanking west canyon massif sealing x = -41..-14 outside the cave & east separation ridge at x = +40.5
-    // (Keeps Eastern Convoy Bypass Road x = +43..+58 completely flat and unobstructed!)
-    k.block('concrete', -42, 0, -196, -14.2, 12.5, -148, 0.8);
-    k.wall(40.5, -152, 40.5, -190, 0, 7.2, {
-      mat: 'concrete',
-      backing: 'concreteDark',
-      thick: 2.8,
-      bay: 12,
-      pilasters: false,
-    });
-  });
-
-  // Sculpted inward-jutting natural rock ribs & overhead cavern vault arches every 9 m (visual strata!)
-  for (const rz of [-162, -171, -180, -189]) {
-    g.use('concrete').tint(CAVE_WALL_DARK[0], CAVE_WALL_DARK[1], CAVE_WALL_DARK[2]);
-    for (const side of [-1, 1] as const) {
-      g.bevel(side * (HALF_W - 0.65), (FLOOR_Y + CEIL_Y) / 2, rz, 0.75, (CEIL_Y - FLOOR_Y) / 2, 1.1, 0.25);
+    for (let j = 0; j < rings; j++) for (let i = 0; i < sides; i++) {
+      const a = j * sides + i, b = j * sides + ((i + 1) % sides), v = 0.74 + rand() * 0.2, salt = (j * 5 + i * 3 + seed) % 7 === 0;
+      g.use('sand').tint(v * (salt ? 1.08 : 1), v * (salt ? 0.8 : 0.48), v * (salt ? 0.62 : 0.3));
+      land.face(a, a + sides, b);
+      land.face(b, a + sides, b + sides);
     }
-    // Overhead sandstone vault arch rib
-    g.bevel(0, CEIL_Y - 0.28, rz, HALF_W, 0.36, 0.95, 0.16);
-    g.tint(1);
+    k.noClimb(() => land.solid(k));
+    crystals(k, px + (px < 0 ? 1.7 : -1.7), FLOOR_Y, pz + 0.8, 0.8, seed + 60, false);
   }
 
-  // Hanging natural stalactites crowning the high cavern vault (visual, all y >= 3.7 -> > 6.2 m headroom!)
-  for (const [sx, sz, r, drop] of [
-    [-8.5, -160, 0.55, 1.3],
-    [8.2, -165, 0.62, 1.5],
-    [-3.5, -167, 0.45, 1.1],
-    [4.2, -173, 0.58, 1.4],
-    [-8.8, -178, 0.65, 1.6],
-    [8.6, -183, 0.55, 1.3],
-    [-4.0, -186, 0.48, 1.2],
-    [3.8, -191, 0.52, 1.3],
-  ] as const) {
-    stalactite(k, sx, sz, r, drop);
+  // Cover: six bursts of salt on rock, the middle of the drift left clear.
+  for (const [i, [bx, bz, r]] of ([[-5.2, -160, 1.1], [5.6, -163, 1.2], [-8.2, -175, 1.45], [8.0, -174, 1.4], [-5.4, -187, 1.15], [5.6, -186, 1.1]] as const).entries()) {
+    boulder(k, bx, bz, r * 1.12, 740 + i, { y: FLOOR_Y, tall: 0.95 }, spec);
+    crystals(k, bx + 0.3, FLOOR_Y + r * 0.75, bz - 0.2, r * 0.75, 750 + i);
   }
+  // Salt growing where nobody walks, on the walls' feet and out of the vault.
+  for (let i = 0; i < 16; i++) crystals(k, (i % 2 ? 1 : -1) * (10.3 + 0.7 * at(i * 2.1)), FLOOR_Y, -159.5 - i * 2.05, 0.5 + 0.35 * abs(at(i * 3.7)), 770 + i, false);
+  for (let i = 0; i < 12; i++) crystals(k, 8.6 * at(i * 1.9 + 4), CEIL_Y + 0.5, -160.5 - i * 2.7, 0.55 + 0.4 * abs(at(i * 2.9)), 790 + i, false, true);
 
-  // --- 4. Two Monumental Floor-to-Ceiling Sandstone/Salt Pillars + 6 Crystalline Salt Cover Boulders ---
-  for (const [px, pz] of [
-    [-6.6, -167.5],
-    [6.6, -182.5],
-  ] as const) {
-    g.use('concrete').tint(CAVE_WALL_MID[0], CAVE_WALL_MID[1], CAVE_WALL_MID[2]);
-    g.bevel(px, (FLOOR_Y + CEIL_Y) / 2, pz, 1.35, (CEIL_Y - FLOOR_Y) / 2, 1.35, 0.32);
-    g.use('paintWhite').tint(SALT_TINT[0], SALT_TINT[1], SALT_TINT[2]);
-    g.bevel(px + (px < 0 ? 0.9 : -0.9), FLOOR_Y + 1.5, pz, 0.55, 1.4, 0.72, 0.16);
-    g.tint(1);
-    k.noClimb(() => k.collide(px, (FLOOR_Y + CEIL_Y) / 2, pz, 1.35, (CEIL_Y - FLOOR_Y) / 2, 1.35, 'concrete'));
-  }
+  for (let i = 0; i < 4; i++) spec.cluster(buildCaveShoringCluster(i, -162 - i * 9));
 
-  // 6 Faceted Pale Crystalline Salt-Vein Boulders (waist/chest cover keeping center lane x = -3.5..+3.5 open!)
-  for (const [bx, bz, rx, rz, h, yaw] of [
-    [-5.2, -160, 1.35, 1.05, 1.55, 0.3],
-    [5.6, -163, 1.45, 1.1, 1.65, -0.4],
-    [-8.2, -175, 1.6, 1.25, 1.95, 0.2],
-    [8.0, -174, 1.55, 1.2, 1.85, -0.25],
-    [-5.4, -187, 1.4, 1.05, 1.6, 0.35],
-    [5.6, -186, 1.35, 1.05, 1.55, -0.3],
-  ] as const) {
-    saltCrystalBoulder(k, bx, bz, rx, rz, h, yaw);
-  }
+  // Miners' things: a rail with a tipped cart, picks' worth of rubble, a rag of a banner at each end.
+  g.use('rust').tint(0.7);
+  for (const x of [-2.9, -2.1]) for (let z = -158.5; z > -191; z -= 4) g.box(x, FLOOR_Y + 0.05, z - 1.9, 0.035, 0.05, 1.98);
+  for (let z = -158.5; z > -192; z -= 0.95) put(g, 'plywood', -2.5, FLOOR_Y + 0.02, z, 0.04 * at(z), q => q.tint(0.5, 0.38, 0.28).box(0, 0, 0, 0.72, 0.025, 0.1));
+  put(g, 'rust', -3.7, FLOOR_Y + 0.55, -170.6, 0.5, q => {
+    q.tint(0.75, 0.6, 0.5);
+    for (const s of [-1, 1]) { q.push(0, 0, s * 0.42, 0, 0, s * 0.18); q.bevel(0, 0, 0, 0.8, 0.42, 0.04, 0.02); q.pop(); q.push(s * 0.78, 0, 0, Math.PI / 2, 0, s * 0.18); q.bevel(0, 0, 0, 0.46, 0.42, 0.04, 0.02); q.pop(); }
+    q.bevel(0, -0.38, 0, 0.74, 0.04, 0.38, 0.02);
+    for (const x of [-0.5, 0.5]) for (const s of [-1, 1]) q.cyl(x, -0.42, s * 0.34, x, -0.42, s * 0.42, 0.2, 0.2, 10);
+  }, 0, 0.5);
+  for (let i = 0; i < 26; i++) boulder(k, 9 * at(i * 1.3 + 60), -158 - i * 1.32, 0.12 + 0.2 * abs(at(i * 2.2)), 800 + i, { y: FLOOR_Y, collide: false, ...(i % 3 === 0 ? { tint: [0.9, 0.9, 0.88], mat: 'plaster' as const } : {}) });
+  for (const [x, z] of [[-6, -157.6], [6, -192.6]] as const) put(g, 'plaster', x, 1.6, z, 0, q => hanging(q, 0.7, 1.5, DESERT_PALETTE.dyes[0]!, DESERT_PALETTE.dyes[3]!, 3));
 
-  // --- 5. Four Destructible Timber Mine-Shoring Arch & Overhead Ammo Gantry Clusters (`materialClass: 'wood'`) ---
-  for (let i = 0; i < 4; i++) {
-    const sz = -162 - i * 9; // -162, -171, -180, -189
-    spec.cluster(buildCaveShoringCluster(i, sz));
-  }
+  cable(k, 0, CEIL_Y - 0.4, -152, 0, CEIL_Y - 0.4, -176, 0.65, 0.02);
+  cable(k, 0, CEIL_Y - 0.4, -176, 0, CEIL_Y - 0.4, -198, 0.65, 0.02);
 
-  // Overhead power cable festooning the hanging miner work-lamps down the spine of the Salt Cave
-  cable(k, 0, CEIL_Y - 0.6, -152, 0, CEIL_Y - 0.6, -176, 0.65, 0.03);
-  cable(k, 0, CEIL_Y - 0.6, -176, 0, CEIL_Y - 0.6, -198, 0.65, 0.03);
-
-  // --- 6. Warm Amber Hanging Miner Work-Lamps (8 lights) + Subtle Crystalline Salt Glows (2 lights) = 10 lights ---
-  hangingMinerLamp(k, 0, 4.1, -152, 26, 16);
-  hangingMinerLamp(k, -2.5, 4.2, -160, 24, 16);
-  hangingMinerLamp(k, 2.5, 4.2, -168, 24, 16);
-  hangingMinerLamp(k, 0, 4.2, -176, 26, 18);
-  hangingMinerLamp(k, -2.5, 4.2, -184, 24, 16);
-  hangingMinerLamp(k, 2.5, 4.2, -192, 24, 16);
-  hangingMinerLamp(k, 0, 4.1, -198, 26, 16);
-  // Warm beacon glowing just outside the North Exit Arch framing the Cargo Plane reveal
-  k.light(0, 3.6, -203.5, DESERT_PALETTE.dawnAmber, 28, 16);
-  // 2 Subtle pale-cyan crystalline salt-vein accent glows on the flanking salt formations
-  k.light(-7.6, FLOOR_Y + 1.6, -175, 0x8ad8ee, 14, 11);
-  k.light(7.4, FLOOR_Y + 1.6, -174, 0x8ad8ee, 14, 11);
+  // Warm lamps down the drift, cold salt at its sides, daylight at the far end.
+  hangingMinerLamp(k, 0, 3.6, -153, 20, 14);
+  hangingMinerLamp(k, -2.5, 3.9, -160.5, 24, 15);
+  hangingMinerLamp(k, 2.5, 3.9, -167.6, 24, 15);
+  hangingMinerLamp(k, -1, 4, -176, 26, 17);
+  hangingMinerLamp(k, -2.5, 3.9, -184.6, 24, 15);
+  hangingMinerLamp(k, 2.5, 3.9, -191.6, 22, 14);
+  k.light(0, 3.4, -200, DESERT_PALETTE.dawnWarm, 34, 17);
+  k.light(-9.4, FLOOR_Y + 1.5, -175, 0x8fd6ee, 26, 12);
+  k.light(9.2, FLOOR_Y + 1.5, -174, 0x8fd6ee, 26, 12);
+  k.light(9.4, FLOOR_Y + 1.3, -163, 0x9fdcf0, 16, 9);
+  k.light(-9.4, FLOOR_Y + 1.3, -187, 0x9fdcf0, 16, 9);
 
   // Minimap plan blocks framing the Salt Cave canyon walls
   spec.plan?.walls.push(
     { ax: -13, az: rampS0, bx: -13, bz: rampN1, half: 1.4 },
     { ax: 13, az: rampS0, bx: 13, bz: rampN1, half: 1.4 },
-    { ax: 40.5, az: -152, bx: 40.5, bz: -190, half: 1.4 },
   );
 }

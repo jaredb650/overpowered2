@@ -67,6 +67,7 @@ declare module '../core/contracts' {
   }
 }
 
+const _star = new THREE.Color();
 const _c: Rgb = { r: 0, g: 0, b: 0 };
 const _eye = new THREE.Vector3();
 const _tail = new THREE.Vector3();
@@ -149,6 +150,12 @@ class Fx implements FxSystem {
     _c.g = g * 0.35;
     _c.b = b * 0.35;
     core.muzzle.star(at.x, at.y, at.z, _c, Math.max(size, floor), core.playerNow, seconds, 0, 0, 1.15, 0.5, 4);
+  }
+
+  star(at: THREE.Vector3, size: number, seconds: number, color: THREE.ColorRepresentation, gain = 2, points = 4): void {
+    const core = this.core;
+    _star.set(color).multiplyScalar(gain);
+    core.flashes.star(at.x, at.y, at.z, _star, size, core.now, seconds, points, 0.09, 0.55, 0.3, gain * 2.4);
   }
 
   tracer(from: THREE.Vector3, to: THREE.Vector3, kind: TracerKind): void {

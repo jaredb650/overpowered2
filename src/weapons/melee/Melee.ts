@@ -53,7 +53,7 @@ import { KneeFlurryTuning, type KneeFlurry } from './kneeFlurry';
 type State = 'idle' | 'swing' | 'load' | 'guard';
 /** A blow is met from anywhere in the front of him: a sword arrives from beside, not down a line like a bullet. */
 const BLOW_CONE = 0.2;
-const BLOW_STOP = { parry: 0.11, broken: 0.09 } as const;
+const BLOW_STOP = { parry: 0.13, broken: 0.09 } as const;
 /** What the katana's swing in progress is, past a plain slash. */
 type Special = 'stab' | 'heavy' | KatanaMove | null;
 
@@ -710,6 +710,7 @@ export class Melee {
 
   /** Left click while guarding: runs lookahead parry -> Instinct execution -> open parry window. */
   private tryParryClick(): boolean {
+    this.edge.press();
     return this.parry.tryClick(this.ctx, this.combat, this.energy);
   }
 
@@ -770,6 +771,8 @@ export class Melee {
 
   update(dt: number): void {
     const input = this.ctx.input;
+    // Against another sword the press itself is the parry, whatever these hands are in the middle of (bladeGuard.ts).
+    if (input.pressed('aim') && (this.greatBlade || this.id === 'fists')) this.edge.press();
     // Arms still ringing off another blade: no swing yet. A press is kept for when they are his again.
     if (this.thrown > 0 && this.state !== 'guard') {
       if (input.pressed('fire')) this.lateFire = true;
@@ -869,6 +872,7 @@ export class Melee {
         this.ctx.audio.play('gear_rustle', { volume: 0.55 });
       }
       if (aimPressed || firePressed) this.fistParry = KATANA_PARRY.parryWindow;
+      if (firePressed) this.edge.press();
       return;
     }
 
@@ -910,6 +914,16 @@ export class Melee {
   private readonly told = { strain: 0, broken: 0 };
   private lateFire = false;
 
+  /** Another sword landing on this one now is turned. */
+  get turning(): boolean {
+    return this.edge.turning;
+  }
+
+  /** ...and a press a moment late still would (bladeGuard.ts). */
+  get composed(): boolean {
+    return this.edge.composed;
+  }
+
   /**
    * Another sword on this one (docs/notes/duelists.md). The guard and the parry are the ones bullets meet; what is new is the
    * weight: each blow held strains the guard, and a guard with no more in it is knocked aside.
@@ -917,8 +931,10 @@ export class Melee {
   meetBlow(from: THREE.Vector3, blow: Blow): BlowMet | null {
     const c = this.ctx;
     const fists = this.id === 'fists';
-    if (!fists && !this.isBladeReady) return null;
-    const parrying = fists ? this.fistParry > 0 : this.parry.active;
+    if (!fists && !this.greatBlade) return null;
+    // A fresh press turns it even with the sword still in the sheath: it comes out into his.
+    const parrying = this.edge.turning;
+    if (!parrying && !fists && !this.isBladeReady) return null;
     if (this.edge.broken > 0 || (this.state !== 'guard' && !parrying)) return null;
     // Bare arms turn a blade by the flat of it, at the right moment, or not at all.
     if (fists && !parrying) return null;
@@ -929,19 +945,21 @@ export class Melee {
     if (-incoming.dot(flat) < BLOW_CONE) return null;
     const met = this.edge.take(blow, parrying, this.claymore ? 0.7 : 1);
     const at = this.vC.copy(c.player.eye).addScaledVector(c.player.forward, 0.6);
-    if (fists) {
-      this.fistParry = 0;
-      c.viewmodel.swing('block', 0.16);
-      c.audio.play('fist_crack', { pitch: 1.34 });
-      c.fx.sparks(at, flat, 18, 0xfff2cc);
-      this.combat.feel.stop(0.07, true);
-    } else this.combat.katanaDeflectVisual(at, incoming, met === 'parry' ? 'parry' : 'block', true, this.vD);
     if (met === 'parry') {
-      c.hud.callout?.('PARRY');
+      if (fists) {
+        this.fistParry = 0;
+        c.audio.play('fist_crack', { pitch: 1.34 });
+      } else this.readyToTurn();
+      this.combat.bladeTurned(at, incoming, this.vD);
+      c.hud.callout?.('PARRY', 'gold');
       this.combat.feel.stop(BLOW_STOP.parry, true);
-      c.camera.fovPunch?.(4, 0.18);
+      this.combat.feel.shake(0.08);
+      c.camera.kick(0.035, 0, 0);
+      c.camera.fovPunch?.(7, 0.26);
       return met;
     }
+    this.combat.bladeHeld(at, incoming, this.vD);
+    if (met === 'block') c.hud.callout?.('BLOCKED');
     const weight = Math.min(1, blow.guard / 60);
     c.player.push(this.vD.copy(incoming).multiplyScalar(blow.guard * GUARD.shove).setY(0));
     c.camera.kick(0.02 + 0.05 * weight, (Math.random() - 0.5) * 0.05 * weight, 0);
@@ -959,11 +977,31 @@ export class Melee {
       c.viewmodel.setCharge(0);
       c.viewmodel.swing('parryWhiff', 0.45);
       c.camera.kick(0.09, 0.05, 0.06);
-      c.hud.callout?.('GUARD BROKEN');
+      c.hud.callout?.('GUARD BROKEN', 'bad');
       c.audio.play('claymore_hit_wall', { volume: 0.9, pitch: 1.2 });
       this.combat.feel.stop(BLOW_STOP.broken, true);
     }
     return met;
+  }
+
+  /** Whatever the sword was doing, it is out, up and free for the answer: a draw, a swing or a loaded stance ends in the parry. */
+  private readyToTurn(): void {
+    const c = this.ctx;
+    this.consumeParryFeedback();
+    if (this.katana && !this.sheath.isDrawn) {
+      this.sheath.state = 'drawn';
+      this.sheath.timer = this.sheath.idleCleanTime = 0;
+      this.dashActive = false;
+      this.syncIaidoView();
+    }
+    this.thrown = 0;
+    if (this.state !== 'swing' && this.state !== 'load') return;
+    this.finishSwingState();
+    this.clearFireHold(true);
+    this.bufferedTap = null;
+    this.state = 'idle';
+    c.viewmodel.load?.(null);
+    c.viewmodel.setCharge(0);
   }
 
   /** His swing was met: held on another blade, or beaten off it, which leaves him open for what comes back. */
@@ -981,7 +1019,7 @@ export class Melee {
     this.state = 'idle';
     c.viewmodel.setCharge(0);
     c.viewmodel.swing('parryWhiff', 0.3);
-    c.hud.callout?.('TURNED ASIDE');
+    c.hud.callout?.('TURNED ASIDE', 'bad');
   }
 
   /** Melee damage only. Never open the blades' projectile lookahead or bullet guard. */

@@ -72,6 +72,15 @@ export class MeleeShow {
     this.tell('deflect', at, incoming, null, parry ? 1 : 0, ricochet ? 1 : 0, sound);
   }
 
+  /** Another sword held on this one: a dull knock and a few cold sparks, nothing like a parry's gold. */
+  knock(at: THREE.Vector3, incoming: THREE.Vector3): void {
+    const { audio, fx } = this.ctx;
+    fx.sparks(at, _back.copy(incoming).negate(), 8, 0x8fa6c4);
+    audio.play('katana_deflect_block', { volume: 0.7, pitch: 0.78, pitchJitter: 0.05 });
+    // Under nought is steel on steel: no round was cut and none flew off.
+    this.tell('deflect', at, incoming, null, -1, 1, 'katana_deflect_block');
+  }
+
   /** Tells co-op teammates about a ricochet or parry tracer leaving the cut point `from` to `to`. */
   ricochet(from: THREE.Vector3, to: THREE.Vector3): void {
     this.tell('ricochet', from, to, null, 0, 0, '');

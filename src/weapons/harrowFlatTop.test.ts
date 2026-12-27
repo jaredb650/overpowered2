@@ -141,6 +141,39 @@ describe('Harrow Flat Top', () => {
     }
   });
 
+  it('has a drum and a hooded post with the 9 mm conversion and with nothing else, the line of sight clear through both', () => {
+    const irons = (root: THREE.Object3D, tag: string) => ['Bright', 'Dark', 'Drum'].filter(k => shows(root, `flatRearSight${k}`) && shows(root, `flatFront${tag}${k}`));
+    const look = def.mods![FLAT]!;
+    const eye = look.sight![2] + look.relief!;
+    for (const [barrel, tag] of Object.entries(BARRELS)) {
+      expect(irons(dressed(barrel, FLAT), tag), barrel).toEqual(['Bright']);
+      expect(irons(dressed(barrel, FLAT, 'harrow556'), tag), barrel).toEqual(['Dark']);
+      expect(irons(dressed(barrel, 'harrow9mm'), tag), barrel).toEqual([]);
+      for (const optic of Object.keys(OPTICS)) expect(irons(dressed(barrel, FLAT, 'harrow9mm', optic), tag), `${barrel} ${optic}`).toEqual([]);
+      for (const forend of ['', 'harrowForend']) {
+        const root = dressed(barrel, FLAT, 'harrow9mm', forend);
+        expect(irons(root, tag), barrel).toEqual(['Drum']);
+        const meshes: THREE.Object3D[] = [];
+        root.traverseVisible(o => {
+          const mesh = o as THREE.Mesh;
+          if (mesh.isMesh && mesh.material !== glassMat && !(mesh.material instanceof THREE.MeshBasicMaterial)) meshes.push(mesh);
+        });
+        const first = (x: number, y: number) => {
+          const dir = new THREE.Vector3(x, look.sight![1] + y, look.rear![2]).sub(new THREE.Vector3(0, look.sight![1], eye)).normalize();
+          return new THREE.Raycaster(new THREE.Vector3(0, look.sight![1], eye), dir, 0, 2).intersectObjects(meshes, false)[0]?.point.z ?? -9;
+        };
+        // Nothing of the gun in the peep hole but the post and its hood, far ahead; the drum's wall round it.
+        for (let i = 0; i < 12; i++) {
+          const a = i / 12 * Math.PI * 2;
+          expect(first(Math.cos(a) * 0.0032, Math.sin(a) * 0.0032), `${barrel} hole ${i}`).toBeLessThan(-0.35);
+          expect(first(Math.cos(a) * 0.0060, Math.sin(a) * 0.0060), `${barrel} wall ${i}`).toBeGreaterThan(0.07);
+        }
+        expect(first(0, 0.0004), barrel).toBe(-9);
+        expect(first(0, -0.0005), barrel).toBeLessThan(-0.38);
+      }
+    }
+  });
+
   it('lights the front dot bare and puts it out under an optic', () => {
     const glow = (...mods: ModId[]) => {
       const a = new Anim();

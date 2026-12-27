@@ -15,26 +15,47 @@
  *   - Solid Main Gate frame leaving x = -7..+7 wide open for runtime bulldozer gate setpiece.
  */
 import type { StructuralClusterSpec, StructuralNodeSpec } from '../../destruction';
-import { FACE } from '../../kit/geo';
+import { FACE, type Geo } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
 import { cable, tyres } from '../../kit/props';
 import type { MapSpec } from '../spec';
-import { DESERT_PALETTE, type Rgb } from './dunes';
+import { decking, dye, type Dye, fuelDrum, hanging, part, planks, pole, put, sandbags, tin } from './craft';
+import { DESERT_PALETTE } from './dunes';
 import { DESERT_Z, MAIN_GATE, SIDE_GATES, WALL_TOWERS } from './plan';
+import { bank } from './rock';
 
 const WALL_Z = DESERT_Z.wallLine; // 62
 const WALK_Y = 3.6; // Exact match with DESERT_LEVELS[4] = 3.6 so NavGraph samples every battlement cleanly!
 const WALK_CENTER_Z = 59.0; // Widened 4.6 m walkway spans z = 56.7 .. 61.3 flush against brace posts (covers DESERT_Z.wallWalkway = 57.5!)
 const WALK_WIDTH = 4.6;
+const P = DESERT_PALETTE;
+const LEG = { anchored: true, loadCapacity: 26_000 } as const;
+const POLE: Dye = [0.62, 0.46, 0.32];
 
-const PANEL_COLORS: readonly number[] = [
-  0x8e5638, // corrugated rust
-  0xb0844c, // sun-baked ochre sheet
-  0x6b7470, // weathered zinc
-  0x9a4834, // oxidized red oxide
-  0x7d6d56, // dusty scrap iron
-  0x5d7a74, // faded salvage teal
-];
+/** Lorry tyres stacked two deep and staked: what a wall is when the tin runs out. */
+function tyreWall(g: Geo, w: number, h: number, t: number): void {
+  const n = Math.max(2, Math.round(w / 0.55)), rows = Math.round(h / 0.17);
+  for (let i = 0; i < n; i++) for (let j = 0; j < rows; j++) {
+    const x = ((i + 0.5) / n) * 2 * w - w + (j % 2) * 0.06, y = ((j + 0.5) / rows) * 2 * h - h, r = Math.min(w / n, 0.56);
+    const v = 0.16 + 0.07 * ((i * 7 + j * 3) % 4);
+    g.tint(v, v * 0.9, v * 0.78).lathe([r * 0.55, -0.15, r * 0.95, -0.16, r, -0.06, r, 0.06, r * 0.95, 0.16, r * 0.55, 0.15], x, y, 0, 12, true);
+  }
+  for (const x of [-0.6, 0.55]) g.tint(...POLE).cyl(x * w, -h, t, x * w, h + 0.3, t, 0.06, 0.05, 6);
+}
+
+/** The side of a freight box, cut out and stood on end: deep ribs, a rail top and bottom, a door bar. */
+function boxSide(g: Geo, w: number, h: number, t: number, c: Dye, seed: number): void {
+  const n = Math.max(5, Math.round(w / 0.17)), step = (2 * w) / n;
+  g.tint(c[0] * 0.55, c[1] * 0.5, c[2] * 0.48).box(0, 0, 0, w, h, t * 0.5);
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < n; i += 2) {
+      const v = 0.82 + 0.05 * ((i * 5 + seed) % 5);
+      g.tint(c[0] * v, c[1] * v, c[2] * v).bevel(-w + (i + 1) * step, 0, s * t * 0.62, step * 0.62, h - 0.16, t * 0.34, 0.03);
+    }
+    for (const y of [-1, 1]) g.tint(c[0] * 0.62, c[1] * 0.55, c[2] * 0.5).bevel(0, y * (h - 0.09), s * t * 0.7, w, 0.09, t * 0.42, 0.02);
+    g.tint(0.7, 0.62, 0.48).box(((seed % 5) - 2) * 0.18 * w, h * 0.24, s * t * 0.99, w * 0.26, 0.11, 0.004, s > 0 ? FACE.pz : FACE.nz);
+  }
+}
 
 /**
  * Builds a single sturdy Tier-0 corrugated sheet-metal wall panel cluster (3.5–4 m wide, hp 265–290).
@@ -47,95 +68,43 @@ function buildWallPanelCluster(
   width: number,
   withSandbags: boolean,
 ): StructuralClusterSpec {
-  const hw = width / 2 - 0.06;
-  const colLower = PANEL_COLORS[idx % PANEL_COLORS.length]!;
-  const colUpper = PANEL_COLORS[(idx + 2) % PANEL_COLORS.length]!;
+  const hw = width / 2 - 0.05;
   const isEmbrasure = idx % 2 === 1;
   const lowerH = 2.6;
   const upperH = isEmbrasure ? 1.95 : 2.55; // Embrasure top = 4.55 (waist-high above 3.6); Merlon top = 5.15
-
+  const colLower = dye(P.tins[(idx * 5 + 1) % 6]!), colUpper = dye(P.tins[(idx * 3 + 4) % 6]!);
+  // Mostly tin. Every fifth is the side of a freight box, every seventh lorry tyres.
+  const kind = idx % 7 === 3 ? 'tyres' : idx % 5 === 2 ? 'box' : 'tin';
   const nodes: StructuralNodeSpec[] = [
-    // Sturdy lower corrugated sheet bulkhead (Tier 0 timber-gated metal sheet, lazy impact-centered 2x2 fracture)
-    {
-      id: 'panel_lower',
-      pos: [cx, lowerH / 2, WALL_Z],
-      half: [hw, lowerH / 2, 0.24],
-      mat: idx % 2 === 0 ? 'rust' : 'panel',
-      color: colLower,
-      hp: 290,
-      tier: 0,
-      anchored: true,
-      kind: 'wall',
-      materialClass: 'metal',
-      structuralMaterial: 'timber',
-      supportRole: 'load_bearing',
-      loadCapacity: 28_000,
-      lazyFracture: true,
-      fractureGrid: [2, 2],
-      navBlock: true,
-    },
-    // Upper corrugated scrap parapet / waist-high firing embrasure
-    {
-      id: 'panel_upper',
-      pos: [cx, lowerH + upperH / 2, WALL_Z],
-      half: [hw - 0.04, upperH / 2, 0.18],
-      mat: idx % 3 === 0 ? 'panel' : 'rust',
-      color: colUpper,
-      hp: 265,
-      tier: 0,
-      anchored: false,
-      kind: 'wall',
-      materialClass: 'metal',
-      structuralMaterial: 'timber',
-      supportRole: 'infill',
-      lazyFracture: true,
-      fractureGrid: [2, 2],
-    },
-    // Vertical timber brace post behind panel
-    {
-      id: 'brace_post',
-      pos: [cx + (idx % 2 === 0 ? -hw * 0.65 : hw * 0.65), 1.9, WALL_Z - 0.48],
-      half: [0.18, 1.9, 0.18],
-      mat: 'plywood',
-      color: 0x76583a,
-      hp: 175,
-      tier: 0,
-      anchored: true,
-      kind: 'column',
-      materialClass: 'wood',
-      structuralMaterial: 'timber',
-      supportRole: 'load_bearing',
-      loadCapacity: 24_000,
-    },
+    part('panel_lower', 'wall', [cx, lowerH / 2, WALL_Z], [hw, lowerH / 2, 0.24], kind === 'tyres' ? 'bags' : 'tin', kind === 'tyres' ? [0.2, 0.18, 0.16] : colLower,
+      { hp: 290, anchored: true, materialClass: 'metal', loadCapacity: 28_000, navBlock: true }, g =>
+        kind === 'tyres' ? tyreWall(g, hw, lowerH / 2, 0.3) : kind === 'box' ? boxSide(g, hw, lowerH / 2, 0.2, colLower, idx) : tin(g, hw, lowerH / 2, 0.24, colLower, idx)),
+    part('panel_upper', 'wall', [cx, lowerH + upperH / 2, WALL_Z], [hw - 0.04, upperH / 2, 0.16], idx % 4 === 1 ? 'timber' : 'tin', idx % 4 === 1 ? P.wood : colUpper,
+      { hp: 265, materialClass: 'metal', supportRole: 'infill' }, g => idx % 4 === 1 ? planks(g, hw - 0.04, upperH / 2, 0.14, P.wood, idx) : tin(g, hw - 0.04, upperH / 2, 0.16, colUpper, idx + 50)),
+    part('brace_post', 'column', [cx + (idx % 2 === 0 ? -hw * 0.65 : hw * 0.65), 1.9, WALL_Z - 0.48], [0.17, 1.9, 0.17], 'timber', P.woodDark,
+      { ...LEG, hp: 175 }, g => pole(g, 0.15, 1.9, POLE, idx)),
   ];
-
-  const links: [string, string][] = [
-    ['panel_lower', 'panel_upper'],
-    ['brace_post', 'panel_upper'],
-  ];
-
+  const links: [string, string][] = [['panel_lower', 'panel_upper'], ['brace_post', 'panel_upper']];
+  if (idx % 3 !== 1) {
+    // Sharpened stakes leaning out over the road.
+    nodes.push(part('stakes', 'wall', [cx, lowerH + upperH + 0.22, WALL_Z + 0.16], [hw * 0.9, 0.42, 0.12], 'timber', P.woodDark, { hp: 45, supportRole: 'infill' }, g => {
+      for (let i = 0; i < 5; i++) {
+        const x = (i / 4 - 0.5) * 1.7 * hw, l = 0.7 + 0.2 * ((i * 3 + idx) % 3);
+        g.tint(...POLE).cyl(x, -0.5, -0.1, x + 0.05 * (i % 3), l - 0.35, 0.34, 0.055, 0.012, 6);
+      }
+    }));
+    links.push(['panel_upper', 'stakes']);
+  }
   if (withSandbags) {
-    nodes.push({
-      id: 'base_sandbags',
-      pos: [cx, 0.55, WALL_Z + 0.85],
-      half: [hw * 0.72, 0.55, 0.42],
-      mat: 'dirt',
-      color: 0x9b8660,
-      hp: 160,
-      tier: 0,
-      anchored: true,
-      kind: 'wall',
-      materialClass: 'stone',
-      structuralMaterial: 'timber',
-      supportRole: 'infill',
-      navBlock: true,
-    });
+    nodes.push(part('base_sandbags', 'wall', [cx, 0.55, WALL_Z + 0.85], [hw * 0.72, 0.55, 0.42], 'bags', [0.6, 0.47, 0.3],
+      { hp: 160, anchored: true, supportRole: 'infill', navBlock: true }, g => sandbags(g, hw * 0.72, 0.55, 0.42)));
   }
 
   return {
     id: `wall.panel.${idx}`,
     tag: `wall.panel.${idx}`,
     kind: 'scrapWall',
+    fracture: 'irregular',
     label: 'SCRAP PERIMETER PANEL',
     value: 28_000,
     nodes,
@@ -146,55 +115,21 @@ function buildWallPanelCluster(
 
 /** Builds a sturdy Tier-0 destructible scrap barricade spanning an 8 m side gate (no explosive barrels!). */
 function buildSideGateBarricadeCluster(side: 'west' | 'east', gx: number): StructuralClusterSpec {
+  const leaf = (id: string, x: number, c: Dye, seed: number) => part(id, 'wall', [x, 1.95, WALL_Z], [1.8, 1.95, 0.24], 'tin', c, { hp: 260, anchored: true, navBlock: true }, g => {
+    tin(g, 1.8, 1.95, 0.12, c, seed);
+    for (const s of [-1, 1]) {
+      g.tint(0.32, 0.25, 0.2);
+      for (const y of [-1.7, 0, 1.7]) g.bevel(0, y, s * 0.15, 1.8, 0.09, 0.06, 0.02);
+      for (const x of [-1.7, 1.7]) g.bevel(x, 0, s * 0.15, 0.1, 1.95, 0.06, 0.02);
+      g.push(0, 0, s * 0.17, 0, 0.8);
+      g.bevel(0, 0, 0, 2.3, 0.07, 0.04, 0.02);
+      g.pop();
+    }
+  });
   const nodes: StructuralNodeSpec[] = [
-    {
-      id: 'gate_leaf_l',
-      pos: [gx - 1.9, 1.95, WALL_Z],
-      half: [1.8, 1.95, 0.24],
-      mat: 'rust',
-      color: 0x8e4c30,
-      hp: 260,
-      tier: 0,
-      anchored: true,
-      kind: 'wall',
-      materialClass: 'metal',
-      structuralMaterial: 'timber',
-      supportRole: 'load_bearing',
-      lazyFracture: true,
-      fractureGrid: [2, 2],
-      navBlock: true,
-    },
-    {
-      id: 'gate_leaf_r',
-      pos: [gx + 1.9, 1.95, WALL_Z],
-      half: [1.8, 1.95, 0.24],
-      mat: 'hazard',
-      color: 0xc29032,
-      hp: 260,
-      tier: 0,
-      anchored: true,
-      kind: 'wall',
-      materialClass: 'metal',
-      structuralMaterial: 'timber',
-      supportRole: 'load_bearing',
-      lazyFracture: true,
-      fractureGrid: [2, 2],
-      navBlock: true,
-    },
-    {
-      id: 'gate_crossbar',
-      pos: [gx, 4.05, WALL_Z],
-      half: [3.7, 0.28, 0.24],
-      mat: 'steelDark',
-      color: 0x5c5852,
-      hp: 210,
-      tier: 0,
-      anchored: false,
-      kind: 'wall',
-      materialClass: 'metal',
-      structuralMaterial: 'timber',
-      supportRole: 'infill',
-    },
+    leaf('gate_leaf_l', gx - 1.9, dye(P.tins[4]!), 3), leaf('gate_leaf_r', gx + 1.9, dye(P.tins[2]!), 4),
+    part('gate_crossbar', 'wall', [gx, 4.05, WALL_Z], [3.7, 0.28, 0.24], 'rust', [0.5, 0.4, 0.34], { hp: 210, supportRole: 'infill' }),
+    part('banner', 'wall', [gx, 2.9, WALL_Z + 0.42], [1.3, 0.9, 0.05], 'cloth', P.dyes[0]!, { supportRole: 'infill' }, g => hanging(g, 1.3, 0.9, P.dyes[0]!, P.dyes[3]!, side === 'west' ? 5 : 6)),
   ];
 
   return {
@@ -207,7 +142,9 @@ function buildSideGateBarricadeCluster(side: 'west' | 'east', gx: number): Struc
     links: [
       ['gate_leaf_l', 'gate_crossbar'],
       ['gate_leaf_r', 'gate_crossbar'],
+      ['gate_crossbar', 'banner'],
     ],
+    fracture: 'irregular',
     collapseThreshold: 0.45,
   };
 }
@@ -218,41 +155,37 @@ function buildSideGateBarricadeCluster(side: 'west' | 'east', gx: number): Struc
  * immediately tips and collapses the entire lookout deck and canopy!
  */
 function buildWallWatchtowerCluster(id: string, x: number, z: number, height: number, yaw: number): StructuralClusterSpec {
-  const W = 1.95;
-  const D = 1.8;
-  const legH = height;
-
+  const W = 1.95, D = 1.8, legH = height, seed = Math.round(Math.abs(x)), roofC = dye(P.tins[seed % 6]!), sideC = dye(P.tins[(seed + 3) % 6]!);
   const nodes: StructuralNodeSpec[] = [
-    // 4 Tier-0 load-bearing timber legs (`structuralMaterial: 'timber'`, `hp: 185`, anchored)
-    { id: 'leg_sw', pos: [x - W, legH / 2, z + D], half: [0.22, legH / 2, 0.22], mat: 'plywood', color: 0x7d5a38, hp: 185, tier: 0, anchored: true, kind: 'column', yaw, materialClass: 'wood', structuralMaterial: 'timber', supportRole: 'load_bearing', loadCapacity: 26_000 },
-    { id: 'leg_se', pos: [x + W, legH / 2, z + D], half: [0.22, legH / 2, 0.22], mat: 'plywood', color: 0x7d5a38, hp: 185, tier: 0, anchored: true, kind: 'column', yaw, materialClass: 'wood', structuralMaterial: 'timber', supportRole: 'load_bearing', loadCapacity: 26_000 },
-    { id: 'leg_nw', pos: [x - W, legH / 2, z - D], half: [0.22, legH / 2, 0.22], mat: 'plywood', color: 0x725032, hp: 185, tier: 0, anchored: true, kind: 'column', yaw, materialClass: 'wood', structuralMaterial: 'timber', supportRole: 'load_bearing', loadCapacity: 26_000 },
-    { id: 'leg_ne', pos: [x + W, legH / 2, z - D], half: [0.22, legH / 2, 0.22], mat: 'plywood', color: 0x725032, hp: 185, tier: 0, anchored: true, kind: 'column', yaw, materialClass: 'wood', structuralMaterial: 'timber', supportRole: 'load_bearing', loadCapacity: 26_000 },
-    // Elevated timber lookout platform deck
-    { id: 'deck', pos: [x, legH + 0.16, z], half: [W + 0.55, 0.16, D + 0.5], mat: 'plywood', color: 0x9b764e, hp: 210, tier: 0, anchored: false, kind: 'slab', yaw, impactRadius: 8.5, materialClass: 'wood', structuralMaterial: 'timber', supportRole: 'load_bearing', lazyFracture: true, fractureGrid: [2, 2] },
-    // Low waist-high front & side firing parapets (infill — never falsely hold up the tower!)
-    { id: 'parapet_front', pos: [x, legH + 0.75, z + D + 0.22], half: [W + 0.45, 0.43, 0.2], mat: 'rust', color: 0x8e5638, hp: 180, tier: 0, anchored: false, kind: 'wall', yaw, materialClass: 'metal', structuralMaterial: 'timber', supportRole: 'infill', lazyFracture: true, fractureGrid: [2, 1] },
-    { id: 'parapet_w', pos: [x - W - 0.22, legH + 0.72, z], half: [0.18, 0.4, D + 0.1], mat: 'rust', color: 0x844e34, hp: 165, tier: 0, anchored: false, kind: 'wall', yaw, materialClass: 'metal', structuralMaterial: 'timber', supportRole: 'infill' },
-    { id: 'parapet_e', pos: [x + W + 0.22, legH + 0.72, z], half: [0.18, 0.4, D + 0.1], mat: 'rust', color: 0x844e34, hp: 165, tier: 0, anchored: false, kind: 'wall', yaw, materialClass: 'metal', structuralMaterial: 'timber', supportRole: 'infill' },
-    // Corrugated tin canopy roof raised high (2.7 m clearance) for clean open firing view
-    { id: 'canopy', pos: [x, legH + 2.78, z], half: [W + 0.65, 0.12, D + 0.6], mat: 'rust', color: 0x864c34, hp: 185, tier: 0, anchored: false, kind: 'roof', yaw, impactRadius: 7.5, materialClass: 'metal', structuralMaterial: 'timber', supportRole: 'load_bearing', lazyFracture: true, fractureGrid: [2, 2] },
+    ...([['sw', -1, 1], ['se', 1, 1], ['nw', -1, -1], ['ne', 1, -1]] as const).map(([n, sx, sz]) =>
+      part('leg_' + n, 'column', [x + sx * W, legH / 2, z + sz * D], [0.22, legH / 2, 0.22], 'timber', P.woodDark, { ...LEG, hp: 185, yaw }, g => pole(g, 0.2, legH / 2, POLE, seed + sx + sz * 2))),
+    part('deck', 'slab', [x, legH + 0.16, z], [W + 0.55, 0.16, D + 0.5], 'timber', P.wood, { hp: 210, yaw, impactRadius: 8.5 }, g => decking(g, W + 0.55, 0.16, D + 0.5, P.wood, seed)),
+    part('parapet_front', 'wall', [x, legH + 0.75, z + D + 0.22], [W + 0.45, 0.43, 0.2], 'tin', sideC, { hp: 180, yaw, supportRole: 'infill' }, g => tin(g, W + 0.45, 0.43, 0.14, sideC, seed)),
+    ...([['w', -1], ['e', 1]] as const).map(([n, s]) =>
+      part('parapet_' + n, 'wall', [x + s * (W + 0.22), legH + 0.72, z], [0.16, 0.4, D + 0.1], 'timber', P.wood, { hp: 165, yaw, supportRole: 'infill' }, g => {
+        g.push(0, 0, 0, Math.PI / 2);
+        planks(g, D + 0.1, 0.4, 0.13, P.wood, seed + s);
+        g.pop();
+      })),
+    ...([[-1, 1], [1, 1], [-1, -1], [1, -1]] as const).map(([sx, sz], i) =>
+      part('mast_' + i, 'column', [x + sx * W, legH + 1.5, z + sz * D], [0.09, 1.18, 0.09], 'timber', P.woodDark, { hp: 70, yaw, loadCapacity: 9000 }, g => pole(g, 0.08, 1.18, POLE, i))),
+    part('canopy', 'roof', [x, legH + 2.78, z], [W + 0.65, 0.1, D + 0.6], 'tin', roofC, { hp: 185, yaw, impactRadius: 7.5 }, g => {
+      g.push(0, 0, 0, 0, 0, -Math.PI / 2);
+      tin(g, W + 0.65, D + 0.6, 0.1, roofC, seed + 7);
+      g.pop();
+    }),
+    part('banner', 'wall', [x, legH - 1.0, z + D + 0.34], [0.75, 1.15, 0.05], 'cloth', P.dyes[0]!, { supportRole: 'infill', yaw }, g => hanging(g, 0.75, 1.15, P.dyes[seed % 2 ? 0 : 1]!, P.dyes[3]!, seed)),
   ];
-
   const links: [string, string][] = [
-    ['leg_sw', 'deck'],
-    ['leg_se', 'deck'],
-    ['leg_nw', 'deck'],
-    ['leg_ne', 'deck'],
-    ['deck', 'parapet_front'],
-    ['deck', 'parapet_w'],
-    ['deck', 'parapet_e'],
-    ['deck', 'canopy'],
+    ['leg_sw', 'deck'], ['leg_se', 'deck'], ['leg_nw', 'deck'], ['leg_ne', 'deck'], ['deck', 'parapet_front'], ['deck', 'parapet_w'], ['deck', 'parapet_e'], ['deck', 'banner'],
+    ...[0, 1, 2, 3].flatMap(i => [['deck', 'mast_' + i], ['mast_' + i, 'canopy']] as [string, string][]),
   ];
 
   return {
     id,
     tag: id,
     kind: 'watchtower',
+    fracture: 'irregular',
     label: 'SALTBLOOD WATCHTOWER',
     value: 90_000,
     nodes,
@@ -263,36 +196,21 @@ function buildWallWatchtowerCluster(id: string, x: number, z: number, height: nu
 
 /** Builds a low Tier-0 outer sandbag machine-gun nest well forward of the wall (isolated optional drum). */
 function buildOuterSandbagNestCluster(idx: number, x: number, z: number, withDrum: boolean): StructuralClusterSpec {
+  const row = (id: string, px: number, py: number, pz: number, w: number, h: number, d: number) =>
+    part(id, 'wall', [px, py, pz], [w, h, d], 'bags', [0.6, 0.47, 0.3], { hp: 145, anchored: true, supportRole: 'infill', navBlock: true }, g => sandbags(g, w, h, d));
   const nodes: StructuralNodeSpec[] = [
-    { id: 'bags_front', pos: [x, 0.62, z + 0.9], half: [2.1, 0.62, 0.42], mat: 'dirt', color: 0x9b8660, hp: 150, tier: 0, anchored: true, kind: 'wall', materialClass: 'stone', structuralMaterial: 'timber', supportRole: 'infill', navBlock: true },
-    { id: 'bags_w', pos: [x - 2.0, 0.55, z], half: [0.38, 0.55, 1.0], mat: 'dirt', color: 0x937e5a, hp: 140, tier: 0, anchored: true, kind: 'wall', materialClass: 'stone', structuralMaterial: 'timber', supportRole: 'infill', navBlock: true },
-    { id: 'bags_e', pos: [x + 2.0, 0.55, z], half: [0.38, 0.55, 1.0], mat: 'dirt', color: 0x937e5a, hp: 140, tier: 0, anchored: true, kind: 'wall', materialClass: 'stone', structuralMaterial: 'timber', supportRole: 'infill', navBlock: true },
+    row('bags_front', x, 0.62, z + 0.9, 2.1, 0.62, 0.42), row('bags_w', x - 2, 0.55, z, 0.38, 0.55, 1), row('bags_e', x + 2, 0.55, z, 0.38, 0.55, 1),
   ];
-
   if (withDrum) {
-    // Isolated fuel drum placed 4.6 m south of the wall line with tight 6.0 m blast radius — never chains to wall panels!
-    nodes.push({
-      id: 'nest_drum',
-      pos: [x + 1.1, 0.55, z + 0.15],
-      half: [0.4, 0.55, 0.4],
-      mat: 'paintRed',
-      color: 0xcc2820,
-      hp: 40,
-      tier: 0,
-      anchored: true,
-      kind: 'hazard',
-      hazardRadius: 6.0,
-      hazardDamage: 180,
-      materialClass: 'metal',
-      structuralMaterial: 'timber',
-      supportRole: 'infill',
-    });
+    nodes.push(part('nest_drum', 'hazard', [x + 1.1, 0.55, z + 0.15], [0.4, 0.55, 0.4], 'tin', [0.6, 0.06, 0.03],
+      { hp: 40, anchored: true, hazardRadius: 6, hazardDamage: 180, fuelSpill: 2, supportRole: 'infill' }, g => fuelDrum(g, 0.38, 1.1)));
   }
 
   return {
     id: `wall.sandbag.${idx}`,
     tag: `wall.sandbag.${idx}`,
     kind: 'sandbagNest',
+    fracture: 'irregular',
     label: 'WALL SANDBAG NEST',
     value: 32_000,
     nodes,
@@ -300,35 +218,47 @@ function buildOuterSandbagNestCluster(idx: number, x: number, z: number, withDru
   };
 }
 
-/** Hanging Saltblood warning banner & effigy pole off the outer wall face (visual atmospheric dressing). */
-function wallEffigyBanner(k: Kit, x: number, z: number, dye: Rgb): void {
-  const g = k.geo;
-  g.use('rust').tint(0.65).cyl(x, 0, z, x, 5.4, z, 0.08, 0.06, 5, false, true);
-  g.use('steelDark').bevel(x, 4.7, z + 0.2, 1.0, 0.06, 0.06, 0.01);
-  g.use('paintWhite').tint(dye[0] * 1.15, dye[1] * 1.15, dye[2] * 1.15);
-  g.box(x, 3.25, z + 0.25, 0.72, 1.35, 0.02, FACE.pz | FACE.nz);
-  g.use('steelDark').tint(0.35).box(x, 3.25, z + 0.28, 0.68, 0.22, 0.01, FACE.pz);
-  g.tint(1);
+/** A long crimson banner off a crooked pole. */
+function wallBanner(k: Kit, x: number, z: number, i: number): void {
+  put(k.geo, 'sand', x, 3.1, z, i, g => pole(g, 0.09, 3.1, [0.5, 0.37, 0.26], i));
+  k.beam(x - 0.95, 5.7, z + 0.12, x + 0.95, 5.55, z + 0.12, 0.045, 0.045, 'sand');
+  put(k.geo, 'plaster', x, 4.15, z + 0.2, 0, g => hanging(g, 0.78, 1.45, P.dyes[i % 3 === 2 ? 1 : 0]!, P.dyes[3]!, i));
 }
 
-/** Heavy twin steel/concrete Main Gate pylons flanking x = -7..+7 + high scrap gantry arch (leaves gate gap 100% open!). */
+/** The Main Gate's two piers: drums of old concrete cased in plate, chained, spiked and lit, with a gantry over the road (the gap stays open). */
 function buildMainGateFrame(k: Kit, spec: MapSpec): void {
-  const g = k.geo;
-  const halfGap = MAIN_GATE.width / 2; // 7.0 m
-
+  const g = k.geo, halfGap = MAIN_GATE.width / 2; // 7.0 m
   for (const side of [-1, 1] as const) {
     const px = side * (halfGap + 1.35);
-    k.block('concreteDark', px - 1.25, 0, WALL_Z - 1.4, px + 1.25, 7.6, WALL_Z + 1.4, 0.12);
-    g.use('steelDark').bevel(px, 3.8, WALL_Z + 1.46, 1.1, 3.5, 0.08, 0.03);
-    g.use('hazard').box(px, 1.0, WALL_Z + 1.54, 1.05, 0.35, 0.02, FACE.pz);
-    g.use('rust').bevel(px, 8.1, WALL_Z, 0.9, 0.5, 0.9, 0.06);
-    g.use('emissiveOrange').box(px, 7.3, WALL_Z + 1.54, 0.65, 0.18, 0.04, FACE.pz);
-    k.light(px, 7.8, WALL_Z + 4.5, DESERT_PALETTE.dawnAmber, 48, 24);
+    k.block('dryConcrete', px - 1.25, 0, WALL_Z - 1.4, px + 1.25, 7.6, WALL_Z + 1.4, 0.16);
+    // Plates of different sizes, bolted over each other.
+    for (const [y, h, w, off] of [[1.1, 1.05, 1.32, 0.02], [3.0, 0.9, 1.2, 0.07], [4.7, 0.95, 1.35, 0.03], [6.5, 0.85, 1.22, 0.08]] as const) {
+      for (const face of [1, -1]) {
+        g.use('rust').tint(0.9 - off * 3, 0.78, 0.68).bevel(px + off * side * 2, y, WALL_Z + face * (1.46 + off), w, h, 0.05, 0.02);
+        g.use('steelDark').tint(0.6);
+        for (const bx of [-1, 1]) for (const by of [-1, 1]) g.cyl(px + bx * (w - 0.16), y + by * (h - 0.16), WALL_Z + face * (1.5 + off), px + bx * (w - 0.16), y + by * (h - 0.16), WALL_Z + face * (1.56 + off), 0.05, 0.05, 6);
+      }
+    }
+    g.use('hazard').tint(0.85).box(px, 0.5, WALL_Z + 1.56, 1.2, 0.24, 0.02, FACE.pz);
+    g.use('rust').tint(0.75, 0.62, 0.55).bevel(px, 7.9, WALL_Z, 1.5, 0.32, 1.65, 0.1);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      g.cyl(px + Math.cos(a) * 1.1, 8.1, WALL_Z + Math.sin(a) * 1.2, px + Math.cos(a) * 1.9, 9.3 + 0.3 * (i % 2), WALL_Z + Math.sin(a) * 2.05, 0.09, 0.012, 6);
+    }
+    put(g, 'plaster', px, 4.5, WALL_Z + 1.72, 0, q => hanging(q, 0.95, 2.3, P.dyes[0]!, P.dyes[3]!, side + 9));
+    g.use('steelDark').tint(1).bevel(px, 7.35, WALL_Z + 1.62, 0.7, 0.24, 0.12, 0.03);
+    g.use('emissiveOrange').box(px, 7.35, WALL_Z + 1.75, 0.56, 0.15, 0.02, FACE.pz);
+    k.light(px, 7.2, WALL_Z + 4.5, P.dawnAmber, 34, 20);
+    bank(k, px, WALL_Z + 1.4, 0, 1, 2.6, 1.7, 0.7);
     spec.plan?.blocks.push({ x0: px - 1.3, z0: WALL_Z - 1.4, x1: px + 1.3, z1: WALL_Z + 1.4 });
   }
-
   k.truss(-halfGap - 1.2, 8.8, WALL_Z, halfGap + 1.2, 8.8, WALL_Z, 1.1, 1.4, 'rust', 0.12);
-  g.use('paintRed').tint(0.75, 0.25, 0.18).bevel(0, 8.8, WALL_Z + 0.78, 5.4, 0.65, 0.08, 0.02);
+  // The Salt King's mark: a white crystal on crimson, cut from bonnets.
+  g.use('paintRed').tint(0.9, 0.4, 0.3).bevel(0, 8.8, WALL_Z + 0.82, 4.6, 0.72, 0.07, 0.03);
+  g.use('plaster').tint(0.92, 0.88, 0.78);
+  for (const s of [1, -1]) { g.tri(-0.55, 8.8, WALL_Z + 0.9, 0.55 * s, 8.8, WALL_Z + 0.9, 0, 8.8 + 0.95 * s, WALL_Z + 0.9); }
+  for (const x of [-3.2, -2, 2, 3.2]) g.bevel(x, 8.8, WALL_Z + 0.9, 0.36, 0.09, 0.02, 0.01);
+  for (const x of [-5.4, 5.4]) k.beam(x, 8.2, WALL_Z + 0.5, x * 0.86, 6.7, WALL_Z + 0.5, 0.03, 0.03, 'steelDark');
   g.tint(1);
 }
 
@@ -347,6 +277,7 @@ function buildWallWalkways(k: Kit, spec: MapSpec): void {
   for (const [x0, x1, stairXs] of spans) {
     // Widened 4.4 m battlement walkway at exact WALK_Y = 3.6 (spans z = 56.6 .. 61.0)
     k.catwalk(x0, WALK_CENTER_Z, x1, WALK_CENTER_Z, WALK_Y, WALK_WIDTH, 'right', false);
+    for (let x = x0 + 2; x < x1; x += 4) put(k.geo, 'plywood', x, WALK_Y - 0.02, WALK_CENTER_Z, 0, g => decking(g, Math.min(2, x1 - x), 0.035, WALK_WIDTH / 2 - 0.1, P.wood, Math.round(x)));
 
     // Visual steel trestle legs down to ground (collider only at span ends to stay lean on collider budget)
     const count = Math.max(2, Math.round((x1 - x0) / 14));
@@ -376,13 +307,11 @@ function buildWallWalkways(k: Kit, spec: MapSpec): void {
 function buildTownFlankWalls(k: Kit, spec: MapSpec): void {
   for (const side of [-1, 1] as const) {
     const fx = side * 76;
-    k.wall(fx, WALL_Z, fx, DESERT_Z.pumpNorthGate, 0, 6.5, {
-      mat: 'rust',
-      backing: 'concreteDark',
-      thick: 1.4,
-      bay: 12,
-      pilasters: true,
-    });
+    k.wall(fx, WALL_Z, fx, DESERT_Z.pumpNorthGate, 0, 6.5, { mat: 'rust', backing: 'dryConcrete', thick: 1.4, bay: 5.5, lift: 2.2, pilasters: true, back: true, plinth: false });
+    for (let z = DESERT_Z.pumpNorthGate + 6; z < WALL_Z - 4; z += 11) {
+      bank(k, fx - side * 0.8, z + (z % 3), -side, 0, 4.4, 2.2, 0.8);
+      put(k.geo, 'plaster', fx - side * 0.98, 4.4, z + 5, side * -Math.PI / 2, g => hanging(g, 0.8, 1.2, P.dyes[Math.abs(Math.round(z)) % 3]!, P.dyes[3]!, Math.round(z)));
+    }
     spec.plan?.walls.push({ ax: fx, az: WALL_Z, bx: fx, bz: DESERT_Z.pumpNorthGate, half: 0.7 });
   }
 }
@@ -447,9 +376,9 @@ export function authorDesertWall(k: Kit, spec: MapSpec): void {
     spec.cluster(buildOuterSandbagNestCluster(i, nx, WALL_Z + 4.4, withDrum));
   }
 
-  for (const bx of [-70, -50, -34, -22, 22, 34, 50, 70]) {
-    const dye = DESERT_PALETTE.bannerDyes[Math.abs(bx) % DESERT_PALETTE.bannerDyes.length]!;
-    wallEffigyBanner(k, bx, WALL_Z + 0.5, dye);
+  for (const [i, bx] of [-72, -50, -31, -22, 22, 31, 50, 72].entries()) {
+    wallBanner(k, bx, WALL_Z + 0.6, i);
+    bank(k, bx + 3, WALL_Z + 0.3, 0, 1, 4 + (i % 3), 2.2, 0.75);
   }
 
   for (const [tx, tz, n] of [

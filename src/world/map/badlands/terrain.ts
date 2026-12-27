@@ -10,7 +10,7 @@ type Point = [number, number, number];
 const TAU = 2 * Math.PI;
 const { sin, cos, abs, pow } = Math;
 
-class Landform {
+export class Landform {
   private readonly points: Point[] = [];
   private readonly indices: number[] = [];
   constructor(readonly g: Geo) { g.use('sand'); }
@@ -45,7 +45,7 @@ const OUTCROP = [STRATA[0], STRATA[2], STRATA[4], STRATA[6], STRATA[8], STRATA[1
 
 /** Each flute persists between beds. A shared dip and a little independent weathering
  * break the contour without cutting holes between adjacent rings. */
-function mesa(g: Geo, seed: number, x: number, z: number, rx: number, rz: number, height: number,
+export function mesa(g: Geo, seed: number, x: number, z: number, rx: number, rz: number, height: number,
   yaw: number, segments: number, reach = 0.52): Landform {
   const rand = mulberry32(seed), m = new Landform(g);
   const phase = rand() * TAU, lean = rand() * 0.24 - 0.12, dip = rand() * 0.12 - 0.06;

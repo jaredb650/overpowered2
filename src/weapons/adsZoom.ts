@@ -1,3 +1,4 @@
+import type { PerspectiveCamera } from 'three';
 import { clamp, smoothstep } from '../core/math';
 
 /**
@@ -30,6 +31,39 @@ export function adsZoomFov(fov: number, mag: number): number {
   if (mag <= 1) return fov;
   const narrow = (2 * Math.atan(Math.tan((fov * DEG) / 2) / mag)) / DEG;
   return Math.max(narrow, Math.min(fov, ADS_ZOOM.minFov));
+}
+
+/** The arms' camera while a held breath narrows it: its own view, and the narrowed one. Absent at rest. */
+interface ArmsFocus { rest: number; now: number }
+const armsFocus = new WeakMap<PerspectiveCamera, ArmsFocus>();
+
+/**
+ * The held breath magnifies the hands and gun as much as the world: `mag` is what the world's view really got (1 = none).
+ * Called every frame by CameraRig. At rest it leaves the camera alone, so a scene that borrows it keeps its own view.
+ */
+export function focusArms(cam: PerspectiveCamera, mag: number): void {
+  let f = armsFocus.get(cam);
+  if (mag <= 1.0001) {
+    if (!f) return;
+    armsFocus.delete(cam);
+    cam.fov = f.rest;
+  } else {
+    if (!f) armsFocus.set(cam, (f = { rest: cam.fov, now: cam.fov }));
+    f.now = (2 * Math.atan(Math.tan((f.rest * DEG) / 2) / mag)) / DEG;
+    if (cam.fov === f.now) return;
+    cam.fov = f.now;
+  }
+  cam.updateProjectionMatrix();
+}
+
+/** The arms' view without the held breath: what a scene that borrows the camera has to hand back. */
+export function armsRestFov(cam: PerspectiveCamera): number {
+  return armsFocus.get(cam)?.rest ?? cam.fov;
+}
+
+/** The arms' view as the held breath has it this frame, `rest` with none. */
+export function armsFovNow(cam: PerspectiveCamera, rest: number): number {
+  return armsFocus.get(cam)?.now ?? rest;
 }
 
 /** What the "Hold to focus" hint has seen, kept across runs. */

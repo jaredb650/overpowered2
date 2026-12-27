@@ -1120,8 +1120,8 @@ export class Hud implements HudSystem {
     this.holdRing.ask(fill);
   }
 
-  callout(text: string): void {
-    this.callouts.show(text);
+  callout(text: string, tone?: 'gold' | 'bad'): void {
+    this.callouts.show(text, tone);
   }
 
   floatText(position: THREE.Vector3, text: string, color?: string): void {

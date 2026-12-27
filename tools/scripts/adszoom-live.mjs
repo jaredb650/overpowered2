@@ -5,7 +5,7 @@
 //     --w 1440 --h 900 --wait 500 --timeout 280 --out tools/out/adszoom/live.png
 //
 // Stills: <out>-<gun or mod>-ads.png, -<gun or mod>-zoom.png, -cool.png.
-const GUNS = [['rivet', null], ['gimlet', 'gimletDot'], ['gimlet', 'gimletAcog'], ['awl', null]];
+const GUNS = [['rivet', null], ['gimlet', 'gimletDot'], ['gimlet', 'gimletAcog'], ['kiln', null], ['awl', null]];
 
 function prelude() {
   const { ctx } = window.__op2;
@@ -50,7 +50,7 @@ function prelude() {
       const r = n => Math.round(n * 1000) / 1000;
       const w = ctx.weapons;
       return { gun: w.current, aim: r(w.aim), scoped: w.scoped, aimHeld: w.aimHeld, zoom: w.adsZoom.on, mag: r(w.adsZoom.mag),
-        cool: r(w.adsZoom.cool), fov: r(ctx.render.camera.fov), lookScale: r(P.lookScale), dashing: P.dashing };
+        cool: r(w.adsZoom.cool), fov: r(ctx.render.camera.fov), armsFov: r(ctx.render.viewCamera.fov), lookScale: r(P.lookScale), dashing: P.dashing };
     },
   };
   P.modifiers.invulnerable = true;

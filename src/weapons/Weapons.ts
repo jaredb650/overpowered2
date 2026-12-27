@@ -1391,7 +1391,7 @@ export class Weapons implements WeaponSystem, Guard {
 
   /** A swordsman's blow (overtime/bosses/duel): on the blade, the fists, the bayonet's check or the riot shield. */
   meetBlow(from: THREE.Vector3, blow: Blow): BlowMet | null {
-    if (this.current === 'fists' || this.bladeOut) return this.sword.meetBlow(from, blow);
+    if (this.current === 'fists' || this.bladeOut || this.turning) return this.sword.meetBlow(from, blow);
     if (this.bayonetUp) return this.bayonet.checkMelee(from) ? 'parry' : null;
     if (!this.riotShield.active) return null;
     // The shield stands anything; what a blade does to it is tire the arm behind it.
@@ -1406,6 +1406,20 @@ export class Weapons implements WeaponSystem, Guard {
 
   bladeMet(how: 'block' | 'parry'): void {
     if (this.current === 'fists' || this.bladeOut) this.sword.thrownOff(how);
+  }
+
+  /** A right click has just gone down: another sword landing now is turned, whatever the blade is doing. */
+  get turning(): boolean {
+    return this.turnsBlades && this.sword.turning;
+  }
+
+  /** ...and nobody has been hammering the button, so that a press a moment late still would be. */
+  get turnsLate(): boolean {
+    return this.turnsBlades && this.sword.composed;
+  }
+
+  private get turnsBlades(): boolean {
+    return this.current === 'fists' || this.current === 'sword' || this.current === 'greatsword';
   }
 
   get bladeGuard(): { readonly strain: number; readonly broken: number } {

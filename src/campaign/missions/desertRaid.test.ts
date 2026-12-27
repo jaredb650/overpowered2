@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { Ctx } from '../../core/contracts';
 import type { EnemyId, EnemyInstance } from '../../core/gameplay';
+import { MOUNT_LEVELS } from '../../vehicles/emplacement';
 import { DESERT_Z, WARREN_MINIGUN } from '../../world/map/desert/plan';
 import { DESERT_RAID_CALLS, DesertRaid } from '../desertRaid';
 import { SaltbloodStyler } from '../desert/saltbloods';
@@ -161,11 +162,13 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
 
     // Verify dense human combat counts across all 8 sections
     expect(countBeatEnemies('approach')).toBe(10);
-    expect(countBeatEnemies('the_wall')).toBe(16);
-    expect(countBeatEnemies('the_warren')).toBe(24);
-    expect(countBeatEnemies('pump_yard')).toBe(23); // 12 Pump Yard + 11 Storm Sewer
+    expect(countBeatEnemies('the_wall')).toBe(20); // 16 on the battlements, 4 more when they are sent up again
+    // The hunt (12) and the bounty (13), and the pump yard's five under their tower. The truck's four come with the truck.
+    expect(countBeatEnemies('the_warren')).toBe(30);
+    expect(new Set(DESERT_RAID.beats[3]!.start!.concat(...DESERT_RAID.beats[3]!.cues!.map(c => c.run)).flatMap(s => (s.do === 'squad' ? [s.tag] : []))).size).toBe(10);
+    expect(countBeatEnemies('pump_yard')).toBe(39); // counting the sewer's 11 at both of the places that can send them: 13 in the yard, 11 in the sewer, and the towers beyond it manned early
     expect(countBeatEnemies('high_terraces')).toBeGreaterThanOrEqual(20);
-    expect(countBeatEnemies('salt_cave')).toBe(14);
+    expect(countBeatEnemies('salt_cave')).toBe(23); // 14 in the cave, and the plane's first nine behind its rock
     expect(countBeatEnemies('the_plane')).toBe(16);
     expect(countBeatEnemies('exfil')).toBe(5);
 
@@ -315,9 +318,12 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
     }
 
     expect(warnSpy).not.toHaveBeenCalled();
-    expect(placeMock).toHaveBeenCalledTimes(1);
-    const spec = (placeMock.mock.calls as unknown[][])[0]![0] as { pos: THREE.Vector3; level: number };
-    expect(spec.level).toBe(3);
+    // The rooftop rotary and the street's .50.
+    expect(placeMock).toHaveBeenCalledTimes(2);
+    const spec = (placeMock.mock.calls as unknown[][])[0]![0] as { pos: THREE.Vector3; mount: { gun: unknown }; pitchMin: number; sheltered: boolean };
+    expect(spec.mount.gun).toBe(MOUNT_LEVELS[2]!.gun);
+    expect(spec.pitchMin).toBeLessThan(-0.6);
+    expect(spec.sheltered).toBe(true);
     expect(spec.pos.x).toBe(WARREN_MINIGUN.pos[0]);
     expect(spec.pos.y).toBe(WARREN_MINIGUN.pos[1]);
     expect(spec.pos.z).toBe(WARREN_MINIGUN.pos[2]);
@@ -345,23 +351,26 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
 
       if (beat.id === 'approach') {
         if (host.said.includes('mission.desert_raid.quist.approach.warn')) {
-          host.feet = centerOf('wallFront');
           fireOnce('dr:approach_done');
         }
       } else if (beat.id === 'the_wall') {
         if (host.calls.some(([n]) => n === 'dr.sideTruckEast')) fireOnce('dr:wall_shredded');
         if (host.calls.some(([n]) => n === 'dr.warthogGate')) fireOnce('dr:gate_breached');
       } else if (beat.id === 'the_warren') {
-        if (!sent.has('w_south')) {
-          sent.add('w_south');
-          host.feet = centerOf('warrenSouth');
-        } else if (!sent.has('w_mid')) {
+        if (!sent.has('w_mid')) {
           sent.add('w_mid');
           host.feet = centerOf('warrenMid');
           for (let i = 0; i < 4; i++) run.unitGone('warren_south', true, 'smg');
-          for (let i = 0; i < 4; i++) run.unitGone('warren_east_alley', true, 'smg');
+          for (let i = 0; i < 3; i++) run.unitGone('warren_east_alley', true, 'smg');
         } else {
+          // The bounty has been called, and he walks away from it: the section waits for ten of them, or for forty seconds.
           host.feet = centerOf('pumpApproach');
+          if (!sent.has('w_bounty') && run.spawned('warren_bounty_w') > 0) {
+            sent.add('w_bounty');
+            for (let i = 0; i < 5; i++) run.unitGone('warren_bounty_n', true, 'smg');
+            for (let i = 0; i < 4; i++) run.unitGone('warren_bounty_e', true, 'smg');
+            for (let i = 0; i < 4; i++) run.unitGone('warren_bounty_w', true, 'smg');
+          }
         }
       } else if (beat.id === 'pump_yard') {
         if (!sent.has('dr:tower_dropped')) {
@@ -393,6 +402,9 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
         } else if (!sent.has('clear:plane_bay1')) {
           sent.add('clear:plane_bay1');
           for (let i = 0; i < 4; i++) run.unitGone('plane_bay1', true, 'smg');
+          // The men behind the door are in (desert/onFoot.ts says so).
+          expect(host.doorStates['plane.door1']).toBe(0);
+          fireOnce('dr:bay2_in');
         } else if (host.doorStates['plane.door1'] === 1 && !sent.has('in_mid')) {
           sent.add('in_mid');
           host.feet = centerOf('planeMid');
@@ -400,8 +412,10 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
         } else if (sent.has('in_mid') && !sent.has('clear:plane_bay2')) {
           sent.add('clear:plane_bay2');
           for (let i = 0; i < 4; i++) run.unitGone('plane_bay2', true, 'smg');
+          fireOnce('dr:tail_in');
         } else if (sent.has('clear:plane_bay2') && host.doorStates['plane.door2'] === 1 && !sent.has('dr:quist_done')) {
-          host.feet = centerOf('planeTail');
+          host.feet = { x: 0, y: 1.5, z: -252 };
+          fireOnce('dr:quist_cornered');
           fireOnce('dr:quist_captured');
           fireOnce('dr:quist_done');
         }
@@ -410,7 +424,12 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
           fireOnce('dr:escort_active');
           fireOnce('dr:exfil_boarded');
         }
-        if (host.calls.some(([n]) => n === 'dr.exfilChase')) fireOnce('dr:exfil_clear');
+        if (host.calls.some(([n]) => n === 'dr.exfilChase')) {
+          fireOnce('dr:hauler_out');
+          fireOnce('dr:hauler_needle');
+          fireOnce('dr:hauler_dead');
+          fireOnce('dr:exfil_clear');
+        }
         if (host.calls.some(([n]) => n === 'dr.endingCutscene')) {
           fireOnce('dr:ending_quist_captured');
           fireOnce('dr:ending_done');
@@ -435,14 +454,16 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
     expect(host.doorStates['plane.door1']).toBe(1);
     expect(host.doorStates['plane.door2']).toBe(1);
 
-    // Check staged approach waves, side trucks, terraces, cave, and exfil arg '6'
-    expect(host.calls).toContainEqual(['dr.banditsApproach', '4']);
-    expect(host.calls).toContainEqual(['dr.banditsApproach', '5']);
+    // The column is there for the film before the player is on it, and the wall hits back twice
+    const order = host.calls.map(([n]) => n);
+    expect(order.indexOf('dr.approachStage')).toBeLessThan(order.indexOf('dr.approachStart'));
+    expect(host.calls).toContainEqual(['dr.wallSurge', '1']);
+    expect(host.calls).toContainEqual(['dr.wallSurge', '2']);
     expect(host.calls).toContainEqual(['dr.sideTruckWest', undefined]);
     expect(host.calls).toContainEqual(['dr.sideTruckEast', undefined]);
     expect(host.calls).toContainEqual(['dr.terracesStart', undefined]);
     expect(host.calls).toContainEqual(['dr.caveStart', undefined]);
-    expect(host.calls).toContainEqual(['dr.exfilChase', '6']);
+    expect(host.calls).toContainEqual(['dr.exfilChase', undefined]);
 
     expect(host.said).toContain('mission.desert_raid.tiamat.approach.start');
     expect(host.said).toContain('mission.desert_raid.council.approach.scold');
@@ -498,7 +519,6 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
     director.convoy.getQuistBedPosition = getQuistBedPositionSpy;
     const startChaseSpy = vi.spyOn(director.convoy, 'startExfilChase').mockImplementation(() => {});
     const arriveSpy = vi.spyOn(director.convoy, 'arriveForExfil').mockImplementation(() => {});
-    const spawnBanditsSpy = vi.spyOn(director.convoy, 'spawnBanditWave').mockImplementation(() => {});
 
     const callOrder: string[] = [];
     enterCruiseSpy.mockImplementation(() => callOrder.push('enterEndingCruise'));
@@ -524,11 +544,10 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
     director.call('dr.exfilArrive');
     expect(arriveSpy).toHaveBeenCalledWith(true);
 
-    director.call('dr.exfilChase', '6');
+    director.call('dr.exfilChase');
     expect(boardSpy).toHaveBeenCalledTimes(1);
     expect(setQuistCapturedSpy).toHaveBeenCalledWith(true);
     expect(startChaseSpy).toHaveBeenCalledWith(true);
-    expect(spawnBanditsSpy).toHaveBeenCalledWith('exfil', 6);
 
     director.call('dr.endingCutscene');
     expect(callOrder).toEqual(['enterEndingCruise', 'startEndingCutscene']);
@@ -552,9 +571,9 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
     capturedHooks!.onEscortLost?.('crushed');
     expect(director.quistCaptured).toBe(false);
     expect(setQuistCapturedSpy).toHaveBeenCalledWith(false);
-    expect(spoken).toContain('mission.desert_raid.tiamat.escort.crushed');
+    expect(host.said).toContain('mission.desert_raid.tiamat.escort.crushed');
 
-    director.call('dr.exfilChase', '6');
+    director.call('dr.exfilChase');
     expect(startChaseSpy).toHaveBeenLastCalledWith(false);
     director.call('dr.endingCutscene');
 
@@ -565,7 +584,7 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
     capturedHooks!.onOutcome('captured');
     capturedHooks!.onEscortLost?.('shot');
     expect(director.quistCaptured).toBe(false);
-    expect(spoken).toContain('mission.desert_raid.tiamat.escort.shot');
+    expect(host.said).toContain('mission.desert_raid.tiamat.escort.shot');
   });
 
   it('recovers cleanly from checkpoint deaths across all 8 beats and plays TIAMAT redeploy lines', () => {
@@ -598,7 +617,7 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
         fireOnce('dr:wall_shredded');
         if (host.calls.some(([n]) => n === 'dr.warthogGate')) fireOnce('dr:gate_breached');
       } else if (beat.id === 'the_warren') {
-        fireOnce('dr:pump_reached');
+        host.feet = centerOf('pumpTrigger');
       } else if (beat.id === 'pump_yard') {
         fireOnce('dr:tower_dropped');
         host.feet = centerOf('terracesEntry');
