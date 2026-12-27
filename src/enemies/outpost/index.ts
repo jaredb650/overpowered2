@@ -115,6 +115,8 @@ const byRunScoreDesc = (a: { score: number }, b: { score: number }) => b.score -
 
 /** Routes worked out per frame. An order waits its turn, which is invisible at this scale. */
 const ROUTES_PER_FRAME = 3;
+/** Seconds between searches that may go right through a tall building (routes.ts `long`). One is 2 to 8 ms. */
+const LONG_ROUTE_EVERY = 0.15;
 const MORALE_TICK = 0.25;
 const AID_TICK = 0.5;
 const CROSSFIRE_TICK = 2;
@@ -328,6 +330,9 @@ export class Outpost {
   }
   private mapReady = false;
   private routesLeft = 0;
+  /** The Office: thirteen storeys, and the only map a route can be too long to find on. When the next long search may start. */
+  private readonly tall = ACTIVE.map === 'office';
+  private longAt = 0;
   private moraleAt = 0;
   /** True while a squad plans (`OutpostSquad.think`): its orders are the ones the flamethrower's line may stop. */
   private squadPlanning = false;
@@ -1050,6 +1055,10 @@ export class Outpost {
     this.executions.update();
     this.captives.update(dt);
     this.routesLeft = ROUTES_PER_FRAME;
+    if (this.tall && this.routes.long === 0 && this.w.now >= this.longAt) {
+      this.routes.long = 1;
+      this.longAt = this.w.now + LONG_ROUTE_EVERY;
+    }
     if (this.mapReady && this.cover.keepUp(w.ctx.world.nav as unknown as NavGrid)) {
       for (const s of this.soldiers) {
         if (s.spot && !this.cover.spots.includes(s.spot)) s.leaveCover();

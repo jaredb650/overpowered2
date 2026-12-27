@@ -231,7 +231,11 @@ on a stair and with no jumping, until he is on the player's floor and 3.2 m clea
 let him go for 2.5 s. The Provost also goes round when he can see the player through glass and not walk at him, does not step off a gallery,
 and as a boss is not held outside the player's room by the soldiers' rule (`blocksRoomEntry`, every map).
 
-Tests: `climb.test.ts`, on the real map. In the real game: `tools/scripts/office-arrivals.mjs`.
+**Long routes** (`routes.ts` `long`, the Office only). A search stopped after 7,000 nodes, which from the street does not reach even the second
+floor: soldiers found their way there in short hops, and nobody at all came to the roof or up the tower. One search every 0.15 s may now go
+on to 60,000 (2 to 8 ms).
+
+Tests: `climb.test.ts` and `outpost/longRoute.test.ts`, on the real map. In the real game: `tools/scripts/office-arrivals.mjs`.
 
 ## Stage 5: Enemy Sky Strikes & Air Liaison (5A, 5N)
 
