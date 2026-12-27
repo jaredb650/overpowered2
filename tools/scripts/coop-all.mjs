@@ -95,7 +95,7 @@ export const PROOFS = [
   P('overtime-tankdrop', 'world-b', 'coop-overtime-tankdrop', { mode: 'outpost', sim: null, t: 400 }),
   P('spotter', 'world-b', 'coop-spotter', { mode: 'outpost', sim: null, t: 500 }),
   // Soldier AI 2: what the squads do to each other is what a guest sees, and a guest's aim counts (docs/notes/soldier-ai.md).
-  P('soldier-ai', 'world-b', 'coop-soldier-ai', { mode: 'outpost', sim: null, t: 500 }),
+  P('soldier-ai', 'world-b', 'coop-soldier-ai', { mode: 'outpost', map: 'office', env: { COOP_MAP: 'office' }, sim: null, t: 500 }),
   // Elite Troops on a guest's screen, and the guest's own actions counted (docs/notes/elite-coop.md).
   P('overtime-elites', 'world-b', 'coop-elites', { mode: 'outpost', sim: null, t: 600, ...look }),
   // The five Elite specialists on a guest's screen (docs/notes/elite-specialists.md).

@@ -352,6 +352,8 @@ export class Discipline {
     d.morale = D.morale;
     d.scaredAt = core.now;
     d.state = 'shaken';
+    // More afraid of what is behind him than of you: he would otherwise be back to a broken man's aim at the next tick.
+    d.steadiedUntil = Math.max(d.steadiedUntil, core.now + D.immune);
     d.holdout = true;
     this.held.set(d, core.now + D.immune);
     const e = d.e;

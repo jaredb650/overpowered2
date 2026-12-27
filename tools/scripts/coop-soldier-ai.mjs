@@ -33,7 +33,7 @@ const posture = (page, uid) => page.evaluate(uid => window.__op2.ctx.enemies.ali
 export default async function (host, { outDir, sleep }) {
   const out = { checks: [], errors: [], screenshots: [] };
   const { check, progress, shot } = kit(outDir, 'soldier-ai', out, sleep);
-  const party = await startParty(host, { mode: 'outpost', players: 2, progress, sleep, out });
+  const party = await startParty(host, { mode: 'outpost', map: process.env.COOP_MAP ?? 'office', players: 2, progress, sleep, out });
   await live(party, { enemies: 2 });
   const { guest } = party;
   await calm(host);
@@ -55,11 +55,12 @@ export default async function (host, { outDir, sleep }) {
   await wait(guest, uids => { const at = u => window.__op2.ctx.enemies.alive.find(e => e.uid === u)?.char.anim.posture?.name; return at(uids[0]) === 'slap' && at(uids[1]) === 'slapped'; }, f.uids, 20000)
     .then(() => check(true, 'the guest sees one man slap the other, both sides of it'), async () => check(false, 'the guest sees one man slap the other, both sides of it', { by: await posture(guest, f.uids[0]), to: await posture(guest, f.uids[1]) }));
   await shot?.(guest, 'slap');
-  await host.evaluate(() => clearInterval(window.__keep));
+  await host.evaluate(() => { clearInterval(window.__keep); window.__op2.ctx.enemies.outpost.nerve.reset(); });
 
   // 2. Over something waist-high.
   const over = await host.evaluate(() => {
     const { ctx } = window.__op2, o = ctx.enemies.outpost, s = window.__men[0], V = ctx.player.position.constructor, dir = new V();
+    s.state = 'steady'; s.morale = 90; s.silent = false; s.weapon = 'primary';
     for (const spot of o.cover.spots) for (let k = 0; k < 12; k++) {
       dir.set(Math.sin(k * 0.5236), 0, Math.cos(k * 0.5236));
       const far = spot.position.clone().addScaledVector(dir, 6);
@@ -118,7 +119,13 @@ export default async function (host, { outDir, sleep }) {
   await teleport(guest, [f.at[0], 0.1, f.at[2] + 11], 0);
   await sleep(500);
   await host.evaluate(() => { const o = window.__op2.ctx.enemies.outpost; o.lastMen.end('radio', window.__men[0]); });
-  await wait(guest, uid => window.__op2.ctx.enemies.alive.find(e => e.uid === uid)?.char.anim.posture?.name === 'radio', f.uids[0], 8000).then(() => check(true, 'the guest sees him with the handset at his ear'), () => check(false, 'the guest sees him with the handset at his ear'));
+  if (process.env.SAMPLE) {
+    const log = [];
+    for (let i = 0; i < 30; i++) { log.push(await Promise.all([host, guest].map(p => p.evaluate(uid => { const e = window.__op2.ctx.enemies.alive.find(e => e.uid === uid); return e ? `${e.char.anim.posture?.name}/${e.posture ?? ''}/${window.__op2.ctx.time.elapsed.toFixed(1)}` : 'gone'; }, f.uids[0])))); await sleep(250); }
+    out.sample = log.map(l => l.join('  '));
+    return out;
+  }
+  await wait(guest, uid => window.__op2.ctx.enemies.alive.find(e => e.uid === uid)?.char.anim.posture?.name === 'radio', f.uids[0], 8000).then(() => check(true, 'the guest sees him with the handset at his ear'), async () => check(false, 'the guest sees him with the handset at his ear', { host: await host.evaluate(() => { const s = window.__men[0]; return [s.posture, s.e.char.anim.posture?.name, s.fate, s.corner, s.selfStage, s.e.alive, s.e.behaviour?.name, s.lastWords, window.__op2.ctx.enemies.outpost.lastMen.stats]; }), guest: await posture(guest, f.uids[0]) }));
   await shot?.(guest, 'radio');
   await wait(guest, uid => !window.__op2.ctx.enemies.alive.some(e => e.uid === uid), f.uids[0], 25000).then(() => check(true, 'and sees him end it'), () => check(false, 'and sees him end it'));
   const [h, g] = await Promise.all([host, guest].map(p => p.evaluate(() => window.__heard.filter(l => l[0] === 'lastRadio'))));

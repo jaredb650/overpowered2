@@ -150,6 +150,8 @@ const GATE_MIN_PATH = 24;
 const GATE_REST = 14;
 /** Cosine of the half angle behind a man that counts as in the back: 60 degrees. */
 const BACK_ARC = 0.5;
+/** A push of this many m/s carries a body one metre before it dies away. */
+const PUSH_PER_METRE = 7;
 /** Seconds a man who has been propped up lasts. */
 const PROPPED_FOR = 26;
 /** Odds a beaten squad kneels as one when its leader does. */
@@ -1270,6 +1272,21 @@ export class Outpost {
     e.groundSampleAt.set(_a.x, _a.z);
   }
 
+  /** Off to any side there is a clear step to, whatever the floor plan thinks of where he is. */
+  private stepAside(e: Enemy): void {
+    const { nav } = this.w.ctx.world;
+    const from = Math.random() * TAU;
+    for (const r of [0.8, 1.3]) for (let i = 0; i < 10; i++) {
+      const a = from + (i / 10) * TAU;
+      _b.set(e.position.x + Math.sin(a) * r, e.position.y, e.position.z + Math.cos(a) * r);
+      if (!nav.nearest(_b, 0.5, _a) || _a.distanceToSquared(e.position) < 0.2 || !reachableStep(e, this.w, _a)) continue;
+      // A lurch, not a jump: it dies away over the metre he has to go (movement.ts).
+      e.push.set((_a.x - e.position.x) * PUSH_PER_METRE, 0, (_a.z - e.position.z) * PUSH_PER_METRE);
+      return;
+    }
+    this.unstick(e);
+  }
+
   /** Soldiers leave the roster a frame late, because `enemy:killed` still reads them after the body has gone. */
   private flushLeaving(): void {
     for (const s of this.leaving) {
@@ -1515,7 +1532,9 @@ export class Outpost {
     const dx = r.x[r.next]! - e.position.x, dz = r.z[r.next]! - e.position.z;
     const d = Math.hypot(dx, dz);
     // Far enough ahead that he is not standing in it himself: from inside it any way on would be as bad as this one.
-    if (d > 0.6) this.snags.note(e.position.x + (dx / d) * 1.25, e.position.z + (dz / d) * 1.25, this.w.now);
+    if (d > 1) this.snags.note(e.position.x + (dx / d) * 1.25, e.position.z + (dz / d) * 1.25, this.w.now);
+    // Not even the first step of it: he is wedged where he stands.
+    else this.stepAside(e);
   }
 
   routeTo(s: Soldier, to: THREE.Vector3): boolean {

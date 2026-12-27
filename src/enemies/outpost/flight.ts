@@ -354,7 +354,11 @@ export function selfFrame(o: Outpost, s: Soldier, now: number): void {
   const e = s.e;
   const since = now - s.cornerAt;
   // The last man of a wave says his piece on the radio first (lastMen.ts), and has nothing to add after it.
-  if (since < 0) return;
+  if (since < 0) {
+    // Whatever he was at when he made up his mind puts him on his feet as it ends: the handset goes back to his ear.
+    if (s.lastWords && s.asked !== 'radio') pose(e, 'radio');
+    return;
+  }
   if (s.selfStage === 0) {
     s.selfStage = 1;
     pose(e, 'selfShot');
