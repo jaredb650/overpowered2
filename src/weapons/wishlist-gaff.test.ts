@@ -381,8 +381,8 @@ describe('Harpoon controller (src/weapons/harpoon.ts)', () => {
     for (const z of [0, -4, -7]) {
       h.playerEye.z = z;
       harpoon.update(1 / 60, true, false, muzzle, h.playerEye, forward);
+      if (z === -4) expect(harpoon.grapple?.reeling).toBe(true);
     }
-    expect(h.pushSpy).toHaveBeenCalled();
     expect(harpoon.state).toBe('ready');
     expect(emit).not.toHaveBeenCalledWith('vehicle:grapple_hijack', expect.anything());
   });
@@ -467,39 +467,46 @@ describe('Harpoon controller (src/weapons/harpoon.ts)', () => {
     expect(line[7]!.alive).toBe(true);
   });
 
-  it('slings player toward wall anchor on reelHeld, preserves momentum on release, and auto-releases within pullMinDist', () => {
+  it('keeps the wall anchor on release and embeds the spear on a movement handoff', () => {
     const h = makeHarness([], -20);
     const harpoon = new Harpoon(h.ctx);
     harpoon.fire(origin, forward, muzzle);
-    for (let i = 0; i < 30 && harpoon.state === 'flying'; i++) {
-      harpoon.update(1 / 60, false, false, muzzle, h.playerEye, forward);
-    }
-    expect(harpoon.state).toBe('anchored_wall');
-
-    // Reel in for 10 frames: strong forward pull + slight upward lift.
-    for (let i = 0; i < 10; i++) {
-      const res = harpoon.update(1 / 60, true, false, muzzle, h.playerEye, forward);
-      expect(res.velocityDelta).not.toBeNull();
-      expect(res.reloading).toBe(false);
-    }
-    expect(h.pushSpy).toHaveBeenCalledTimes(10);
-    expect(h.playerVel.z).toBeLessThan(-7);
-    expect(h.playerVel.y).toBeGreaterThan(0.5);
-
-    // Release reelHeld: velocity is preserved untouched in the air.
-    const speedAfterReel = h.playerVel.clone();
-    const idleRes = harpoon.update(1 / 60, false, false, muzzle, h.playerEye, forward);
-    expect(idleRes.velocityDelta).toBeNull();
-    expect(h.playerVel.distanceTo(speedAfterReel)).toBeLessThan(1e-6);
-
-    // Move player within pullMinDist (~2.2 m) while reeling -> auto-releases and preserves velocity.
-    h.playerEye.set(0, harpoon.anchor.y, harpoon.anchor.z + HARPOON.pullMinDist - 0.3);
-    const autoRes = harpoon.update(1 / 60, true, false, muzzle, h.playerEye, forward);
-    expect(harpoon.state).toBe('ready');
-    expect(harpoon.ropeOut).toBe(false);
-    expect(autoRes.reloading).toBe(true);
+    for (let i = 0; i < 30; i++) harpoon.update(1 / 60, false, false, muzzle, h.playerEye, forward);
+    const cable = harpoon.grapple!;
+    expect(cable.length).toBeCloseTo(20, 2);
+    harpoon.update(1 / 60, true, false, muzzle, h.playerEye, forward);
+    expect(cable.reeling).toBe(true);
+    harpoon.update(1 / 60, false, false, muzzle, h.playerEye, forward);
+    expect(harpoon.grapple).toBe(cable);
+    expect(cable.reeling).toBe(false);
+    expect(harpoon.reloading).toBe(false);
+    cable.arrived = true;
+    harpoon.update(1 / 60, true, false, muzzle, h.playerEye, forward);
+    expect(harpoon.grapple).toBeNull();
+    expect(harpoon.reloading).toBe(true);
     expect(harpoon.embeddedCount).toBe(1);
-    expect(h.playerVel.distanceTo(speedAfterReel)).toBeLessThan(1e-6);
+  });
+
+  it('follows a moving hull and waits for a held reel to hijack even at close range', () => {
+    const h = makeHarness([], -8);
+    const point = new THREE.Vector3(0, 1.7, -8);
+    const emit = vi.fn();
+    Object.assign(h.ctx, { events: { emit } });
+    Object.assign(h.ctx.enemies, { vehicles: {
+      resolveGrapple: () => ({ vehicleId: 7, point, normal: forward, localOffset: new THREE.Vector3() }),
+      grappleAnchor: (_id: number, _local: THREE.Vector3, out: THREE.Vector3) => { out.copy(point); return true; },
+    } });
+    const harpoon = new Harpoon(h.ctx);
+    harpoon.fire(origin, forward, muzzle);
+    harpoon.update(0.1, false, false, muzzle, h.playerEye, forward);
+    point.set(1, 2, -4);
+    harpoon.update(0.1, false, false, muzzle, h.playerEye, forward);
+    expect(harpoon.anchor).toEqual(point);
+    expect(harpoon.grapple?.length).toBe(8);
+    expect(emit).not.toHaveBeenCalled();
+    harpoon.update(1 / 60, true, false, muzzle, h.playerEye, forward);
+    expect(emit).toHaveBeenCalledWith('vehicle:grapple_hijack', { vehicleId: 7 });
+    expect(harpoon.ropeOut).toBe(false);
   });
 
   it('lodges into a surviving heavy/boss enemy and mutually reels enemy and player together', () => {
@@ -559,7 +566,7 @@ describe('Harpoon controller (src/weapons/harpoon.ts)', () => {
     }
     expect(harpoon.state).toBe('anchored_wall');
 
-    // Reel briefly so player has momentum.
+    h.playerVel.set(20, 6, -12);
     harpoon.update(0.1, true, false, muzzle, h.playerEye, forward);
     const momentum = h.playerVel.clone();
 
@@ -638,7 +645,7 @@ describe('Harpoon controller (src/weapons/harpoon.ts)', () => {
     harpoon.update(0.05, true, false, muzzle, h.playerEye, forward);
     expect(harpoon.state).toBe('flying');
 
-    // Release RMB mid-flight -> rope detaches, reload begins, spear keeps flying to skewer & embed.
+    // Cut mid-flight -> rope detaches, reload begins, spear keeps flying to skewer & embed.
     const cutRes = harpoon.update(1 / 60, false, true, muzzle, h.playerEye, forward);
     expect(harpoon.ropeOut).toBe(false);
     expect(cutRes.reloading).toBe(true);
@@ -680,28 +687,33 @@ describe('Gaff Weapons integration (gaff_shot, LMB untethered, RMB hold-to-reel)
     expect(r.weapons.ammo().mag).toBe(1);
     expect(r.weapons.harpoon.embeddedCount).toBe(1);
 
-    // 2) Click-and-hold RMB: plays gaff_shot, launches WITH rope, reels player once anchored until released.
-    const pushSpy = vi.fn((dv: THREE.Vector3) => {
-      r.player.velocity.add(dv);
-    });
-    r.ctx.player.push = pushSpy;
+    // Release before impact. The line must still latch, and the next press only reels.
     r.record.sounds.length = 0;
     r.input.simulate('aim', true);
     r.run(1 / 60);
     expect(r.record.sounds).toContain('gaff_shot');
     expect(r.weapons.harpoon.ropeOut).toBe(true);
 
-    // Hold RMB while harpoon flies 18 m (~0.2 s) and reels for several frames.
-    r.run(0.4);
-    expect(r.weapons.harpoon.state).toBe('anchored_wall');
-    expect(r.weapons.harpoon.reeling).toBe(true);
-    expect(pushSpy).toHaveBeenCalled();
-
-    // Release RMB: immediately cuts the rope, embeds the harpoon, and starts reloading.
     r.input.simulate('aim', false);
+    r.run(0.6);
+    expect(r.weapons.harpoon.state).toBe('anchored_wall');
+    expect(r.weapons.harpoon.reeling).toBe(false);
+    r.input.simulate('aim', true);
+    r.run(0.15);
+    expect(r.weapons.harpoon.reeling).toBe(true);
+    r.input.simulate('aim', false);
+    r.run(0.1);
+    expect(r.weapons.harpoon.reeling).toBe(false);
+    expect(r.weapons.harpoon.ropeOut).toBe(true);
+    expect(r.weapons.reloading).toBe(false);
+
+    // A held cut cannot queue a second shot when the new harpoon is ready.
+    r.input.simulate('fire', true);
     r.run(1 / 60);
     expect(r.weapons.harpoon.ropeOut).toBe(false);
-    expect(r.weapons.harpoon.reeling).toBe(false);
     expect(r.weapons.reloading).toBe(true);
+    r.run(2.4);
+    expect(r.weapons.ammo().mag).toBe(1);
+    expect(r.record.sounds.filter(id => id === 'gaff_shot')).toHaveLength(1);
   });
 });

@@ -786,11 +786,12 @@ export class Crosshair {
     const pack = s.packFed && !melee;
     const pool = pack ? s.reserve : s.mag;
     const cap = pack ? Math.max(1, s.maxReserve) : s.magSize;
-    const showMag = !hidden && !melee && !s.bottomless && (s.reloading || pool / cap <= (pack ? 0.25 : 0.33));
+    const tethered = s.weapon === 'gaff' && this.ctx.weapons?.harpoon?.ropeOut;
+    const showMag = !tethered && !hidden && !melee && !s.bottomless && (s.reloading || pool / cap <= (pack ? 0.25 : 0.33));
     this.magShown.set(showMag);
     if (showMag) this.magTick.set(s.reloading ? s.reloadProgress : pool / cap);
 
-    const dry = !melee && !s.bottomless && pool === 0 && !s.reloading;
+    const dry = !tethered && !melee && !s.bottomless && pool === 0 && !s.reloading;
     this.promptShown.set(dry && !hidden);
     if (dry) this.prompt.set(!pack && s.reserve > 0 ? 'reload' : 'no ammo');
 

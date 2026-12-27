@@ -62,7 +62,7 @@ export const COURSE = [
     'Keep going to climb over onto the top. Hold a strafe to spin and {jump} to fling off. {slide} slides down.', [-30, 3, -94]),
 
   drill('grapple', 2, [-26, 0, -81], 'Ride the Gaff cable', 'Aim at the orange ring. Hold {aim} to fire the tether and reel yourself in.',
-    'Release to cut loose and carry your momentum. {fire} launches an untethered harpoon. A tether can also pull a subject to you.', [-26, 6, -103], { ...standard, weapons: ['gaff', 'smg', 'sword'] }),
+    'Release to swing. Steer with movement keys and press {fire} to cut loose. With no line out, {fire} shoots a harpoon.', [-26, 6, -103], { ...standard, weapons: ['gaff', 'smg', 'sword'] }),
 
   drill('spring', 3, [0, 0, -155], 'Spring off a shoulder', 'Run close to the subject and tap {jump} as you reach them.',
     'Jump within one step. Springboards keep your double jump available. Chain them across a crowd.', [0, 0, -161]),

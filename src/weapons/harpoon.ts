@@ -6,10 +6,8 @@
  * - Multi-body skewer: deals 550 damage (no explosion), pierces up to 6 killed bodies along the shaft,
  *   and pins every skewered corpse onto the wall behind when the harpoon nails into a surface.
  * - Living heavy/boss enemy survival lodges the harpoon into them (`anchored_enemy`).
- * - Right-click reel (`reelHeld`):
- *   - `anchored_wall`: slings the player toward the wall anchor (~55 m/s² + upward lift) via `player.push`
- *     so `player.flung` preserves full air momentum upon release or rope cut. Auto-releases within ~2.2 m.
- *   - `anchored_enemy`: reels enemies toward the player (and pulls the player toward heavy/boss enemies too).
+ * - Tap secondary to latch a fixed-length line. Hold to winch, release to swing.
+ *   Player solves the wall/hull cable on its fixed clock. Living enemies retain their tow.
  * - Tap-to-cut (`cutTapped` / `cut()`): severs the steel rope cleanly, leaves the embedded harpoon in the wall,
  *   preserves all player momentum, and starts the next harpoon reload.
  */
@@ -17,6 +15,7 @@ import * as THREE from 'three';
 import { CG, type CorpseHit, type Ctx, type DamageInfo } from '../core/contracts';
 import { toldKill, type EnemyInstance } from '../core/gameplay';
 import type { GoreRegion } from '../characters/rig';
+import { GrappleLine } from '../player/grapple';
 import { clamp } from '../core/math';
 import { canHijackVehicles } from '../vehicles/drive/types';
 import { bodyTypeOf } from '../enemies/outpost/elite/plan';
@@ -24,7 +23,7 @@ import { bodyTypeOf } from '../enemies/outpost/elite/plan';
 export type HarpoonState = 'ready' | 'flying' | 'anchored_wall' | 'anchored_enemy' | 'anchored_vehicle';
 
 export interface HarpoonUpdateResult {
-  /** Velocity delta applied to the player this step (null when not reeling or in cosmetic mode). */
+  /** Direct impulse for a heavy enemy tow. Wall and vehicle cables are solved by Player. */
   velocityDelta: THREE.Vector3 | null;
   /** True while the winch is reloading the next harpoon after a cut or auto-release. */
   reloading: boolean;
@@ -45,18 +44,13 @@ export const HARPOON = {
   severMult: 3.2,
   /** Headshot damage multiplier. */
   headshotMult: 2,
-  /** Wall-anchor reel sling acceleration in m/s². */
-  pullAccel: 55,
-  /** Slight upward lift acceleration in m/s² while reeling toward a wall anchor. */
-  pullLift: 14,
-  /** Target sling speed cap along the rope in m/s. */
+  /** A short click on a nearby surface should latch without starting the winch. */
+  holdTime: 0.12,
+  /** Speed and lift for the two-way tug on a surviving heavy enemy. */
   pullMaxSpeed: 36,
-  /** Auto-release distance from wall anchor in meters. */
+  pullLift: 14,
+  /** Release at a floor, ceiling or locked hull. Vertical faces stay attached until contact. */
   pullMinDist: 2.2,
-  /** High-speed reel acceleration when slingshotting into a moving enemy vehicle to hijack it. */
-  vehiclePullAccel: 78,
-  /** Target sling speed cap when reeling onto a moving enemy vehicle in m/s. */
-  vehiclePullMaxSpeed: 46,
   /** Distance from a grappled enemy vehicle hull at which grapple-hijack triggers automatically. */
   vehicleHijackDist: 5.8,
   /** Reel speed for regular living enemies pulled toward the player in m/s. */
@@ -80,11 +74,11 @@ export const HARPOON = {
   /** Reload duration in seconds after cutting/detaching the steel rope. */
   reloadTime: 1.9,
   /** Lengthwise segments on the 3D steel rope mesh. */
-  ropeSegments: 16,
+  ropeSegments: 96,
   /** Radial sides on the 3D steel rope cylinder. */
   ropeRadialSides: 6,
   /** Visual radius of the steel rope in meters. */
-  ropeRadius: 0.011,
+  ropeRadius: 0.016,
   /** Maximum catenary sag in meters when the rope is slack. */
   ropeSagMax: 1.6,
   /** Spacing in meters between stacked skewered bodies pinned along the harpoon shaft. */
@@ -130,7 +124,7 @@ interface EmbeddedHarpoon {
   until: number;
 }
 
-/** An untethered harpoon in free flight (LMB fire, or a tethered shot released mid-flight). */
+/** An untethered harpoon in free flight (LMB fire, or a tethered shot cut mid-flight). */
 interface FreeSpear {
   active: boolean;
   source: string;
@@ -325,6 +319,13 @@ export class Harpoon {
   private reelTickTimer = 0;
   private clock = 0;
   private ropeTension = 0;
+  private latchTime = 0;
+  private readonly line = new GrappleLine();
+
+  get grapple(): GrappleLine | null {
+    return !this.cosmetic && (this._state === 'anchored_wall' || this._state === 'anchored_vehicle')
+      ? this.line : null;
+  }
 
   private readonly hitEnemyUids = new Set<number>();
   private readonly sweptHits: SweptHitSlot[] = [];
@@ -470,7 +471,7 @@ export class Harpoon {
 
   /**
    * Launch a harpoon.
-   * - `tethered = true` (RMB click-and-hold): launches the single tethered harpoon with 3D steel rope;
+   * - `tethered = true` (RMB tap or hold): launches the single tethered harpoon with 3D steel rope;
    *   returns false if a tethered harpoon is already out or reloading.
    * - `tethered = false` (LMB regular fire): launches an untethered free-flight harpoon that skewers
    *   and pins bodies to walls without attaching a rope or blocking reloads.
@@ -504,7 +505,7 @@ export class Harpoon {
     this.flown = 0;
     this.flightElapsed = 0;
     this.reelTickTimer = 0;
-    this.ropeTension = 0.25;
+    this.latchTime = 0;
 
     this.originPos.copy(origin);
     this.pos.copy(origin);
@@ -562,14 +563,20 @@ export class Harpoon {
     }
 
     if (this._state === 'flying') {
+      this.flightElapsed += dt;
       this.stepFlight(dt);
-    } else if (this._state === 'anchored_wall') {
+      if (this.grapple) this.line.attach(this.anchorPos, eye, this.state === 'anchored_vehicle');
+    } else if (this.ropeOut) {
+      this.latchTime += dt;
+    }
+    const winch = reelHeld && this.flightElapsed + this.latchTime >= HARPOON.holdTime;
+    if (this._state === 'anchored_wall') {
       this.retryPendingPins();
-      this.stepWallGrapple(dt, reelHeld, eye);
+      this.stepGrapple(dt, winch, eye);
     } else if (this._state === 'anchored_enemy') {
-      this.stepEnemyGrapple(dt, reelHeld, eye);
+      this.stepEnemyGrapple(dt, winch, eye);
     } else if (this._state === 'anchored_vehicle') {
-      this.stepVehicleGrapple(dt, reelHeld, eye);
+      this.stepVehicleGrapple(dt, winch, eye);
     }
 
     this.syncVisuals(muzzle);
@@ -680,7 +687,6 @@ export class Harpoon {
         this.anchorPos.copy(vh.point);
         this.anchorNormal.copy(vh.normal);
         this._state = 'anchored_vehicle';
-        this.ropeTension = 0.72;
         if (!this.cosmetic) {
           this.ctx.fx?.sparks?.(vh.point, vh.normal, 18, 0xffd066);
           this.ctx.audio?.play('metal_clang', { position: vh.point, volume: 1.0, pitch: 0.92 });
@@ -694,7 +700,6 @@ export class Harpoon {
       this.anchorPos.copy(wall.point);
       this.anchorNormal.copy(wall.normal);
       this._state = 'anchored_wall';
-      this.ropeTension = 0.55;
 
       if (!this.cosmetic) {
         this.pinSkeweredToWall();
@@ -708,8 +713,6 @@ export class Harpoon {
 
     this.pos.addScaledVector(this.stepDir, stepDist);
     this.flown += stepDist;
-    this.flightElapsed += dt;
-    this.ropeTension = clamp(this.ropeTension * 0.9, 0.12, 1);
 
     if (this.flown >= HARPOON.maxRange || this.flightElapsed >= HARPOON.flightLife) {
       this.detach(true);
@@ -874,52 +877,23 @@ export class Harpoon {
   }
 
   // -------------------------------------------------------------------------------------------
-  // Grapple reeling (wall anchor & living enemy anchor)
+  // Grapple reeling (wall, vehicle and living enemy anchors)
   // -------------------------------------------------------------------------------------------
 
-  private stepWallGrapple(dt: number, reelHeld: boolean, eye: THREE.Vector3): void {
-    if (!reelHeld) {
-      this.ropeTension = Math.max(0, this.ropeTension - dt * 3.5);
+  private stepGrapple(dt: number, winch: boolean, eye: THREE.Vector3): void {
+    if (this.cosmetic) {
+      this.ropeTension = 1;
       return;
     }
-
-    this._reeling = true;
-    this.ropeTension = Math.min(1, this.ropeTension + dt * 8);
-
-    if (this.cosmetic) return;
-
-    const toAnchor = this.tmpA.subVectors(this.anchorPos, eye);
-    const dist = toAnchor.length();
-    if (dist <= HARPOON.pullMinDist) {
-      // Auto-release cleanly near the wall while preserving all accumulated grapple velocity.
-      this.leaveEmbedded(this.anchorPos, this.embedDir);
-      this.ctx.audio?.play('reload_bolt', { position: eye, volume: 0.7, pitch: 1.25 });
-      this.detach(true);
+    const dist = eye.distanceTo(this.anchorPos);
+    if (this.line.arrived || (winch && dist <= HARPOON.pullMinDist
+      && (this.line.vehicle || Math.abs(this.anchorNormal.y) > 0.5))) {
+      this.cut();
       return;
     }
-
-    const pullDir = toAnchor.divideScalar(dist);
-    const player = this.ctx.player;
-    const currentAlong = player ? player.velocity.dot(pullDir) : 0;
-    const accelStep = currentAlong < HARPOON.pullMaxSpeed
-      ? Math.min(HARPOON.pullAccel * dt, HARPOON.pullMaxSpeed - currentAlong)
-      : 0;
-
-    this.outDelta.copy(pullDir).multiplyScalar(accelStep);
-
-    // Slight upward lift on horizontal/upward pulls for an arcing kinetic sling.
-    if (pullDir.y > -0.65) {
-      const currentVy = player ? player.velocity.y : 0;
-      const liftScale = clamp(1 - Math.max(0, currentVy) / 14, 0, 1);
-      this.outDelta.y += HARPOON.pullLift * liftScale * dt;
-    }
-
-    if (player) {
-      // Player.push sets `flung = true`, so air drag is skipped and full momentum carries after release/cut.
-      player.push(this.outDelta);
-    }
-    this.outResult.velocityDelta = this.outDelta;
-    this.tickReelSound(dt, eye);
+    this.line.reeling = this._reeling = winch;
+    this.ropeTension = winch ? 1 : 1 - clamp((this.line.length - dist) / 2, 0, 1);
+    if (winch) this.tickReelSound(dt, eye);
   }
 
   private stepEnemyGrapple(dt: number, reelHeld: boolean, eye: THREE.Vector3): void {
@@ -1015,52 +989,16 @@ export class Harpoon {
     }
 
     this.pos.copy(this.anchorPos);
-    const toAnchor = this.tmpA.subVectors(this.anchorPos, eye);
-    const dist = toAnchor.length();
-
-    // A locked hull remains a moving grapple anchor. Release at the hull like a wall.
-    const canHijack = canHijackVehicles(this.ctx);
-    if (!canHijack && reelHeld && dist <= HARPOON.pullMinDist) {
-      this.detach(true);
-      return;
-    }
-    const wantsHijack = canHijack && !this.cosmetic && (
-      dist <= HARPOON.vehicleHijackDist
-      || (reelHeld && dist <= HARPOON.vehicleHijackDist + 3.2 && Boolean(this.ctx.input?.pressed?.('interact')))
-    );
-    if (wantsHijack) {
-      const targetId = this.anchoredVehicleId;
+    this.line.track(this.anchorPos, dt);
+    // A helicopter can carry a hanging player right past its doors without forcing a takeover.
+    if (reelHeld && !this.cosmetic && canHijackVehicles(this.ctx)
+      && eye.distanceTo(this.anchorPos) <= HARPOON.vehicleHijackDist) {
+      const vehicleId = this.anchoredVehicleId;
       this.detach(false);
-      this.ctx.events?.emit?.('vehicle:grapple_hijack', { vehicleId: targetId });
+      this.ctx.events?.emit?.('vehicle:grapple_hijack', { vehicleId });
       return;
     }
-
-    if (!reelHeld) {
-      this.ropeTension = Math.max(0.25, this.ropeTension - dt * 3.5);
-      return;
-    }
-
-    this._reeling = true;
-    this.ropeTension = Math.min(1, this.ropeTension + dt * 9);
-    if (this.cosmetic || dist < 1e-4) return;
-
-    const pullDir = toAnchor.divideScalar(dist);
-    const player = this.ctx.player;
-    const currentAlong = player ? player.velocity.dot(pullDir) : 0;
-    const accelStep = currentAlong < HARPOON.vehiclePullMaxSpeed
-      ? Math.min(HARPOON.vehiclePullAccel * dt, HARPOON.vehiclePullMaxSpeed - currentAlong)
-      : 0;
-
-    this.outDelta.copy(pullDir).multiplyScalar(accelStep);
-    if (pullDir.y > -0.6) {
-      const currentVy = player ? player.velocity.y : 0;
-      const liftScale = clamp(1 - Math.max(0, currentVy) / 18, 0, 1);
-      this.outDelta.y += (HARPOON.pullLift + 6) * liftScale * dt;
-    }
-
-    if (player) player.push(this.outDelta);
-    this.outResult.velocityDelta = this.outDelta;
-    this.tickReelSound(dt, eye);
+    this.stepGrapple(dt, reelHeld, eye);
   }
 
   private tickReelSound(dt: number, eye: THREE.Vector3): void {
@@ -1099,7 +1037,7 @@ export class Harpoon {
   }
 
   // -------------------------------------------------------------------------------------------
-  // Untethered free-flight harpoons (LMB regular fire & mid-flight RMB release)
+  // Untethered free-flight harpoons (LMB regular fire & mid-flight cut)
   // -------------------------------------------------------------------------------------------
 
   private allocFreeSlot(): FreeSpear {
@@ -1372,7 +1310,8 @@ export class Harpoon {
 
     this.ropeGeo = buildRopeGeometry(HARPOON.ropeSegments, HARPOON.ropeRadialSides);
     this.ropeMat = new THREE.MeshStandardMaterial({
-      color: 0x8b959e,
+      color: 0xb5c8d4,
+      emissive: 0x334550,
       metalness: 0.82,
       roughness: 0.36,
     });
@@ -1503,7 +1442,12 @@ export class Harpoon {
     this.tmpRight.crossVectors(tangent, refUp).normalize();
     this.tmpUp.crossVectors(this.tmpRight, tangent).normalize();
 
-    const slack = clamp(1 - this.ropeTension, 0, 1);
+    // A helix pays out from the muzzle. On impact a wave of tension runs from the
+    // shackle back to the gun, with the last turn gone in a tenth of a second.
+    const flying = this._state === 'flying';
+    const coil = flying || this.latchTime < 0.11;
+    const turns = Math.min(7, dist / 3.6);
+    const slack = flying ? 0 : clamp(1 - this.ropeTension, 0, 1);
     const sag = Math.min(HARPOON.ropeSagMax, dist * 0.045) * slack;
     const segs = HARPOON.ropeSegments;
     const sides = HARPOON.ropeRadialSides;
@@ -1513,9 +1457,14 @@ export class Harpoon {
     for (let s = 0; s <= segs; s++) {
       const t = s / segs;
       const drop = 4 * t * (1 - t) * sag;
-      const cx = start.x + span.x * t;
-      const cy = start.y + span.y * t - drop;
-      const cz = start.z + span.z * t;
+      const wave = flying ? 1 : clamp((1 - t * 0.65 - this.latchTime / 0.11) / 0.35, 0, 1);
+      const amplitude = coil ? Math.min(0.54, dist * 0.07) * Math.sin(Math.PI * t) * wave : 0;
+      const phase = (turns * t - (this.flightElapsed + this.latchTime) * 5) * Math.PI * 2;
+      const x = amplitude ? Math.cos(phase) * amplitude : 0;
+      const y = amplitude ? Math.sin(phase) * amplitude : 0;
+      const cx = start.x + span.x * t + this.tmpRight.x * x + this.tmpUp.x * y;
+      const cy = start.y + span.y * t + this.tmpRight.y * x + this.tmpUp.y * y - drop;
+      const cz = start.z + span.z * t + this.tmpRight.z * x + this.tmpUp.z * y;
 
       for (let r = 0; r < sides; r++) {
         const c = this.cosTable[r]!;

@@ -326,6 +326,8 @@ export interface KatanaSlashIndicator {
 }
 
 export interface WeaponSystem extends GameSystem {
+  /** The body solves a latched cable on its fixed movement clock. */
+  readonly harpoon?: Pick<import('../weapons/harpoon').Harpoon, 'grapple' | 'ropeOut' | 'state'>;
   readonly katanaSheath?: { bloody: boolean };
   /**
    * The kick flight tracker (weapons/melee/kickFlight.ts) is following this body now: a man this screen's kick threw (`char`)
