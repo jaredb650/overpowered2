@@ -60,8 +60,8 @@ are a squad of two (`SNIPER_PAIR`, `isSniperPair`). `pairSnipers` takes any snip
 men, so the head count holds. Endless Humans, Overtime, Rooftop, Proving Ground, Defense and Endless War all send pairs; the Commander's
 `snipers` and `smoke` answers are pairs too. The missions and The Crucible have pairs too (below). **Only the Elites' own sniper is as he was written.**
 
-- **The two snipers** (`Variants.pickSniper`): the Deadeye, and from round 5 the Heavy Sniper 40 % of the time. The rag suit is only seen in
-  the missions and the Crucible (owner: "the ghillie look is meh").
+- **The two snipers** (`Variants.pickSniper`): the Deadeye, and from round 5 the Heavy Sniper 40 % of the time. The rag suit is gone
+  (owner: "the ghillie look is meh"), but for a man whose models are not in yet.
 - **The Spotter** is a trooper to everything that asks (`base: 'trooper'`): olive plate, field glasses on his helmet, the scope and tripod on his
   back, a heavy rifle. `escortBehaviour` keeps him 1.5 m from the sniper: beside him, behind him where it is narrow, and in front only with
   the player inside 17 m. The sniper slows for him at 5 m and waits at 9.

@@ -99,7 +99,7 @@ function stepBot(
         clearSquads([
           ['t2_guards', 3],
           ['t2_heavy', 2],
-          ['t2_sniper', 1],
+          ['t2_sniper', 2],
           ['sky_chopper', 1],
         ]);
       }
