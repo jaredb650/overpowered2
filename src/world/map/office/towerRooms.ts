@@ -173,7 +173,8 @@ const REFURB: Floor = (b, s, y) => {
   studs(b, -15.9, -10.9, -12.2, -10.9, y); studs(b, -9.8, -10.9, -4.6, -10.9, y); studs(b, -18, -9.9, -18, -6.6, y); studs(b, -23.9, -13.9, -20.6, -13.9, y);
   boards(b, -6.4, y, -8.6, 0.12, 1.1); boards(b, -24.6, y, -9.1, 1.5, 0.92); boards(b, -20.4, y, -16.3, 0, 0.56);
   trestle(b, -11, y, -8.4, 0.3); trestle(b, -26.1, y, -15.6, E);
-  steps(b, -16.6, y, -8.6, 0.7); steps(b, -21, y, -8.2, -0.5);
+  // Clear from the west window to the south one: that is the way up the outside (climbs.ts).
+  steps(b, -7.6, y, -10, 0.7); steps(b, -20.6, y, -7.2, -0.5);
   cartons(b, -5.1, y, -13.3, W, 3); cartons(b, -27.2, y, -7, E, 2);
   // Bare tubes on their flex, wires out of the ceiling, dust sheets, an open bag of plaster by the bucket.
   for (const [x, z] of [[-14, -8.6], [-8, -8.8], [-23.4, -10], [-23.4, -16.2]] as const) tube(b, x, y + 3.5, z, 0.2, 1.4, 'lampWarm');

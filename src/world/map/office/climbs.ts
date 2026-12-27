@@ -8,8 +8,8 @@
  *   level 9    a balcony  ->  a wall run east round the corner  ->  a balcony  ->  a pipe
  *   level 10   a balcony  ->  three rails up the blind bay, a leap each  ->  over the parapet
  *
- * Under both wall runs is a ledge: whoever drops off the glass catches it, and whoever will not run it can go hand over hand.
- * office-tower.test.ts flies every link of it with the real Player.
+ * Under both wall runs is a ledge: whoever drops off the glass comes down on it, and whoever will not run it can edge along it
+ * and round the corner. office-tower.test.ts flies every link of it with the real Player.
  */
 import * as THREE from 'three';
 import { FACE } from '../../kit/geo';
@@ -27,7 +27,7 @@ const OUT = 0.34, THICK = 0.2;
 /** A pipe up face `f` at `u`, from `y0` to `y1`; a ledge along it from `u0` to `u1` with its top at `y`; a steel balcony the same way. */
 export interface Pipe { face: Face; u: number; y0: number; y1: number }
 export interface Ledge { face: Face; u0: number; u1: number; y: number; rail?: boolean; /** A deck with a louvred screen across its far end: what stops a wall run over it. */ screen?: boolean; /** How far a deck stands out from the wall's line. */ deep?: number }
-/** Under the windows, on the band of cladding over floor `n`'s edge: too narrow to stand on. */
+/** Under the windows, on the band of cladding over floor `n`'s edge: a boot wide. */
 const SILL = (n: number): number => towerY(n);
 /** Where the ledges round a corner meet: past the face by this much. */
 const CORNER = T_OUT / 2 + OUT;
@@ -39,14 +39,15 @@ export const ROUTE: { pipes: readonly Pipe[]; ledges: readonly Ledge[]; decks: r
     { face: 'e', u: -10, y0: towerY(9) + 0.5, y1: towerY(10) + 0.12 },
   ],
   decks: [
-    { face: 's', u0: -19.8, u1: -16.58, y: towerY(5) }, { face: 'w', u0: -10.95, u1: -6.7, y: towerY(5), screen: true, deep: 1.9 },
-    { face: 'w', u0: -13.7, u1: -10.58, y: towerY(7) }, { face: 's', u0: -15.45, u1: -12.4, y: towerY(7), deep: 2.7 },
-    { face: 's', u0: -19.8, u1: -16.58, y: towerY(9) }, { face: 'e', u0: -10.95, u1: -6.7, y: towerY(9), screen: true, deep: 1.9 },
-    { face: 'e', u0: -13.7, u1: -10.58, y: towerY(10) },
+    { face: 's', u0: -19.8, u1: -17, y: towerY(5) }, { face: 'w', u0: -10.95, u1: -6.7, y: towerY(5), screen: true, deep: 1.9 },
+    { face: 'w', u0: -13.7, u1: -11.05, y: towerY(7) }, { face: 's', u0: -15.45, u1: -12.4, y: towerY(7), deep: 2.7 },
+    { face: 's', u0: -19.8, u1: -17, y: towerY(9) }, { face: 'e', u0: -10.95, u1: -6.7, y: towerY(9), screen: true, deep: 1.9 },
+    // The last one runs on under the blind bay: its rails are a jump straight up from the end of it.
+    { face: 'e', u0: -16.4, u1: -11.05, y: towerY(10) },
   ],
   ledges: [
     { face: 's', u0: TOWER.x0 - CORNER, u1: -20.3, y: SILL(5) }, { face: 'w', u0: -6.7, u1: TOWER.z1 + CORNER, y: SILL(5) },
-    { face: 's', u0: -15.6, u1: TOWER.x1 + CORNER, y: SILL(9) }, { face: 'e', u0: -6.7, u1: TOWER.z1 + CORNER, y: SILL(9) },
+    { face: 's', u0: -14.8, u1: TOWER.x1 + CORNER, y: SILL(9) }, { face: 'e', u0: -6.7, u1: TOWER.z1 + CORNER, y: SILL(9) },
     ...[2.45, 4.65, 6.85].map(h => ({ face: 'e' as const, u0: -17.4, u1: -14.6, y: towerY(10) + h, rail: true })),
   ],
 };
@@ -77,7 +78,7 @@ const on = (face: Face, u: number, d: number): { x: number; z: number; nx: numbe
   return f.axis === 'x' ? { x: u, z: at, nx: 0, nz: f.out } : { x: at, z: u, nx: f.out, nz: 0 };
 };
 
-/** A string course to shimmy along; or, on the blind bay, a steel rail on brackets. */
+/** A string course to edge along; or, on the blind bay, a steel rail on brackets. */
 function ledge(b: Builder, l: Ledge): void {
   const { g, k } = b, a = on(l.face, l.u0, 0.2), c = on(l.face, l.u1, T_OUT / 2 + OUT), x0 = Math.min(a.x, c.x), x1 = Math.max(a.x, c.x), z0 = Math.min(a.z, c.z), z1 = Math.max(a.z, c.z);
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, hx = (x1 - x0) / 2, hz = (z1 - z0) / 2, y = l.y;
@@ -114,9 +115,9 @@ function balcony(b: Builder, l: Ledge): void {
       k.beam(w.x, y - 1, w.z, o.x, y - 0.1, o.z, 0.035, 0.035, 'steelDark');
     }
     if (l.screen) {
-      const s0 = on(l.face, l.u0 - 0.06, T_OUT / 2 + SKIN), s1 = on(l.face, l.u0 + 0.06, deep), h = 2.4;
+      const s0 = on(l.face, l.u0 - 0.06, T_OUT / 2 + SKIN), s1 = on(l.face, l.u0 + 0.06, deep), h = 4.1;
       const sx = (s0.x + s1.x) / 2, sz = (s0.z + s1.z) / 2, ax = Math.abs(s1.x - s0.x) / 2, az = Math.abs(s1.z - s0.z) / 2;
-      b.solid(sx - ax, y - 0.1, sz - az, sx + ax, y + h, sz + az, 'metal', false);
+      k.noClimb(() => k.physics.markRunStop?.(k.collide(sx, y + h / 2 - 0.05, sz, ax, h / 2 + 0.05, az, 'metal', false)));
       for (let v = 0.12; v < h - 0.05; v += 0.17) g.use('paintWhite').tint(0.3, 0.38, 0.4).box(sx, y + v, sz, ax - 0.005, 0.06, az - 0.005, FACE.all);
       for (const e of [-1, 1]) g.use('steelDark').tint(0.36).box(sx + (along ? 0 : e * (ax - 0.03)), y + h / 2, sz + (along ? e * (az - 0.03) : 0), along ? 0.07 : 0.03, h / 2, along ? 0.03 : 0.07);
       g.use('paintWhite').tint(...GOLD).box(sx, y + h - 0.04, sz, ax + 0.012, 0.04, az + 0.012);
@@ -131,7 +132,7 @@ function balcony(b: Builder, l: Ledge): void {
 
 /** The pipes and ledges of the tower's outside. */
 function tower(b: Builder): void {
-  for (const [i, p] of ROUTE.pipes.entries()) { const q = on(p.face, p.u, T_OUT / 2 + 0.17); downpipe(b, q.x, q.z, q.nx, q.nz, p.y0, p.y1, i < 3, 0.34); }
+  for (const [i, p] of ROUTE.pipes.entries()) { const q = on(p.face, p.u, T_OUT / 2 + 0.17); downpipe(b, q.x, q.z, q.nx, q.nz, p.y0, p.y1, i < 3, 0.39); }
   for (const l of ROUTE.ledges) ledge(b, l);
   for (const l of ROUTE.decks) balcony(b, l);
 }

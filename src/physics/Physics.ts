@@ -78,6 +78,7 @@ export class Physics implements PhysicsSystem {
   gravityY = GRAVITY;
 
   private surfaces = new Map<number, SurfaceKind>();
+  private readonly runStops = new Set<number>();
   private noClimb = new Set<number>();
   private accumulator = 0;
   private ray!: RAPIER.Ray;
@@ -223,6 +224,14 @@ export class Physics implements PhysicsSystem {
 
   climbable(collider: RAPIER.Collider | null): boolean {
     return !collider || !this.noClimb.has(collider.handle);
+  }
+
+  markRunStop(collider: RAPIER.Collider): void {
+    this.runStops.add(collider.handle);
+  }
+
+  runnable(collider: RAPIER.Collider | null): boolean {
+    return !collider || !this.runStops.has(collider.handle);
   }
 
   /** Call after creating static geometry so queries see it before the first step. */

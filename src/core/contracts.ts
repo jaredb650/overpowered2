@@ -486,6 +486,9 @@ export interface PhysicsSystem extends GameSystem {
   markNoClimb(collider: RAPIER.Collider): void;
   /** False for a collider marked "no climb". */
   climbable(collider: RAPIER.Collider | null): boolean;
+  /** Marks a static collider the end of a wall run: a louvre or a mesh across it. The run does not turn the corner on to it. */
+  markRunStop?(collider: RAPIER.Collider): void;
+  runnable?(collider: RAPIER.Collider | null): boolean;
   /** Applies a radial impulse to every dynamic body in range (ragdolls, gibs, debris). */
   radialImpulse(center: THREE.Vector3, radius: number, strength: number): void;
   /**

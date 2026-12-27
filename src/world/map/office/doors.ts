@@ -29,7 +29,7 @@ const STOP = Math.PI / 2, LOOSE = 2;
 const HIT = 1, BLAST = 2, KICK = 3;
 const layouts = new Map<string, Cells>();
 /** Steel: what a spot takes before it is torn out, and what shakes the catch free (a kick is 1). */
-const TOUGH = 92, CATCH = 2;
+const TOUGH = 92, CATCH = 1.75;
 /** Radians a hatch may swing: from shut, up past its balance, to lying on the car's roof. And what throws it over, rad/s. */
 const HATCH_STOP = 2.7, OVER = 7.4;
 /** Marks of single rounds kept on all the steel there is. */
@@ -560,11 +560,11 @@ export class OfficeDoors {
     if (before[LIGHT] && !next[LIGHT]) {
       l.crazes.length = 0;
       point.set(d.width / 2, (d.height + F.foot - F.top) / 2, 0).applyQuaternion(l.rotation).add(l.pivot);
-      const size = new V(d.width / 2 - F.side, (d.height - F.foot - F.top) / 2, GLASS / 2);
-      this.ctx.fx?.glassBreak?.(point.clone(), l.rotation, size, at);
       this.ctx.events?.emit?.('world:glassBreak', { position: at });
       this.sound(l, 'door_split', at);
-      for (let i = 0; i < 6; i++) this.fx.burst(new V(d.width * (0.2 + 0.6 * noise(i + l.slot)), F.foot + (i + 0.5) / 6 * (d.height - F.foot - F.top), 0).applyQuaternion(l.rotation).add(l.pivot), impulse, d.floor, blast ? 1.5 : 0.9, false, 'glass');
+      // No shards: thousands of blunt dice, from its head to its foot, that drop more than they fly.
+      for (let i = 0; i < 9; i++) this.fx.burst(new V(d.width * (0.15 + 0.7 * noise(i * 3 + l.slot)), F.foot + (i + 0.5) / 9 * (d.height - F.foot - F.top), 0).applyQuaternion(l.rotation).add(l.pivot), impulse, d.floor, blast ? 1.8 : 1.4, false, 'glass');
+      this.ctx.fx?.haze?.(point, impulse, 1.1);
     }
     if (l.count) return;
     for (const p of frame(d.width, d.height).slice(0, 4)) {
@@ -644,7 +644,8 @@ export class OfficeDoors {
     if (left < supported.length * (d.make === 'lift' ? 0.5 : 0.3)) supported.fill(0);
     const strike = pack(direction, kind, force);
     if (d.make === 'lift') return this.finish(l, supported, x, y, strike, false);
-    if (!was) d.shock += kind === KICK ? 1.05 : kind === BLAST ? radius * 2.4 : (force / 60) * clamp(1.1 - Math.hypot(x - d.width, y - (d.make === 'hatch' ? d.height / 2 : 1.12)) / 0.42, 0, 1);
+    // A hatch is small and light, and lies on its catch: a round anywhere on it jolts that. On a door it has to land near it.
+    if (!was) d.shock += kind === KICK ? 1.05 : kind === BLAST ? radius * 2.4 : (force / 60) * clamp(1.1 - Math.hypot(x - d.width, y - (d.make === 'hatch' ? d.height / 2 : 1.12)) / 0.42, d.make === 'hatch' ? 0.35 : 0, 1);
     const breach = !supported[l.latch] || d.shock >= (d.make === 'hatch' ? CATCH * 0.45 : CATCH);
     if (breach && !was) supported[l.latch] = 0;
     // Shot off its catch from below a hatch goes right over.

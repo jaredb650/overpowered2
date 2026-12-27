@@ -63,7 +63,7 @@ function dustMaterial(): THREE.ShaderMaterial {
   });
 }
 
-const MAX_CHIPS = 520, MAX_DUST = 96, MAX_BOARDS = 32;
+const MAX_CHIPS = 1100, MAX_DUST = 96, MAX_BOARDS = 32;
 
 /** Big pieces keep the actual broken outline and finish on a Rapier body. Finer debris uses two bounded draws. */
 export class DoorFx {
@@ -111,7 +111,7 @@ export class DoorFx {
     const bits = CHIPS[of], n = Math.round((blast ? 2.85 : 1) * bits.count * force), puffs = Math.round(bits.puffs * (blast ? 2.5 : 1));
     for (let i = 0; i < n + puffs; i++) {
       const dust = i >= n, fleck = this.particles[dust ? MAX_CHIPS + this.puff++ % MAX_DUST : this.chip++ % MAX_CHIPS]!;
-      const sign = this.rand() < 0.42 ? -1 : 1, spread = blast ? 0.68 : 0.085;
+      const sign = this.rand() < 0.42 ? -1 : 1, spread = blast ? 0.68 : of === 'glass' ? 0.7 * Math.min(1, force) : 0.085;
       const size = this.rand() ** 2;
       fleck.p.copy(at).addScaledVector(normal, sign * 0.064);
       fleck.p.x += (this.rand() - 0.5) * spread;

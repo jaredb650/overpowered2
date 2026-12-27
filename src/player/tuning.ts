@@ -244,6 +244,8 @@ export const MOVE = {
   /** Sine of how far the keys must steer into the wall, least and most: about 9 to 58 degrees. */
   wallRunWishMin: 0.15,
   wallRunWishMax: 0.85,
+  /** With the strafe key held into the wall there is no most, as long as the view is turned to the wall by less than this (sine): 37 degrees. */
+  wallRunLookIn: 0.6,
   /** Cosine of the widest angle between the keys and the body's direction: about 50 degrees. */
   wallRunWishAlong: 0.64,
   /** The wall must carry on this far ahead. Door jambs, pillars and crate ends are not walls. */
@@ -260,6 +262,8 @@ export const MOVE = {
   wallLaneMin: 1.3,
   /** The fastest the body is moved over into another lane, m/s. */
   wallLaneRate: 9,
+  /** A rib on a wall (a column between windows) no deeper than this is stepped out past in the air. Met as a corner it threw the body off. */
+  ribSlip: 0.25,
   /** A gap in the wall (a doorway, a broken window) up to this wide is run across. */
   wallRunGap: 2.8,
   /** The run goes where the view goes: up at this much looking up `wallRunLookFull` radians, and down at the most looking down. */

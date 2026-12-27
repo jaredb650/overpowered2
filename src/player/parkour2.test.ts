@@ -22,7 +22,7 @@ const HEAD = 7.8;
 const LOW_HEAD = 6.6;
 const LANE = {
   window: 0, low: 20, open: 40, ledge: 60, stack: 80, runwall: 100,
-  pipe3: 200, pipe6: 210, pipe8: 220, wide: 230, noclimb: 240, crate: 250, kick: 280, deck: 300,
+  pipe3: 200, pipe6: 210, pipe8: 220, wide: 230, noclimb: 240, crate: 250, kick: 280, deck: 300, ribs: 320, stop: 335, strapped: -30,
 } as const;
 
 const colliders: Record<string, RAPIER.Collider> = {};
@@ -79,6 +79,16 @@ function build(physics: Physics): void {
   // A 3.7 m post 0.35 m in front of a 4 m deck.
   span(LANE.deck - 4, 0, FACE - 6, LANE.deck + 4, 4, FACE);
   span(LANE.deck - 0.15, 0, FACE + 0.35, LANE.deck + 0.15, 3.7, FACE + 0.65);
+
+  // An office front to run along, on the left: columns 0.7 m wide every 4 m stand 0.2 m proud of the glass between them.
+  span(LANE.ribs - 2, 0, -60, LANE.ribs - 1, 9, 5);
+  for (let z = 2; z > -60; z -= 4) span(LANE.ribs - 1, 0, z - 0.35, LANE.ribs - 0.8, 9, z + 0.35);
+  // A plain wall with a louvred screen standing out across it.
+  span(LANE.stop - 2, 0, -60, LANE.stop - 1, 9, 5);
+  physics.markRunStop(span(LANE.stop - 1, 0, -20.06, LANE.stop + 0.6, 6, -19.94));
+  // A drainpipe strapped to a thick wall, 0.3 m off it.
+  span(LANE.strapped - 4, 0, FACE - 2, LANE.strapped + 4, 9, FACE);
+  span(LANE.strapped - 0.08, 0, FACE + 0.22, LANE.strapped + 0.08, 9.2, FACE + 0.38);
 }
 
 let game: HeadlessGame;
@@ -372,6 +382,40 @@ describe('ledges in general', () => {
     }
     expect(ran).toBe(true);
   });
+
+  /** Runs down a wall on the left, `off` from it, the look `turn` radians to it, and jumps with A held at `z`. */
+  function runAlong(x: number, off: number, turn: number, z: number): void {
+    stand(x - 1 + 0.45 + off, 2);
+    game.input.simulate('forward', true);
+    game.player.yaw = turn;
+    stepUntil(() => game.player.position.z < z, 2);
+    game.input.simulate('left', true);
+    press('jump');
+  }
+
+  it('a wall with columns standing out of it is one wall: the run starts and carries on past them, never thrown off by an edge', () => {
+    const p = game.player;
+    for (const off of [0.03, 0.22, 0.4]) for (const turn of [0, 0.1, 0.25]) for (const z of [-0.4, -1.2, -2, -2.8, -3.6]) {
+      runAlong(LANE.ribs, off, turn, z);
+      const how = `${off} m off, look ${turn}, jump at ${z}`;
+      let ran = false;
+      expect(stepUntil(() => { expect(p.velocity.x, how).toBeLessThan(2.5); ran ||= p.wallRunning; return ran; }, 0.8), how).toBe(true);
+      const from = p.position.z;
+      step(70);
+      expect(p.wallRunning, how).toBe(true);
+      expect(from - p.position.z, how).toBeGreaterThan(6.5);
+      expect(p.isPenetrating()).toBe(false);
+    }
+  });
+
+  it('a screen across the wall ends the run: down beside it, not round on to it', () => {
+    const p = game.player;
+    runAlong(LANE.stop, 0.1, 0.1, -6);
+    expect(stepUntil(() => p.wallRunning, 0.8)).toBe(true);
+    expect(stepUntil(() => p.grounded, 3)).toBe(true);
+    expect(p.position.z).toBeGreaterThan(-20);
+    expect(p.position.z).toBeLessThan(-14);
+  });
 });
 
 describe('pipes and narrow columns', () => {
@@ -398,6 +442,15 @@ describe('pipes and narrow columns', () => {
       }
       expect(piped).toBe(false);
     }
+  });
+
+  it('knows a pipe strapped to a wall for a pipe, and goes up it to its top', () => {
+    stand(LANE.strapped, FACE + 1.7);
+    game.input.simulate('forward', true);
+    step(2);
+    press('jump');
+    expect(stepUntil(() => game.player.pipeClimbing, 1)).toBe(true);
+    expect(stepUntil(() => game.player.position.y > 8.9, 4)).toBe(true);
   });
 
   it('climbs with W, both hands on it; holds still with the gun out; slides with S and fast with Crouch to the ground', () => {

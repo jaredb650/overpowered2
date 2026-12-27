@@ -21,7 +21,7 @@ import {
   airSteer, approachVector, clipVelocity, moveToward, quakeAccelerate, redirectOntoPlane, rotateToward, slamBounceSpeed,
   softLimit,
 } from './moveMath';
-import { ParkourProbe } from './probe';
+import { type Lane, ParkourProbe } from './probe';
 import { MOVE as T } from './tuning';
 import { isGuest } from '../core/coop';
 import { bossHit } from '../weapons/data';
@@ -2209,6 +2209,7 @@ export class Player implements PlayerSystem {
   /** A wall run is a decision. Every test here is something a brush against a wall in a corridor does not do. */
   private canWallRun(n: THREE.Vector3): boolean {
     if (this.grounded || this.slamming || this.wallRunning || this.slideHeld || this.fwd <= 0 || this.noWallT > 0) return false;
+    if (this.ctx.physics.runnable?.(this.hit.collider) === false) return false;
     if (this.airTime < T.wallRunMinAir || Math.abs(n.y) > T.wallMaxNormalY) return false;
     const speed = this.speed;
     if (speed < T.wallRunMinSpeed) return false;
@@ -2218,10 +2219,74 @@ export class Player implements PlayerSystem {
     const into = -(this.v.x * nx + this.v.z * nz) / speed;
     if (into > T.wallRunMaxInto || into < -0.3) return false;
     const wishInto = -(this.wishX * nx + this.wishZ * nz);
-    if (wishInto < T.wallRunWishMin || wishInto > T.wallRunWishMax) return false;
-    if ((this.wishX * this.v.x + this.wishZ * this.v.z) / speed < T.wallRunWishAlong) return false;
+    if (wishInto < T.wallRunWishMin) return false;
+    // The strafe key held into it, with the look anywhere near along it, means the wall however far the two add up to.
+    if (!this.strafesInto(nx, nz)) {
+      if (wishInto > T.wallRunWishMax) return false;
+      if ((this.wishX * this.v.x + this.wishZ * this.v.z) / speed < T.wallRunWishAlong) return false;
+    }
     if (this.wallSpent(n, RAN)) return false;
     return this.heightAboveGround(T.wallRunMinHeight) >= T.wallRunMinHeight && this.wallContinues(nx, nz);
+  }
+
+  /** The strafe key is held into a wall facing (`nx`, `nz`), and the view looks no more than half way round to it. */
+  private strafesInto(nx: number, nz: number): boolean {
+    const s = Math.sin(this.simYaw), c = Math.cos(this.simYaw);
+    return !!this.side && this.side * (c * nx - s * nz) < -0.7 && Math.abs(s * nx + c * nz) < T.wallRunLookIn;
+  }
+
+  /**
+   * Skimming a wall, and the shoulder meets the side of a rib on it (a column between two windows, a pilaster) before it meets
+   * the wall. That is the wall all the same. In the air with the keys held into it, the run starts there and goes round the rib
+   * by its lane; otherwise, on foot too, the body steps out past it. Met as a corner, it would throw the body off the building
+   * and take half the speed.
+   */
+  private ribRun(n: THREE.Vector3): boolean {
+    const along = this.speed;
+    if (!T.wallLanes || this.wallRunning || this.slipLeft > 0 || this.fwd <= 0 || along < T.wallRunMinSpeed) return false;
+    const tx = this.v.x / along, tz = this.v.z / along;
+    // Square to the way he is going, on the side the rib is.
+    let sg = n.x * tz - n.z * tx > 0 ? 1 : -1;
+    // The front of the rib, a hand's width in from its edge: what is behind it may be an open window.
+    const p = this.hit.point, d = (p.x - this.pos.x) * tx + (p.z - this.pos.z) * tz + 0.1;
+    this.tmp2.set(this.pos.x + tx * d, this.pos.y + this.height / 2, this.pos.z + tz * d);
+    this.dir.set(-tz * sg, 0, tx * sg);
+    if (!this.body.castRay(this.tmp2, this.dir, T.radius + T.wallProbe, this.hit3)) return false;
+    const wall = this.tmp.copy(this.hit3.normal);
+    if (Math.abs(wall.y) > 0.05 || wall.x * tz * sg - wall.z * tx * sg < 0.7) return false;
+    // The flat of the wall is no rib, nor is one met dead on.
+    const flat = n.x * wall.x + n.z * wall.z;
+    if (flat < 0.05 || flat > 0.9995) return false;
+    sg = wall.x * tz - wall.z * tx > 0 ? 1 : -1;
+    // Too deep to go round, it is a wall across the way.
+    const look = Math.max(T.wallLaneMin, along * T.wallLaneAhead);
+    const lane = this.probe.lane(this.pos, -wall.z * sg, wall.x * sg, wall.x, wall.z, look, (Math.max(0, this.v.y) * look) / along);
+    if (!lane || lane.duck || (!lane.out && !lane.lift)) return false;
+    if (this.canWallRun(wall)) {
+      this.startWallRun(wall);
+      this.takeLane(lane, 0, along);
+      return true;
+    }
+    if (lane.lift || lane.out > T.ribSlip) return false;
+    this.slipX = wall.x;
+    this.slipZ = wall.z;
+    this.slipLeft = lane.out;
+    this.slipRate = T.wallLaneRate;
+    const into = Math.min(0, this.v.x * wall.x + this.v.z * wall.z);
+    this.v.x -= wall.x * into;
+    this.v.z -= wall.z * into;
+    return false;
+  }
+
+  /** On a run already, and the look ahead missed a rib: round it like any other trim. Its edge is not an inside corner. */
+  private ribLane(n: THREE.Vector3): boolean {
+    const w = this.wallN, t = this.wallT, along = this.speed;
+    const flat = n.x * w.x + n.z * w.z;
+    if (!T.wallLanes || flat < 0.05 || n.x * t.x + n.z * t.z > -0.05) return false;
+    const lane = this.probe.lane(this.pos, t.x, t.z, w.x, w.z, Math.max(T.wallLaneMin, along * T.wallLaneAhead), 0);
+    if (!lane || lane.duck || lane.lift || !lane.out || lane.out > T.ribSlip) return false;
+    this.takeLane(lane, 0, along);
+    return true;
   }
 
   /** Looks for the same wall further along, at chest height: a low rail or the end of a crate does not count. */
@@ -2325,7 +2390,7 @@ export class Player implements PlayerSystem {
     const n = this.hit3.normal;
     const into = -(this.v.x * n.x + this.v.z * n.z) / s;
     const wish = -(this.wishX * n.x + this.wishZ * n.z);
-    if (Math.abs(n.y) > T.wallMaxNormalY || into > T.wallRunMaxInto || wish < T.wallRunWishMin || wish > T.wallRunWishMax || this.wallSpent(n, RAN)) return;
+    if (Math.abs(n.y) > T.wallMaxNormalY || into > T.wallRunMaxInto || wish < T.wallRunWishMin || (wish > T.wallRunWishMax && !this.strafesInto(n.x, n.z)) || this.wallSpent(n, RAN)) return;
     const lateral = n.x * Math.cos(this.simYaw) - n.z * Math.sin(this.simYaw);
     // Something this short is not run on, so it is not leaned at.
     const sg = this.v.x * n.z - this.v.z * n.x > 0 ? 1 : -1;
@@ -2389,6 +2454,11 @@ export class Player implements PlayerSystem {
       this.laneSkipT = 0.05;
       return;
     }
+    this.takeLane(lane, dist, along);
+  }
+
+  /** Moves the run over into `lane`, by the time it has covered `dist`. */
+  private takeLane(lane: Readonly<Lane>, dist: number, along: number): void {
     const length = Math.hypot(lane.out, lane.lift);
     if (length > 0) {
       this.laneX = (this.wallN.x * lane.out) / length;
@@ -4425,6 +4495,8 @@ export class Player implements PlayerSystem {
         timeLeft = this.stepTimeLeft;
         continue;
       }
+      // Stepping out past a rib: the way on waits for that, and keeps its speed.
+      if (this.slipLeft > 0 && Math.abs(n.y) <= T.wallMaxNormalY && !this.climbing) return;
       planes = this.clipAgainst(n, planes);
       if (planes < 0) return;
     }
@@ -4496,9 +4568,18 @@ export class Player implements PlayerSystem {
       if (this.climbing || this.clinging) return false;
       if (this.wallRunning) {
         const nl = Math.hypot(n.x, n.z);
-        if (nl > 0.5 && (n.x * this.wallN.x + n.z * this.wallN.z) / nl < 0.9 && (Math.abs(n.y) <= T.wallMaxNormalY || this.wallAhead())) return this.turnWallCorner(n);
+        // A louvred screen across the wall: the run ends there, on whatever it stands on.
+        if (this.ctx.physics.runnable?.(this.hit.collider) === false) {
+          this.endWallRun();
+          return false;
+        }
+        if (nl > 0.5 && (n.x * this.wallN.x + n.z * this.wallN.z) / nl < 0.9 && (Math.abs(n.y) <= T.wallMaxNormalY || this.wallAhead())) {
+          return this.ribLane(n) || this.turnWallCorner(n);
+        }
       } else if (this.canWallRun(n)) {
         this.startWallRun(n);
+        return true;
+      } else if (this.ribRun(n)) {
         return true;
       } else if (this.tryPipe(n)) {
         return true;

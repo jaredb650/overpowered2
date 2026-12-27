@@ -249,10 +249,10 @@ describe('Stage 2B: Cover thin/thick classification on Kill House & Office', () 
     }
 
     // Verify per-direction classification on multi-directional Office spots (thin in one bearing, thick in another, none in open):
-    const stairsCorner = findSpotAt(office.cover, [0.5, 0, -16.5], 'STAIRS corner');
-    expect(office.cover.coverKindFrom(stairsCorner, 10.5, -16.5)).toBe('thin'); // +X interior drywall
-    expect(office.cover.coverKindFrom(stairsCorner, 0.5, -26.5)).toBe('thick'); // -Z exterior concrete
-    expect(office.cover.coverKindFrom(stairsCorner, 0.5, -6.5)).toBe('none'); // +Z open room
+    const breakCorner = findSpotAt(office.cover, [-15.5, 0, 16.5], 'BREAK ROOM corner');
+    expect(office.cover.coverKindFrom(breakCorner, -5.5, 16.5)).toBe('thin'); // +X interior drywall
+    expect(office.cover.coverKindFrom(breakCorner, -15.5, 26.5)).toBe('thick'); // +Z exterior concrete
+    expect(office.cover.coverKindFrom(breakCorner, -15.5, 6.5)).toBe('none'); // -Z open room
 
     const meetingB = findSpotAt(office.cover, [-4.5, 4.4, 16.5], 'MEETING B corner');
     expect(office.cover.coverKindFrom(meetingB, 5.5, 16.5)).toBe('thin'); // +X glass partition
