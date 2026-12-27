@@ -340,7 +340,7 @@ describe('retireCommander', () => {
     const orders = { ...part('orders'), nextAt: 0 };
     const c = {
       have, tricks, units, orders, devices: part('devices'), traps: part('traps'), barricades: part('barricades'), mortars: part('mortars'), jam: part('jam'),
-      has: (id: string) => have.has(id), hasTrick: (id: string) => tricks.has(id),
+      has: (id: string) => have.has(id), holds: (id: string) => have.has(id), hasTrick: (id: string) => tricks.has(id),
     };
     const o = { doctrine: { radioSilence: fielded.includes('radioSilence'), surrender: !(fielded.includes('noSurrender') || fielded.includes('falseSurrender')) } };
     return { c, o, cleared, orders, units };

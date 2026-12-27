@@ -63,7 +63,7 @@ export const ACTIONS: readonly PlanAction[] = [
   { id: 'holdAngle', needs: LOCATED | PLATOON_TASK, forbids: 0, gives: KILLED, clears: 0, cost: 2.4 },
   // Shoot it out from behind something for a while. Until 2026-12-27 there was no such thing: every plan a squad could make ended with
   // everybody running to within nine metres of the player. What it costs says when a squad has had enough of it (squad.ts `buildPrices`).
-  { id: 'firefight', needs: LOCATED | CONTACT, forbids: 0, gives: KILLED, clears: 0, cost: 1.7 },
+  { id: 'firefight', needs: LOCATED | CONTACT, forbids: AIRBORNE | HEAVY_ARMOR, gives: KILLED, clears: 0, cost: 1.7 },
 ];
 
 /** Number of base (rounds 1-10) actions, preserved for Round 1-10 PRNG invariance. */

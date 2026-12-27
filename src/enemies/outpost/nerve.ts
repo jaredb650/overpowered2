@@ -412,7 +412,11 @@ export class Nerve {
         pose(b, j.what === 'knees' ? 'handsUp' : 'refuse');
       }
     } else if (j.stage === 'answer' && t > (j.what === 'stray' ? 1.7 : 1)) {
-      if (j.what === 'stray') o.comms.say('strayCalm', s, null, { noQueue: true });
+      if (j.what === 'stray') {
+        const until = o.comms.say('strayCalm', s, null, { noQueue: true });
+        const uid = to.e.uid;
+        if (until > 0) o.comms.after(until - now + 0.35, () => { if (to.e.uid === uid && to.fighting && to.e.alive) o.comms.say('strayOk', to, null, { noQueue: true }); });
+      }
       this.end(j, j.worked);
     }
   }

@@ -10,6 +10,7 @@ import { TACTICS, type ChatterFact } from '../overtime/plan';
 import { enlist, Soldier } from '../soldier';
 import { OutpostSquad, type Door } from '../squad';
 import { deduplicateDoors, HabitTracker, ORDER_LEAD_S, OrderBook, PlatoonController, RoomGraph } from './index';
+import { HOLD_S } from './orders';
 
 function makeDoor(x: number, z: number, dx = 1, dz = 0, w = 1.6): Door {
   return { x, z, dx, dz, w };
@@ -208,6 +209,13 @@ describe('OrderBook', () => {
     expect(book.activeFor(squad.id, 10.99)).toBeNull();
     expect(book.activeFor(squad.id, 10 + ORDER_LEAD_S)).toBe(ord);
 
+    // An order stands: the same squad is not given another of the same kind two seconds later...
+    const again = { squad, task: 'block', scheme: 'herd', anchor: new THREE.Vector3(60, 0, 60), place: 'Yard', exitIndex: 1, roomId: 'roomA' } as const;
+    expect(book.issue(again, 'leader', 12, graph, ctx)).toBe(false);
+    expect(book.get(squad.id)).toBe(ord);
+    // ...unless he is somewhere else by now.
+    expect(book.isRedundant({ ...again, roomId: 'roomB' }, 12)).toBe(false);
+
     // Distant/unrelated place name must NEVER be announced dishonestly (replaced by honest anchor zone or null)
     const ok2 = book.issue(
       {
@@ -220,7 +228,7 @@ describe('OrderBook', () => {
         roomId: 'roomA',
       },
       'leader',
-      12,
+      10 + HOLD_S,
       graph,
       ctx,
     );

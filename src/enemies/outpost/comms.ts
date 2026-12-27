@@ -49,6 +49,10 @@ const KIND_GAP: Partial<Record<CommsKind, number>> = {
   holdStill: 30, hazardWarn: 5, momentSeen: 12, bodiesSeen: 20,
   // Stage 5: the stealth ladder's search running out, a body found, the Office.
   allClear: 20, bodyFound: 3, heardThat: 6,
+  // Soldier AI 2.
+  snapOut: 3, giveUpStop: 3, giveUpStay: 4, haulBack: 5, strayAsk: 10, rally: 10, healedCheer: 14, lastCharge: 2.8, badGround: 10, holdHere: 16, pullBack: 5, peelGo: 0.9, peelMove: 0.9,
+  shiftFire: 6, heEmpty: 9, needHelp: 9, helpHere: 9, waitHimOut: 5, baitRun: 8, bloodTrail: 24, aimedAt: 13, aimedMate: 9, gunUp: 8, tableOver: 6, friendFound: 14,
+  elitePush: 14, deserterSeen: 9, deserterAfter: 9, droneUp: 9, droneFound: 9, droneLost: 12, droneDown: 6,
   // Executions (stage D): at most one witness reaction every 20 s.
   [EXEC_WITNESS]: 20,
 };
@@ -78,7 +82,18 @@ const DISCIPLINED: ReadonlySet<CommsKind> = new Set<CommsKind>([
   'pinning', 'flushing', 'rushing', 'cutoff', 'ambushSet', 'opening', 'wounded', 'dry', 'obey', 'behindUs', 'ack',
   'set', 'playerHit', 'rocketOut', 'hold',
   'contactReport', 'copy', 'status',
+  'holdHere', 'needHelp', 'helpComing', 'droneUp', 'droneFound', 'droneLost', 'droneDown',
 ]);
+/**
+ * Said to somebody. The last man of his squad, with nobody of his in earshot, has nobody to say them to: he says his own version (a row
+ * with `alone`) or keeps his mouth shut. He used to shout "Form on me!" to an empty corridor, and 85 "Moving!"s in a hundred were his.
+ */
+const TO_THE_OTHERS: ReadonlySet<CommsKind> = new Set<CommsKind>([
+  'moving', 'covering', 'flanking', 'pinning', 'rushing', 'fallback', 'regroup', 'cutoff', 'takingCommand', 'hold', 'set', 'breach', 'flushing', 'opening', 'obey', 'stackOn', 'shieldUp', 'shieldPush',
+  'holdHere', 'pullBack', 'peelGo', 'peelMove', 'badGround', 'rally', 'waitHimOut', 'reloading', 'lost', 'dry', 'gunUp', 'heEmpty', 'shiftFire',
+]);
+/** Metres within which somebody else's soldiers count as company. */
+const COMPANY = 26;
 /**
  * Gore overhaul 2, stage 3d: a man on fire or badly burnt (enemies/burnt.ts) says none of his normal lines, ever again:
  * no reload calls, no callouts, no snide remarks, on the radio or off it. He screams and sobs instead (audio/burnVoices.ts),
@@ -157,7 +172,16 @@ export const CHAIN: Partial<Record<CommsKind, Answers>> = {
   frag: { kind: 'ack', chance: 1 },
   flash: { kind: 'ack', chance: 1 },
   rocketOut: { kind: 'ack', chance: 1 },
-  merge: { kind: 'ack', chance: 1 },
+  merge: { kind: 'obey', chance: 0.7 },
+  // Soldier AI 2.
+  lastGroup: { kind: 'lastGroupReply', chance: 1 },
+  giveUpAll: { kind: 'giveUpAllReply', chance: 0.8 },
+  rally: { kind: 'rallyReply', chance: 0.85 },
+  holdHere: { kind: 'obey', chance: 0.35 },
+  pullBack: { kind: 'obey', chance: 0.3 },
+  badGround: { kind: 'obey', chance: 0.6 },
+  gunUp: { kind: 'obey', chance: 0.6 },
+  elitePush: { kind: 'obey', chance: 0.5 },
   reloading: { kind: 'covering', chance: 1, then: 'backUp', thenChance: 0.35 },
   gunDown: { kind: 'hold', chance: 1 },
   dry: [
@@ -166,7 +190,9 @@ export const CHAIN: Partial<Record<CommsKind, Answers>> = {
   ],
   pinning: { kind: 'covering', chance: 0.6 },
   flanking: { kind: 'covering', chance: 0.4 },
-  opening: { kind: 'ack', chance: 0.6 },
+  // Not `ack`: those were written for a grenade, and "Shit! Down!" is no answer to "He's reloading, push!".
+  opening: { kind: 'obey', chance: 0.6 },
+  heEmpty: { kind: 'obey', chance: 0.4 },
   moving: { kind: 'stackOn', chance: 0.6 },
   rushing: { kind: 'obey', chance: 0.7 },
   breach: { kind: 'obey', chance: 0.7 },
@@ -257,6 +283,10 @@ const CHARGE = 4;
 const FAST = 8;
 /** A line waiting for its squad's turn is dropped if the turn is this late. */
 const STALE = 4;
+
+/** Concepts with words of their own for a man by himself. */
+const ALONE_KINDS: ReadonlySet<CommsKind> = new Set(RULES.filter(r => r.criteria.alone === true).map(r => r.concept));
+const hasAlone = (kind: CommsKind): boolean => ALONE_KINDS.has(kind);
 
 /** What a call site knows that the rows may ask about: blanks to fill and facts of the moment. */
 export interface SayWith {
@@ -672,6 +702,9 @@ export class Comms {
     if (now < (this.kindAt.get(kind) ?? 0) && !force && !reply) return this.refuse('kindGap');
     const manGap = PER_MAN_GAP[kind];
     if (s && manGap !== undefined && !force && now - (this.manAt.get(s.e.uid) ?? -Infinity) < manGap) return this.refuse('manGap');
+    // Nobody left to say it to?
+    const alone = !!s && !s.elite && this.byHimself(s);
+    if (alone && TO_THE_OTHERS.has(kind) && !hasAlone(kind)) return this.refuse('alone');
     const deadSnap = dead ? snapDead(dead, s) : null;
     const buddies = !!s && !!deadSnap && (
       (deadSnap.buddyOf >= 0 && s.e?.uid === deadSnap.buddyOf)
@@ -705,6 +738,7 @@ export class Comms {
     facts.tier = TIER_OF[s?.state ?? 'steady'];
     facts.role = s?.role ?? null;
     facts.flags.leader = s?.isLeader ?? false;
+    facts.flags.alone = alone;
     facts.flags.buddy = buddies;
     facts.flags.burnt = burnt;
     // A man nobody learned the name of goes down as "man down", unless it is his buddy or the leader saying it.
@@ -743,6 +777,7 @@ export class Comms {
     const row = this.memory.pick(kind, facts, now, Math.random, force);
     if (row < 0) return this.refuse('noRow');
     const rule = RULES[row]!;
+    if (alone && TO_THE_OTHERS.has(kind) && rule.criteria.alone !== true) return this.refuse('alone');
     const nameId = s ? (rule.radio && s.desig >= 0 ? s.desig : s.name) : -1;
     const deadId = canNameDead ? (voiced && deadSnap!.nick >= 0 ? deadSnap!.nick : callName(deadSnap!, rule.radio, buddies)) : -1;
     if (extra?.slots) Object.assign(this.slots, extra.slots);
@@ -928,6 +963,14 @@ export class Comms {
       return;
     }
     if (missed) this.trace?.('answerDrop', missed.kind, 'nobody', 0);
+  }
+
+  /** The last on his feet of a squad that had others, and nobody else's within `COMPANY` metres. */
+  private byHimself(s: Soldier): boolean {
+    if (!s.squad || s.squad.strength < 2) return false;
+    for (const m of s.squad.members) if (m !== s && m.fighting && m.e?.position && m.e.position.distanceToSquared(s.e.position) < 60 * 60) return false;
+    for (const m of this.w.enemies.outpost?.soldiers ?? []) if (m !== s && m.fighting && !m.elite && m.e.position.distanceToSquared(s.e.position) < COMPANY * COMPANY) return false;
+    return true;
   }
 
   /** Nothing said, and why (`refusal`, for a probe). */

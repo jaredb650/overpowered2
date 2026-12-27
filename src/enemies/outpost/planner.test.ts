@@ -14,11 +14,27 @@ function plan(facts: number, goal: keyof typeof GOALS, blocked = 0, price?: Part
   return Array.from(out.slice(0, n), i => ACTIONS[i]!.id);
 }
 
-const noAmbush = actionBit('setAmbush') | actionBit('lieInWait') | actionBit('retreat') | actionBit('regroup');
+const fighting = actionBit('setAmbush') | actionBit('lieInWait') | actionBit('retreat') | actionBit('regroup');
+/** ...and it has shot it out for as long as it is going to (`firefight`, squad.ts `restlessUntil`). */
+const noAmbush = fighting | actionBit('firefight');
 
 describe('the planner', () => {
   it('goes and finds a threat it cannot see', () => {
     expect(plan(0, 'destroy', noAmbush)[0]).toBe('search');
+  });
+
+  it('shoots it out from cover first, and only then thinks about going anywhere', () => {
+    expect(plan(LOCATED | CONTACT, 'destroy', fighting)).toEqual(['firefight']);
+    expect(plan(LOCATED | CONTACT, 'destroy', fighting, { firefight: 7 })).toEqual(['baseOfFire', 'flank', 'rush']);
+    // An opening, a man on the run and a man dug in are still answered when the moment is priced for it.
+    expect(plan(LOCATED | CONTACT | OPENING, 'destroy', fighting, { firefight: 2.7 })).toEqual(['rush']);
+    expect(plan(LOCATED | CONTACT | RUNNING, 'destroy', fighting, { cutOff: 1.2, firefight: 2.7 })).toEqual(['cutOff', 'rush']);
+  });
+
+  it('does not shoot it out with somebody nobody can see, an aircraft or a tank', () => {
+    expect(plan(LOCATED, 'destroy', fighting)[0]).toBe('search');
+    expect(plan(LOCATED | CONTACT | AIRBORNE, 'destroy', fighting)).not.toContain('firefight');
+    expect(plan(LOCATED | CONTACT | HEAVY_ARMOR, 'destroy', fighting)).not.toContain('firefight');
   });
 
   it('pins, flanks and goes in, in that order, against a player in the open', () => {

@@ -22,7 +22,7 @@ import uuid
 import numpy as np
 
 SR = 24000
-WHISPER_DIR = '/opt/wyoming-whisper/data/faster-whisper-large-v3'
+WHISPER_DIR = os.environ.get('OP2_WHISPER') or '/opt/wyoming-whisper/data/faster-whisper-large-v3'
 
 
 def speak(text, port=8080, voice_id=None, instruction=None, cfg=None, seed=None, temperature=None, timeout=180, wait=900):

@@ -476,7 +476,7 @@ export class OutpostSquad implements Squad {
       const buddy = dead?.buddy;
       const voice = buddy && buddy.squad === this && buddy.fighting && !buddy.injuries.mute && this.members.includes(buddy) ? buddy : this.members[0]!;
       // How he died, if a man saw it (squad chatter 2, part D: "Where's his head?"); otherwise a body taken apart is said as one.
-      if (!cut && !o.comms.talk?.witness.grief(kill, dead, voice)) o.comms.say('manDown', voice, dead, { flags: { brutal: kill.gibbed || kill.headshot || kill.severedCount > 0 } });
+      if (!cut && !o.comms.talk?.witness.grief(kill, dead, voice)) o.comms.say('manDown', voice, dead, { flags: { brutal: kill.gibbed || kill.sliced || kill.severedCount > 0 } });
       // The squad's anchor: losing him is said, and the men hear it (chatter/listeners.ts).
       if (dead?.role === 'machinegun') {
         const uid = voice.e.uid;
@@ -2033,12 +2033,17 @@ export class OutpostSquad implements Squad {
     this.reaimAt = now + REAIM_SECONDS;
     if (moved === 0) return;
     const mover = this.pick(1);
-    if (mover) o.comms.say('flanking', mover);
+    if (mover) o.comms.say('flanking', mover, null, { flags: this.sideWords() });
     const cover = this.pick(0);
     if (cover) {
       if (mover) o.comms.after(1.5, () => { if (cover.fighting && cover.e.alive) o.comms.say('covering', cover); });
       else o.comms.say('covering', cover);
     }
+  }
+
+  /** Left or right, as he who says it sees it: round toward a growing bearing is to the right of a man facing the threat. */
+  private sideWords(side: number = this.flankSide): Record<string, boolean> {
+    return { left: side < 0, right: side > 0 };
   }
 
   /** The side whose ground the threat cannot see, because a flank is worth nothing once it has been watched coming. */

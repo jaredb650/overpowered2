@@ -69,9 +69,9 @@ describe('squad initiative', () => {
     expect(c.hasOrder).toBe(true);
   });
 
-  it('aims for the nearest predicted exit, then abandons it on a witnessed reversal', () => {
+  it('aims for the first way out its men can beat him to, then abandons it on a witnessed reversal', () => {
     const { a, b, c, q, w, o } = field();
-    Object.assign(o, { doors: [{ x: 14, z: 0 }, { x: 24, z: 0 }], doorTaken: () => false, squadPlanning: true,
+    Object.assign(o, { doors: [{ x: 20, z: 0 }, { x: 28, z: 0 }], doorTaken: () => false, squadPlanning: true,
       cover: { pick: () => null }, routes: { find: () => true }, order: Outpost.prototype.order });
     Object.assign(w.ctx, { world: { nav: { nearest: () => true } } });
     a.team = c.team = 0;
@@ -82,9 +82,9 @@ describe('squad initiative', () => {
     const squad = q as unknown as { enter(id: string, now: number): void; stepCutOff(now: number): number };
     const opening = vi.spyOn(q, 'opening');
     squad.enter('cutOff', w.now);
-    expect(b.dest.x).toBe(24);
+    expect(b.dest.x).toBe(20);
     expect(squad.stepCutOff(w.now)).toBe(0);
-    w.now += 0.5;
+    w.now += 1;
     o.track.velocity.x = -10;
     q.report(a, point(3, 0), true);
     expect(squad.stepCutOff(w.now)).toBe(2);
@@ -184,7 +184,7 @@ describe('squad initiative', () => {
 
   it('uses a protected lull to reload a nearly empty magazine while a partner covers', () => {
     const { a, b, q, o, w } = field();
-    Object.assign(o, { cover: { protectedFrom: () => true } });
+    Object.assign(o, { cover: { protectedFrom: () => true, tallFrom: () => 0, corner: () => null } });
     a.spot = cover(0);
     a.buddy = b;
     a.stage = 'hide';
@@ -248,7 +248,7 @@ describe('resolve', () => {
   it('postpones a marginal surrender while a friend fights, then reconsiders when support stops', () => {
     const { a, b, o, q, w } = field();
     const prisoners = new Prisoners(w, o);
-    Object.assign(o, { hostile: 3, peakHostile: 3, collapse: vi.fn(), doctrine: { surrender: true } });
+    Object.assign(o, { hostile: 3, peakHostile: 3, collapse: vi.fn(), giveUp: vi.fn(), doctrine: { surrender: true } });
     q.strength = 6;
     a.state = 'shaken';
     a.mag = a.reserve = 0;
@@ -257,10 +257,10 @@ describe('resolve', () => {
     expect(prisoners.signs(a)).toBe(a.rankDef.signs);
     vi.spyOn(Math, 'random').mockReturnValue(0.1);
     prisoners.judge(a, w.now);
-    expect(o.collapse).not.toHaveBeenCalled();
+    expect(o.giveUp).not.toHaveBeenCalled();
     a.firedAt = w.now + 3;
     prisoners.judge(a, w.now + 3);
-    expect(o.collapse).toHaveBeenCalledExactlyOnceWith(a, 'surrender');
+    expect(o.giveUp).toHaveBeenCalledExactlyOnceWith(a);
     a.refused = true;
     expect(prisoners.fateOf(a, w.now + 5)).toBe('flee');
   });
@@ -360,7 +360,7 @@ describe('attention and memory', () => {
     const { a, q, w, o } = field();
     const sent: THREE.Vector3[] = [];
     const stop = vi.fn();
-    Object.assign(o, { routes: { find: () => true }, lostTheTrail: stop,
+    Object.assign(o, { routes: { find: () => true }, lostTheTrail: stop, nextRoom: () => null,
       order: (_s: unknown, p: THREE.Vector3) => sent.push(p.clone()) });
     Object.assign(w.ctx, { world: { nav: { nearest: () => true } } });
     o.track.velocity.set(0, 0, 4);
@@ -432,10 +432,11 @@ describe('what they say and what they do', () => {
   it('chooses the teammate providing cover and finds a replacement if they run dry before speaking', () => {
     const { a, b, c, w, comms, run, heard } = field();
     a.buddy = b;
-    c.attention.coverUntil = a.reloadUntil = w.now + 2;
+    // Long enough for any of the ways he may say it: the answer waits for the end of the call.
+    c.attention.coverUntil = a.reloadUntil = w.now + 3.4;
     comms.say('reloading', a);
     c.mag = 0;
-    run(3);
+    run(3.5);
     expect(heard.find(l => l.kind === 'covering')?.enemy).toBe(b.e);
     expect(b.attention.coverUntil).toBe(a.reloadUntil);
   });

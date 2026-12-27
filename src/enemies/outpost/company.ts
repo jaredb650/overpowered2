@@ -198,6 +198,7 @@ export class Company {
       return false;
     }
     const until = now + PINCER_SECONDS;
+    const side = wrapAngle(best.sector - base);
     this.plan = { kind: 'pincer', squads: [pin, round], began: now, until, room: null, talkAt: 0, throwAt: 0 };
     this.stats.pincers++;
     pin.part = { role: 'pin', at: threat.clone(), sector: base, until, exits: [], room: null, ready: true };
@@ -208,7 +209,7 @@ export class Company {
     const lead = round.leader;
     if (lead) {
       o.nerve.gesture(lead, 'handGo', now, 0.4);
-      o.comms.after(1.6, () => { if (lead.fighting && lead.e.alive) o.comms.say('flanking', lead); });
+      o.comms.after(1.6, () => { if (lead.fighting && lead.e.alive) o.comms.say('flanking', lead, null, { flags: { left: side < 0, right: side > 0 } }); });
     }
     return true;
   }
