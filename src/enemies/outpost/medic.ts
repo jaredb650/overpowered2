@@ -54,6 +54,17 @@ const LOOK_EVERY = 0.35;
 const HANDS_REACH = 1.45;
 const REROUTE = 0.8;
 const MAX_STALLS = 3;
+/** A route that ends sooner than this went nowhere. */
+const NO_ROUTE = 0.25;
+/** The floor a route ends on is not always the floor he lies on: the last of it is walked straight at him, for so long at most. */
+const LAST_STEPS = 3.2;
+const LAST_SECONDS = 1.4;
+/** Near enough to work on him if the last steps do not go: against a wall, under a truck. */
+const ARMS_LENGTH = 2.3;
+/** Seconds a medic leaves a man he found no way to, and does not come running at him again. */
+const NO_WAY = 5;
+/** A dying man stops and keeps down for a medic this near. A man who is only hurt waits until he is all but there. */
+const WAITS_FOR = 15;
 /** Metres from the players, and seconds out of their sight in the break, before a man who is out of it is carried off. */
 const CARRIED_FROM = 12;
 const CARRIED_AFTER = 3;
@@ -93,6 +104,8 @@ interface Step {
 
 export class Medics {
   private lookAt = 0;
+  /** Men a medic found no way to a moment ago: in Overtime nobody walks through the room the player is in (index.ts `walkTo`). */
+  private readonly noWay: { m: Soldier; s: Soldier; until: number }[] = [];
   /** For tests and the balance bots. */
   readonly tally = { started: 0, risen: 0, lost: 0, tied: 0, moved: 0, patched: 0, carried: 0 };
 
@@ -100,6 +113,7 @@ export class Medics {
 
   reset(): void {
     this.lookAt = 0;
+    this.noWay.length = 0;
     for (const k of Object.keys(this.tally) as (keyof typeof this.tally)[]) this.tally[k] = 0;
   }
 
@@ -112,8 +126,19 @@ export class Medics {
   update(now: number): void {
     if (now < this.lookAt) return;
     this.lookAt = now + LOOK_EVERY;
+    for (let i = this.noWay.length - 1; i >= 0; i--) if (this.noWay[i]!.until <= now) this.noWay.splice(i, 1);
     for (const m of this.o.soldiers) if (this.able(m)) this.seek(m, now);
     this.carryOff(now);
+  }
+
+  /** There is no getting to him: somebody else, or later. */
+  giveUp(m: Soldier, s: Soldier): void {
+    this.noWay.push({ m, s, until: this.o.w.now + NO_WAY });
+  }
+
+  private cannotReach(m: Soldier, s: Soldier): boolean {
+    for (const n of this.noWay) if (n.m === m && n.s === s) return true;
+    return false;
   }
 
   /** A medic is on his way to somebody, or free, near enough to be in time for `hurt`: his mates cover instead of running out. */
@@ -122,7 +147,7 @@ export class Medics {
     for (const m of this.o.soldiers) {
       if (m === hurt || m.role !== 'medic' || m.elite || !m.fighting || !m.e.alive) continue;
       const d = m.e.position.distanceTo(hurt.e.position);
-      if (d > (m.squad === hurt.squad ? MEDIC.reach : MEDIC.reachOther)) continue;
+      if (d > (m.squad === hurt.squad ? MEDIC.reach : MEDIC.reachOther) || this.cannotReach(m, hurt)) continue;
       // Busy with another: about four seconds more before he can start out.
       if (d / MEDIC.run + (m.patient ? 4 : 0.5) < left) return true;
     }
@@ -145,7 +170,7 @@ export class Medics {
       const down = s.downed;
       const dying = !down && b.condition === 'mortal';
       if (d > (down || dying ? (own ? MEDIC.reach : MEDIC.reachOther) : MEDIC.reachWalking * (own ? 1 : 0.6))) continue;
-      if (o.playerDistance(s.e.position) < MEDIC.danger) continue;
+      if (o.playerDistance(s.e.position) < MEDIC.danger || this.cannotReach(m, s)) continue;
       if (room && room.isIndoorRoom && room.bounds.containsPoint(s.e.position)) continue;
       const eta = d / MEDIC.run;
       let score: number;
@@ -161,8 +186,9 @@ export class Medics {
         if (b.mortalUntil - now < eta * 0.7) continue;
         score = 110;
       } else {
-        // A man on his feet is seen to where he is: down behind something, not running, not at his gun, not in the middle of a throw.
-        if (s.task !== 'hold' || s.hasOrder || s.throwKind || s.silent || s.e.attack || (s.exposed && s.sees)) continue;
+        // A man on his feet is seen to where he is: not running, not in the middle of a throw. One who is shooting leaves off and keeps
+        // down when the medic gets to him (`tended`): waiting for him to stop, he bled through the whole fight.
+        if (s.task !== 'hold' || s.hasOrder || s.throwKind || s.silent) continue;
         score = ailing(b, s.e.char.severed.size > 0);
         if (score <= 0) continue;
       }
@@ -389,9 +415,25 @@ export function medicBehaviours(step: Step): Behaviour[] {
           release(m);
           return;
         }
+        // The walk stands him still when the way runs through the player's room; the next route is walked all the same.
+        e.mode = 'point';
         const there = step.walkRoute(e, m, w);
+        if (there && d > HANDS_REACH && d < LAST_STEPS) {
+          if (m.aidUntil === 0) m.aidUntil = w.now + LAST_SECONDS;
+          e.mode = 'point';
+          e.moveTarget.copy(at);
+          if (w.now < m.aidUntil) return;
+          m.aidUntil = 0;
+          if (d < ARMS_LENGTH && Math.abs(at.y - e.position.y) <= 1.2 && !s.e.downed && s.e.fallIn <= 0) begin(e, w, m, s);
+          else {
+            o.medics.giveUp(m, s);
+            release(m);
+          }
+          return;
+        }
         if (d > HANDS_REACH && (there || w.now - m.plannedAt > REROUTE)) {
-          if (there && ++m.aidStalls >= MAX_STALLS) {
+          if (there && w.now - m.plannedAt < NO_ROUTE && ++m.aidStalls >= MAX_STALLS) {
+            o.medics.giveUp(m, s);
             release(m);
             return;
           }
@@ -419,6 +461,7 @@ export function medicBehaviours(step: Step): Behaviour[] {
       // A man on his feet who has been knocked away from him: back to him, and start again.
       if (d > HANDS_REACH + 1) {
         m.aidStage = 'reach';
+        m.aidUntil = 0;
         e.mode = 'point';
         e.face = 'move';
         e.pace = pace(e, MEDIC.run);
@@ -445,7 +488,8 @@ export function medicBehaviours(step: Step): Behaviour[] {
       const s = soldierOf(e);
       const m = s?.rescuer;
       if (!s || !m || s.downed || m.role !== 'medic' || !s.fighting) return 0;
-      return m.aidStage === 'treat' || m.e.position.distanceToSquared(e.position) < 12 ? 3.3 : 0;
+      const near = s.injuries.condition === 'mortal' ? WAITS_FOR * WAITS_FOR : 12;
+      return m.aidStage === 'treat' || m.e.position.distanceToSquared(e.position) < near ? 3.3 : 0;
     },
     enter(e, w) {
       const s = soldierOf(e)!;

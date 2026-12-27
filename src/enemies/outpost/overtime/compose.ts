@@ -233,7 +233,11 @@ export function composeOvertimeRound(r: OvertimeRound, opts: ComposeOptions = {}
     if ((i + 1) % every === 0 && t < squads.length) out.push(squads[t++]!);
   }
   while (t < squads.length) out.push(squads[t++]!);
-  if (opts.seat) for (const s of out) if (!s.plan) s.troop = opts.seat(s);
+  if (opts.seat) for (const s of out) {
+    if (s.plan || !(s.troop = opts.seat(s))) continue;
+    // A troop sits in riflemen's seats. The lead and the medic keep theirs, so another man's seat goes to a rifle if they are short.
+    s.members = arrange(s.members, r.round, s.members.length, () => 1, true, 2 + (sheetOf(s.troop)?.men ?? 1));
+  }
   // Elite teams spread through the round: the first comes second, so the fight opens on the garrison and the shield is seen early.
   const gap = elite.length > 0 ? Math.max(1, Math.floor(out.length / elite.length)) : 0;
   for (let i = 0; i < elite.length; i++) {

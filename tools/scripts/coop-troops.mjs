@@ -89,16 +89,18 @@ export default async function (host, { outDir, sleep }) {
       const hit = (e, bone, region, amount, off = 0) => ctx.enemies.applyDamage(e, { amount, type: 'bullet', point: e.char.bones[bone].getWorldPosition(new V()).add(new V(0, off, 0.05)), dir: new V(0, 0, -1), force: 5, source: 'smg', region, bone, severMult: 0 });
       const runner = man('runner'), double = man('doubleBarrel'), slug = man('machineGunner');
       // One hole: a patch. Three in the same thigh: a wrap, and a bigger stain. A hand gone: tied off.
-      hit(runner, 11, 'legL', runner.maxHealth * 0.12, -0.15);
+      // (Well over a graze, which leaves no hole.)
+      hit(runner, 11, 'legL', runner.maxHealth * 0.17, -0.15);
       for (let i = 0; i < 3; i++) hit(double, 14, 'legR', double.maxHealth * 0.16, -0.12 - i * 0.05);
       m.sever(slug, 'forearmL', { amount: 60, type: 'slash', point: slug.char.bones[6].getWorldPosition(new V()), dir: new V(0.4, 0.3, -0.2).normalize(), force: 20, source: 'sword' }, null);
       await new Promise(r => setTimeout(r, 900));
+      window.__before = [runner, double, slug].map(e => { const b = S(e)?.injuries; return b && { alive: e.alive, health: e.health / e.maxHealth, condition: b.condition, count: b.count, wounds: b.wounds.slice(0, b.count).map(w => [w.zone, w.bone, w.bleed, w.dressed, w.treated]) }; });
       for (const e of [runner, double, slug]) { const s = S(e); if (s && e.alive) o.wounds.mend(s, 0.7); }
     });
     await sleep(2600);
     [h, g] = [await men(host), await men(guest)];
     const { runner, doubleBarrel, machineGunner } = line.uids;
-    check(h[runner]?.patches.length === 1 && h[runner].bandages === 0 && same(h[runner], g[runner], ['patches', 'wraps']), 'One hole is a patch, in the same place on both screens', { host: h[runner], guest: g[runner] });
+    check(h[runner]?.patches.length === 1 && h[runner].bandages === 0 && same(h[runner], g[runner], ['patches', 'wraps']), 'One hole is a patch, in the same place on both screens', { host: h[runner], guest: g[runner], before: await host.evaluate(() => window.__before) });
     check(h[doubleBarrel]?.bandages > 0 && h[doubleBarrel].soaks !== 0 && same(h[doubleBarrel], g[doubleBarrel], ['bandages', 'soaks', 'wraps']), 'Three holes are a wrap, as bloody on both screens', { host: h[doubleBarrel], guest: g[doubleBarrel] });
     check(h[machineGunner]?.wraps.some(w => /stump/.test(w)) && same(h[machineGunner], g[machineGunner], ['severed', 'wraps']), 'A tied-off stump is tied off on both screens', { host: h[machineGunner], guest: g[machineGunner] });
     await pair('dressed', { from: [x - 1, y + 1.7, z - 1.2], to: [x - 1.5, y + 0.9, z - 5.5] });

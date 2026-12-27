@@ -4396,3 +4396,10 @@ guest's tab dying mid-wave, rejoining by link with credits back, and leaving to 
   pages and real WebRTC were not run for these proofs (the machine's page limit).
 - **Campaign:** both missions are played from start to end by 2 and 3 pages ("Missions", "Proofs"), where what is still not done
   for missions is listed.
+
+## The regular troops' subtypes, medics and Wardens (2026-12-27)
+
+A guest is told which subtype a man is and how he was issued (two bytes) and what dressings he wears (seven bytes and three a patch), in the
+full record and only for men who have any: snapshot version 5. `VARIANT_IDS` is a wire order, append only. The Warden's bubble is the `WARD`
+flag, which guests now read in every mode. Rules: `docs/notes/troop-variants.md`, "Co-op". Proof: `tools/scripts/coop-troops.mjs`
+(`coop-all.mjs --only regular-troops`), 23 checks; loopback only, not run over WebRTC or with a bad network.

@@ -15,12 +15,12 @@ export default async function (page, tools) {
   await page.evaluate(plain => {
     const { ctx } = window.__op2, o = ctx.enemies.outpost;
     if (plain) Object.defineProperty(o.variants, 'on', { get: () => false });
-    const t = window.__tp = { squads: [], smoke: 0, flashes: 0, casts: 0, kinds: {}, said: {}, conscriptLeads: 0, badLeads: 0, noLead: 0, frames: [], medic: {}, ward: 0, fielded: {} };
+    const t = window.__tp = { squads: [], smoke: 0, flashes: 0, casts: 0, kinds: {}, said: {}, conscriptLeads: 0, badLeads: 0, noLead: 0, frames: [], errands: [], medic: {}, ward: 0, fielded: {} };
     ctx.events.on('comms:line', l => { if (l.enemy) t.said[l.kind] = (t.said[l.kind] ?? 0) + 1; });
     ctx.events.on('flashbang:bang', () => { t.flashes++; });
     const pop = o.commander?.smoke?.pop?.bind(o.commander.smoke);
     if (pop) o.commander.smoke.pop = at => { t.smoke++; return pop(at); };
-    const seen = new WeakSet();
+    const seen = new WeakSet(), errands = new Map();
     let last = performance.now();
     const tick = () => {
       const now = performance.now();
@@ -39,6 +39,18 @@ export default async function (page, tools) {
       for (const q of o.squads) if (q.leader && !q.eliteTeam) {
         if (q.leader.rank === 'conscript') t.conscriptLeads++;
         if (q.leader.e.id === 'brute' || q.leader.e.id === 'rocketeer') t.badLeads++;
+      }
+      // Every errand of every medic, and how it ended: `why` a medic lets go of a man.
+      for (const m of o.soldiers) if (m.role === 'medic' && !m.elite) {
+        const was = errands.get(m), s = m.patient;
+        if (was && was.s !== s) {
+          errands.delete(m);
+          const p = was.s;
+          t.errands.push({ ...was.note, stage: was.stage, secs: Math.round((now - was.at) / 100) / 10, end: !m.e.alive ? 'medic dead' : m.e.downed || m.downed ? 'medic down' : !p.e.alive ? 'patient dead' :
+            p.evacuee === 2 ? 'settled' : p.downed ? 'still down' : p.injuries.condition, beh: m.e.behaviour?.name ?? null, order: m.hasOrder, task: p.task, d: Math.round(m.e.position.distanceTo(p.e.position) * 10) / 10 });
+        }
+        if (s && (!was || was.s !== s)) errands.set(m, { s, at: now, stage: m.aidStage, note: { wave: ctx.waves.wave, medic: m.e.uid, man: s.e.uid, was: s.evacuee ? 'out' : s.downed ? 'down' : s.injuries.condition, from: Math.round(m.e.position.distanceTo(s.e.position)) } });
+        else if (was) was.stage = m.aidStage;
       }
       t.medic = { ...o.medics.tally }; t.ward = o.wards.cast; t.fielded = Object.fromEntries(o.variants.fielded);
       requestAnimationFrame(tick);
@@ -78,6 +90,7 @@ export default async function (page, tools) {
   console.error(`[troops] fielded ${JSON.stringify(tp.fielded)}`);
   console.error(`[troops] medics ${JSON.stringify(tp.medic)} bubbles ${tp.ward} smoke ${tp.smoke} flashes ${tp.flashes} frames ${JSON.stringify(tp.frames)}`);
   console.error(`[troops] said ${JSON.stringify(Object.fromEntries(Object.entries(tp.said).filter(([k]) => /patch|tie|medic|ward|kind|gunDown|tube|smoke|cannon|runner|double|rescue|revived/.test(k))))}`);
+  for (const r of tp.errands.slice(0, 60)) console.error(`[errand] ${JSON.stringify(r)}`);
   for (const q of tp.squads.slice(0, 40)) console.error(`[squad] w${q.wave}${q.directed ? ' (his)' : ''} ${q.men.join(' ')} | lead ${q.lead}`);
   return out;
 }

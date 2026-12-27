@@ -203,6 +203,29 @@ describe('troop slots', () => {
       unregisterTroop('linkedPair');
     }
   });
+
+  it('leaves the medic a seat beside the lead and the troop in every squad of three or more', () => {
+    const ids = ['flameTrooper', 'airLiaison', 'weaponsTeam', 'moraleOfficer', 'optic', 'linkedPair'] as const;
+    for (const id of ids) registerTroop({ id, enlist: () => {} });
+    try {
+      let seated = 0;
+      for (let k = 0; k < 400; k++) {
+        const r = overtimeRound(11 + (k % 20)), ledger = new TroopLedger();
+        ledger.begin(r);
+        const w = composeOvertimeRound(r, { roll: mulberry32(k + 1), have: new Set(k % 2 ? ['shotguns' as const] : []), seat: s => ledger.seat(s) });
+        expect(w.men).toBe(w.squads.reduce((n, s) => n + s.members.length, 0));
+        for (const s of w.squads) {
+          if (s.troop) seated++;
+          if (s.plan || s.members.length < 3) continue;
+          const free = s.members.filter((m, i) => i > 0 && m === 'trooper' && (s.seats[i] === 'member' || s.seats[i] === 'radio')).length;
+          expect(free, `${s.members.join(' ')} | ${s.seats.join(' ')}`).toBeGreaterThan(0);
+        }
+      }
+      expect(seated).toBeGreaterThan(400);
+    } finally {
+      for (const id of ids) unregisterTroop(id);
+    }
+  });
 });
 
 describe('the marks (1C\'s, read from the map plans)', () => {

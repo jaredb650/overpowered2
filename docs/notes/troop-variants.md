@@ -42,6 +42,8 @@ or sent back. The squad's frag and flash drills find the man with the tube becau
 
 - **A lead and a medic in every squad of three or more.** `arrange` makes sure of two troopers in the list (a seat changes hands, the
   round's head count does not); the first to join leads, the next is the medic. It runs again after the Commander has refitted a squad.
+  In Overtime a troop (Flame Trooper, Optic and the rest) sits in riflemen's seats, so `arrange` runs once more with those counted, and a
+  two-man troop needs a squad of four.
 - **The gunner is whoever has the machine gun:** a Brute, a Gun-Shield Brute or a Machine Gunner (`role: 'machinegun'`). "Gun's down!" is
   for him and nobody else. A **Cannon Brute is not a gunner** (role `rocket`): he only comes if there is one or a seat is left for one, and
   then `owedGunner` makes the next trooper a Machine Gunner.
@@ -77,6 +79,9 @@ player is standing over (4.5 m), and never to one who will be dead before he get
   cannot see. He never fights again, he is out of the round's count, and he is carried off in the break when no player can see him.
 - **A man on his feet:** 1.5 to 2.8 s. Bleeding stopped, an arm that is still there answers again, a leg that only stung is as good as new,
   a leg that was shot out from under him limps. +35 % health. He stays put for it.
+- **No way to him:** in Overtime nobody walks through the room the player is in, so some men cannot be reached. The medic leaves such a man
+  for 5 s and goes to the next one, and his mates may fetch him meanwhile. A man lying up to 2.3 m off the floor a route can end on (against
+  a wall, under a truck) is worked on from there. A man dying on his feet stops and keeps down for a medic within 15 m.
 - Any squadmate can still fetch a man the old way when no medic can be there in time; the Warden and the medics themselves do not.
 
 **Dressings** (`characters/bandages.ts`): **one clean hole gets a taped patch** exactly where it is; a round that went through, several
