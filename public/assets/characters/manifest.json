@@ -636,6 +636,18 @@
    "bytes": 80848,
    "triangles": 3198,
    "kind": "prop"
+  },
+  "ot_retainer": {
+   "file": "ot_retainer.bin",
+   "bytes": 740508,
+   "triangles": 13496,
+   "kind": "character"
+  },
+  "ot_incumbent": {
+   "file": "ot_incumbent.bin",
+   "bytes": 764384,
+   "triangles": 13990,
+   "kind": "character"
   }
  }
 }

@@ -3,6 +3,7 @@
  * `proportions.scale` is applied at export: models are built at human scale and scaled up, so one body
  * kit serves everything from a husk to the Titan.
  */
+import { BLADE_BODY } from './blade/ids';
 import { droneRig, houndRig, humanoidRig, misprintRig, skitterRig, type HumanoidProportions, type RigDef } from './rig';
 
 export interface ArchetypeDef {
@@ -133,6 +134,10 @@ export const ARCHETYPES: readonly ArchetypeDef[] = [
     ]),
     onRequest: true,
   },
+  // The two swordsmen of Overtime (tools/bake/archetypes/blades.ts, docs/notes/duelists.md). Their armour and swords are
+  // built in code (characters/blade) over these bodies.
+  { ...def('ot_retainer', 'The Retainer', BLADE_BODY.ot_retainer, 0xff2a22, 13500, 'blades', 0.12), onRequest: true },
+  { ...def('ot_incumbent', 'The Incumbent', BLADE_BODY.ot_incumbent, 0x9fd0ff, 14000, 'heavy', 0.74), onRequest: true },
   // The Outpost pilot after ejection. Unarmed, on the execution rig.
   { ...def('outpost_commander', 'The Commander', h(1.01, 0.96, 1.0), 0xc59b38, 13000, 'unarmed', 0.22), onRequest: true },
 ];

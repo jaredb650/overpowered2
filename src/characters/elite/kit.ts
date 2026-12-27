@@ -31,6 +31,7 @@ import {
   beltLink, boltVisor, breachRam, dripFrame, extinguisher, fireMantle, fireWrap, flashShutter,
   heldRound, rifleCase, type ElitePiece,
 } from './geometry';
+import type { BladeId } from '../blade/ids';
 import type { EliteId } from './ids';
 import { hasRigidGear, SHELL, type EliteSlot } from './shell';
 import { readShell } from './readShell';
@@ -54,7 +55,7 @@ export interface EliteMount {
 const BELT_LINKS = 30;
 
 export interface EliteLook {
-  readonly id: EliteId;
+  readonly id: EliteId | BladeId;
   readonly plates: Map<EliteSlot, EliteMount>;
   /** The worn helmet (or visor), if the archetype has one. */
   helmet: THREE.Mesh | null;
@@ -75,6 +76,9 @@ export interface EliteLook {
 const looks = new WeakMap<object, EliteLook>();
 
 export const eliteLook = (char: object): EliteLook | null => looks.get(char) ?? null;
+
+/** Another suit of the same kind of plates (characters/blade): fitted, shot off and put back by the same code. */
+export const registerLook = (char: object, look: EliteLook): void => void looks.set(char, look);
 
 /** What the library lends the fit: a mesh of a baked prop it has loaded, and that prop's sockets. */
 export interface PropSource {

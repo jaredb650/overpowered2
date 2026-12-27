@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { HumanoidBone as H } from '../rig';
 import { clearTorso, type Limb, type SupportGrip } from './ik';
+import { poseSword, type SwordHold } from './swordPose';
 
 export type Space = 'root' | 'hips' | 'chest' | 'world';
 type V3 = readonly [number, number, number];
@@ -58,6 +59,16 @@ export interface MoveKey {
   aim?: number;
   /** 0..1 left hand on the foregrip. */
   off?: number;
+  /**
+   * A two-handed sword (`MoveOpts.sword`): the middle of the right hand's grip and the way the blade points, both in body
+   * axes from his root. The right hand holds it there, the left closes on the grip by `off`, and the edge leads the cut by
+   * itself while the blade is moving fast; `edge` is the way it faces when it is not.
+   */
+  hilt?: V3;
+  tip?: V3;
+  edge?: V3;
+  /** Where along the sword the left hand holds, metres from the right (a half-sword grip is up the blade). */
+  left?: number;
   /** 0..1 the head turns to the target. */
   look?: number;
   /** Share of the move's `lift` (a cover's height) added to the hips. */
@@ -89,6 +100,10 @@ export interface MoveOpts {
   lift?: number;
   /** Rotation of the left hand's socket when something is held in it, so it can point at the target. */
   leftSocket?: THREE.Quaternion | null;
+  /** The sword in his hands, for clips with `hilt` keys. */
+  sword?: SwordHold | null;
+  /** Seconds to blend from the pose the last move left him in. */
+  mix?: number;
   /** Extra sideways shift of the hips per unit of the gait's phase (the swagger's walk). */
   gaitSway?: number;
 }
@@ -113,7 +128,8 @@ export interface MoveBody {
 // Channels of one key, flattened.
 const HIPS = 0, ROT = 3, SPINE = 6, HEAD = 9, FL = 12, FR = 15, HL = 18, HR = 21, GUN = 24, GROT = 27;
 const LEGS = 30, ARMS = 31, FLP = 32, FRP = 33, AIM = 34, OFF = 35, LOOK = 36, LIFT = 37, BODY = 38;
-const N = 39;
+const HILT = 39, TIP = 42, EDGE = 45, LEFT = 48;
+const N = 49;
 
 interface Baked {
   readonly t: number[];
@@ -122,6 +138,9 @@ interface Baked {
 }
 
 const baked = new WeakMap<MoveClip, Baked>();
+
+/** Down and ahead: which way an edge faces with nothing to cut. */
+const REST_EDGE: V3 = [0, -0.6, 0.8];
 
 function flatten(k: MoveKey): Float64Array {
   const v = new Float64Array(N);
@@ -145,6 +164,10 @@ function flatten(k: MoveKey): Float64Array {
   v[LOOK] = k.look ?? 0;
   v[LIFT] = k.lift ?? 0;
   v[BODY] = k.body ?? 1;
+  put(HILT, k.hilt, [-0.02, 1.02, 0.36]);
+  put(TIP, k.tip, [0, 0.42, 0.9]);
+  put(EDGE, k.edge, REST_EDGE);
+  v[LEFT] = k.left ?? Number.NaN;
   return v;
 }
 
@@ -189,6 +212,9 @@ function span(b: Baked, t: number): { i: number; u: number } {
 }
 const _span = { i: 0, u: 0 };
 
+/** How fast the blade's direction is changing at the last sample, a second. */
+const _swing = new THREE.Vector3();
+
 /** Every channel at `t` seconds, into `out` (a spline through the keys). */
 export function sampleClip(clip: MoveClip, t: number, out: Float64Array): { i: number; u: number } {
   const b = bake(clip);
@@ -203,6 +229,8 @@ export function sampleClip(clip: MoveClip, t: number, out: Float64Array): { i: n
   const h0 = 2 * u3 - 3 * u2 + 1, h1 = u3 - 2 * u2 + u, h2 = -2 * u3 + 3 * u2, h3 = u3 - u2;
   const a = b.v[i]!, c = b.v[i + 1]!, ma = b.m[i]!, mc = b.m[i + 1]!;
   for (let j = 0; j < N; j++) out[j] = h0 * a[j]! + h1 * d * ma[j]! + h2 * c[j]! + h3 * d * mc[j]!;
+  const g0 = (6 * u2 - 6 * u) / d, g1 = 3 * u2 - 4 * u + 1, g3 = 3 * u2 - 2 * u;
+  for (let k = 0; k < 3; k++) _swing.setComponent(k, d > 0 ? g0 * (a[TIP + k]! - c[TIP + k]!) + g1 * ma[TIP + k]! + g3 * mc[TIP + k]! : 0);
   return { i, u };
 }
 
@@ -234,6 +262,8 @@ const _c = new THREE.Vector3();
 const _hand = new THREE.Vector3();
 const _grip = new THREE.Vector3();
 
+const SWORD_BONES = [H.upperArmL, H.foreArmL, H.handL, H.upperArmR, H.foreArmR, H.handR] as const;
+
 /** Radius a bone keeps off the floor, for a 1.85 m body. */
 const CLEAR: readonly (readonly [number, number])[] = [
   [H.head, 0.12], [H.chest, 0.15], [H.hips, 0.14], [H.handL, 0.045], [H.handR, 0.045], [H.foreArmL, 0.055], [H.foreArmR, 0.055],
@@ -257,6 +287,13 @@ export class MovePlayer {
   private heldR = false;
   private readonly saved: THREE.Quaternion[] = [];
   private readonly savedHips = new THREE.Vector3();
+  /** The pose the last move ended in, blended out over `mixFor` seconds. */
+  private readonly from: THREE.Quaternion[] = [];
+  private readonly fromHips = new THREE.Vector3();
+  private readonly last: THREE.Quaternion[] = [];
+  private readonly lastHips = new THREE.Vector3();
+  private mixFor = 0;
+  private mixLeft = 0;
   /** Metres the body was raised last frame to stay above the floor. */
   lifted = 0;
 
@@ -267,6 +304,11 @@ export class MovePlayer {
   start(clip: MoveClip, opts: MoveOpts = {}): void {
     // Taking over from another move keeps its weight, so the body does not drop back to standing for a frame.
     this.weight = this.clip ? this.weight : 0;
+    this.mixLeft = this.mixFor = this.clip && this.last.length ? opts.mix ?? 0 : 0;
+    if (this.mixLeft > 0) {
+      for (let i = 0; i < this.last.length; i++) (this.from[i] ??= new THREE.Quaternion()).copy(this.last[i]!);
+      this.fromHips.copy(this.lastHips);
+    }
     this.clip = clip;
     this.opts = opts;
     this.t = 0;
@@ -285,7 +327,8 @@ export class MovePlayer {
   clear(): void {
     this.clip = null;
     this.opts = {};
-    this.t = this.weight = 0;
+    this.t = this.weight = this.mixLeft = 0;
+    this.last.length = 0;
     this.stopping = false;
     this.heldL = this.heldR = false;
   }
@@ -329,6 +372,16 @@ export class MovePlayer {
     for (let i = 0; i < bones.length; i++) this.saved[i]!.copy(bones[i]!.quaternion);
     this.savedHips.copy(bones[H.hips]!.position);
     this.write(body, clip, w);
+    if (this.mixLeft > 0) {
+      this.mixLeft = Math.max(0, this.mixLeft - dt);
+      const keep = smooth(this.mixLeft / this.mixFor);
+      for (let i = 0; i < bones.length && i < this.from.length; i++) bones[i]!.quaternion.slerp(this.from[i]!, keep);
+      bones[H.hips]!.position.lerp(this.fromHips, keep);
+    }
+    if (this.opts.sword) {
+      for (let i = 0; i < bones.length; i++) (this.last[i] ??= new THREE.Quaternion()).copy(bones[i]!.quaternion);
+      this.lastHips.copy(bones[H.hips]!.position);
+    }
   }
 
   private write(body: MoveBody, clip: MoveClip, w: number): void {
@@ -407,6 +460,16 @@ export class MovePlayer {
       return;
     }
     const bones = body.bones;
+    const sword = this.opts.sword;
+    if (sword && !body.hidden(H.upperArmR) && !body.hidden(H.foreArmR)) {
+      const free = clamp01(_pose[OFF]!);
+      if (free < 0.999) this.resolve(body, a.hl, b.hl, u, HL, 'chest', s, m, cos, sin, _hand);
+      poseSword(body, sword, _pose, HILT, TIP, EDGE, _swing, _pose[LEFT]!, free, _hand, _chestPos, _chestQ, _pelvisQ, s, m);
+      if (arms < 0.999) {
+        for (const i of SWORD_BONES) bones[i]!.quaternion.slerp(this.saved[i]!, 1 - arms);
+      }
+      return;
+    }
     const grip = body.grip && !body.hidden(H.upperArmR) && !body.hidden(H.foreArmR) ? body.grip : null;
     const aim = clamp01(_pose[AIM]!);
     if (grip) {

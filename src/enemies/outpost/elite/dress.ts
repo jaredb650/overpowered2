@@ -11,6 +11,8 @@
  */
 import type * as THREE from 'three';
 import type { HumanoidAnimator } from '../../../characters/animation/index';
+import { isBladeId } from '../../../characters/blade/ids';
+import { BLADE_PAINT } from '../../../characters/blade/kit';
 import { ELITE_PAINT } from '../../../characters/elite/geometry';
 import { eliteLook, type EliteMount, type EliteSlot } from '../../../characters/elite/kit';
 import { HumanoidBone as B } from '../../../characters/rig';
@@ -95,13 +97,13 @@ const slotOf = (spec: PlateSpec): EliteSlot | null => {
 const specs = new WeakMap<PlateSpec, Map<string, PlateSpec>>();
 
 /** The game's plate spec reseated on the Elite's own piece: its place and size, his black paint for the shards. */
-function reseated(spec: PlateSpec, key: string, mount: EliteMount | null): PlateSpec {
+function reseated(spec: PlateSpec, key: string, mount: EliteMount | null, look: string): PlateSpec {
   let byKey = specs.get(spec);
   if (!byKey) specs.set(spec, (byKey = new Map()));
   let out = byKey.get(key);
   if (!out) {
     out = mount
-      ? { ...spec, shape: 'slab', paint: ELITE_PAINT, offset: mount.offset, tilt: mount.tilt, size: mount.size }
+      ? { ...spec, shape: 'slab', paint: isBladeId(look) ? BLADE_PAINT[look] : ELITE_PAINT, offset: mount.offset, tilt: mount.tilt, size: mount.size }
       : { ...spec, paint: ELITE_PAINT };
     byKey.set(key, out);
   }
@@ -119,7 +121,7 @@ function stow(mesh: THREE.Mesh): void {
  * including a helmet and a separate face assembly. Safe to call again.
  */
 export function bindElitePlates(e: Enemy): void {
-  if (!e.char || !isEliteId(e.char.archetype)) return;
+  if (!e.char || (!isEliteId(e.char.archetype) && !isBladeId(e.char.archetype))) return;
   const look = eliteLook(e.char);
   if (!look) return;
   for (let i = 0; i < e.plates.length; i++) {
@@ -136,7 +138,7 @@ export function bindElitePlates(e: Enemy): void {
       resetPlateDeform(helmet);
       clearDecalAnchor(helmet);
       plate.worn = true;
-      plate.spec = reseated(spec, `${look.id}:head`, null);
+      plate.spec = reseated(spec, `${look.id}:head`, null, look.id);
       continue;
     }
     const slot = slotOf(spec);
@@ -149,7 +151,7 @@ export function bindElitePlates(e: Enemy): void {
     resetPlateDeform(mount.mesh);
     clearDecalAnchor(mount.mesh);
     plate.worn = false;
-    plate.spec = reseated(spec, `${look.id}:${slot}`, mount);
+    plate.spec = reseated(spec, `${look.id}:${slot}`, mount, look.id);
     registerImpactPlate(mount.mesh, i);
   }
 }

@@ -1,4 +1,5 @@
 import { HumanoidBone as B, type GoreRegion } from '../rig';
+import type { BladeSlot } from '../blade/ids';
 import type { EliteId } from './ids';
 
 // Shared by the artist's bake and gameplay. The order of these rows is also the order of
@@ -20,7 +21,7 @@ export const SHELL = {
 } as const satisfies Record<string, readonly [number, GoreRegion, number]>;
 
 export type ShellSlot = keyof typeof SHELL;
-export type EliteSlot = ShellSlot | 'gear';
+export type EliteSlot = ShellSlot | 'gear' | BladeSlot;
 
 export const hasRigidGear = (id: EliteId) => id === 'elite_sniper' || id === 'elite_gunner' || id === 'elite_warden';
 

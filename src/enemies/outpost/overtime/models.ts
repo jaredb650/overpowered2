@@ -1,6 +1,6 @@
 /**
  * Custom SDF character archetypes for Endless Humans: Overtime (baked via `tools/bake/archetypes/overtime.ts`).
- * All 7 are marked `onRequest: true` so regular modes never pay to load them; Outpost, Proving Ground, Test Range,
+ * All of them are marked `onRequest: true` so regular modes never pay to load them; Outpost, Proving Ground, Test Range,
  * and co-op guests preload them in the background via `preloadOvertimeModels(ctx)`.
  */
 import * as THREE from 'three';
@@ -15,6 +15,8 @@ export const OVERTIME_ARCHETYPES = [
   'ot_provost_coat',
   'ot_provost_tunic',
   'ot_mp',
+  'ot_retainer',
+  'ot_incumbent',
 ] as const;
 
 export type OvertimeArchetypeId = (typeof OVERTIME_ARCHETYPES)[number];
