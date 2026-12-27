@@ -7,6 +7,7 @@
 //   - a hard stagger the host's enemy may catch puts it on its muscles and leaves it in the fight (not downed), and the
 //     guest's copy is on its muscles too, on its feet, led by the host's place for it, and not downed;
 //   - while both are on their muscles the copy stands where the host's does;
+//   - neither screen gets over hits the in-between way (`DevFlags.shared`), which is for playing alone;
 //   - both are handed back standing, and nothing lay down on either screen;
 //   - a second hard hit that fells the host's enemy takes the guest's copy off its feet too (the host's `down`);
 //   - a host's body that loses its feet by itself takes the copy off its feet (the host's word, by its `downed` flag),
@@ -153,6 +154,15 @@ export default async function (host, { sleep, outDir }) {
     check(keptCopy?.physical && keptCopy.led && !keptCopy.downed, 'Stage 4b: the guest\'s copy is on its own body too', keptCopy);
     const told = await guest.evaluate(uid => { const { ctx } = window.__op2; const e = ctx.coop.world.replicas?.get?.(uid)?.enemy; return ctx.gore.owned.get(e.char)?.rag?.muscle?.collapse?.stand?.told === true; }, near);
     check(told, 'Stage 4b: the guest\'s copy falls on the host\'s word alone (told)', told);
+    // The in-between is for playing alone (`DevFlags.shared`): with others both screens have today's body, whatever was asked for.
+    const way = page => page.evaluate(async uid => {
+      const { DevFlags } = await import('/src/core/devflags.ts');
+      const { ctx } = window.__op2;
+      const e = ctx.coop.world.replicas?.get?.(uid)?.enemy ?? ctx.enemies.alive.find(e => e.uid === uid);
+      return { recovery: DevFlags.recovery, between: !!ctx.gore.owned.get(e.char)?.rag?.muscle?.collapse?.stand?.between };
+    }, near);
+    const ways = [await way(host), await way(guest)];
+    check(ways.every(w => w.recovery === 'today' && !w.between), 'Neither screen has the in-between in co-op', ways);
     let fell = false;
     for (let i = 0; i < 30; i++) {
       const [h, g] = [await body(host, near), await body(guest, near)];

@@ -27,7 +27,7 @@ const FRESH: Condition = { hurt: 0, woozy: 0 };
 const HURT: Condition = { hurt: 1, woozy: 0 };
 const WOOZY: Condition = { hurt: 0, woozy: 1 };
 
-afterEach(() => { vi.restoreAllMocks(); DevFlags.recovery = 'today'; });
+afterEach(() => { vi.restoreAllMocks(); DevFlags.recovery = 'between'; DevFlags.shared = false; });
 
 /** A world of its own for every run, so two runs differ only by what is asked of them. */
 async function world() {
@@ -111,8 +111,17 @@ async function stand(way: Recovery, condition: Condition | null, hits: readonly 
 const burst = Array.from({ length: 40 }, (_, i) => [5 + 7 * i, i % 3 ? B.chest : B.spine, 30, 0.1] as const);
 
 describe('today', () => {
-  it('is what a body does unless asked, and a condition changes nothing about it', async () => {
+  it('is what everybody has with other players about, whatever was asked for; alone it is the in-between', () => {
+    expect(DevFlags.recovery).toBe('between');
+    DevFlags.shared = true;
     expect(DevFlags.recovery).toBe('today');
+    DevFlags.recovery = 'between';
+    expect(DevFlags.recovery).toBe('today');
+    DevFlags.shared = false;
+    expect(DevFlags.recovery).toBe('between');
+  });
+
+  it('is a body a condition changes nothing about', async () => {
     expect(DevFlags.balancer).toBe(false);
     const plain = await stand('today', null, burst.slice(0, 5), 120);
     const told = await stand('today', WOOZY, burst.slice(0, 5), 120);

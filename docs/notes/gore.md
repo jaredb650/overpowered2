@@ -31,7 +31,7 @@ its way up is put back down only by a head hit, a blast or being run into. `stan
 lost its balance on its muscles, everywhere, the game included: the animation staggers it, then 0.16 to 0.42 s later a
 knockdown tips it over with its legs and spine locked. It also puts back staggers from before a body caught its balance on
 its muscles (`stand.ts`): every stagger is the animation's, on its springs. `recovery=today|between|old` picks how a body on
-its feet gets over a hit (today by default), see "The in-between"; `old` is `balancer=1`, which puts back the closed-loop balancer
+its feet gets over a hit (in between by default, today in co-op), see "The in-between"; `old` is `balancer=1`, which puts back the closed-loop balancer
 (`balancer.ts`, 22 Nov to 2 Dec 2026), everywhere, the game included: a body staggering or dying on its feet is driven by
 formula poses instead of its animation. See "On its feet: the animation under the body again". `physai=0` puts back
 "on its muscles means out of the fight" (gore overhaul 2, stage 4a), everywhere, the game included: the AI waits while gore
@@ -801,7 +801,8 @@ tools/scripts/ragpile.mjs --out <file>` (header for the rest; `RP_REAL=1` for a 
 
 The owner: hit men "snap back, almost rubber-banding to their original position". Measured, a fresh man's head is back within
 6 cm of its animation 0.4 s after a round in the arm. The in-between lets go of the animation at a hit and takes it up again
-slowly, for longer the worse shape he is in. **It is a choice, and today's way is still the default**: `DevFlags.recovery`, set
+slowly, for longer the worse shape he is in. **On for everyone playing alone since 2026-12-27, by the owner's order, and off in co-op and PVP** (`DevFlags.shared`, which
+`Game` sets every frame: there `between` reads as `today` on every screen). `DevFlags.recovery`, set
 by `?recovery=today|between|old` or live by the Test Range panel's "After a hit" row (Bodies & gore, Hit reactions).
 
 - `today`: as before, bit for bit.

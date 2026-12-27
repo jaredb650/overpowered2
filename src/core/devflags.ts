@@ -66,6 +66,7 @@ const presentation = {
 export const RECOVERIES = ['today', 'between', 'old'] as const;
 export type Recovery = (typeof RECOVERIES)[number];
 const asked = query?.get('recovery') as Recovery | null | undefined;
+let chosen: Recovery = query?.get('balancer') === '1' ? 'old' : asked && RECOVERIES.includes(asked) ? asked : 'between';
 
 /** Keep scene regression checks in sync when new presentation options are added. */
 export const GORE3_KEYS = Object.keys(presentation) as (keyof typeof presentation)[];
@@ -107,10 +108,21 @@ export const DevFlags = {
     return this.recovery === 'old';
   },
   set balancer(on: boolean) {
-    this.recovery = on ? 'old' : 'today';
+    if (on) chosen = 'old';
+    else if (chosen === 'old') chosen = 'between';
   },
-  /** `?recovery=today|between|old`, and the lab's "After a hit" row, live. Today by default: the owner picks after playing. */
-  recovery: (query?.get('balancer') === '1' ? 'old' : asked && RECOVERIES.includes(asked) ? asked : 'today') as Recovery,
+  /** In a session with other players (`Game` says so every frame): the in-between is off there, by the owner's order. */
+  shared: false,
+  /**
+   * `?recovery=today|between|old`, and the lab's "After a hit" row, live. In-between since the owner turned it on (2026-12-27),
+   * alone; with others every screen has today's, whatever was asked for.
+   */
+  get recovery(): Recovery {
+    return this.shared && chosen === 'between' ? 'today' : chosen;
+  },
+  set recovery(way: Recovery) {
+    chosen = way;
+  },
   clutch: on('clutch'),
   carry: on('carry'),
   aimspoil: on('aimspoil'),
