@@ -9,7 +9,7 @@ Update this file when the state below changes.
   2026-12-26 because it blinded), new signs, trees, parked cars and rain. Walls, doors, furniture and cars take damage by what they are
   made of, and the building really comes apart: floors, columns, the car park and the tower stand on what holds them up and fall
   when it goes. Only big bore guns and real explosives break it; small guns, shotguns, grenades and the grenade launcher never do. Satchels are
-  the tool for bringing it down, and a set of them goes off as a quick ripple. Aircraft that crash on it smash what they land on. "Reset destruction"
+  the tool for bringing it down, and a set of them goes off all at once. Aircraft that crash on it smash what they land on. "Reset destruction"
   in the pause menu puts it back. The Distraint Frame's new weapons are fitted in: a Heavy Missile wrecks a section, it does not flatten the place.
   `docs/notes/world.md`, "The Office comes apart". **Not in co-op yet:** the building breaks only on the host's screen, and a guest's blasts do
   nothing to it there; what has to be sent is in that note under "Co-op: not wired yet". Known leftovers: the minimap and the baked light do
@@ -17,7 +17,7 @@ Update this file when the state below changes.
   for triangles and lights, so new dressing must first save some. On other maps the Heavy Missile's damage name (`wireBomb`) is on no list in
   `destructionMaterials.ts`, so it counts as a small gun against their walls; that was so before and is not fixed.
 
-- **The Office's tower (branch `office-tower`, 2026-12-27): NOT pushed, not yet played by the owner.** The skyscraper over the Office is a real building of
+- **The Office's tower (2026-12-27): live since `64a4c39e8`, not yet played by the owner.** The skyscraper over the Office is a real building of
   eleven floors with stairs, a lift shaft and a way up the outside; both lifts are out of service behind tape, with a hatch out of the car; steel doors dent and tear,
   the front doors are toughened glass; drainpipes on the office and the car park; the tower breaks floor by floor and falls as storeys of its own pieces.
   `docs/notes/world.md`, "The Office's tower" and "What a door is made of". Also in the player: wall runs go round columns that stand out of a wall

@@ -3157,8 +3157,16 @@ export class Projectiles {
         targets.push(p);
       }
     }
-    for (let i = 1; i < targets.length; i++) targets[i]!.goesIn = i * 2 + 1;
-    if (targets.length) this.goOff(targets[0]!);
+    // Satchels go off as one (owner, 2026-12-27), and what they break of the map follows a charge a frame behind the fire
+    // (`Combat.salvo`). Sticky grenades go one every second frame.
+    for (let i = 0; i < targets.length; i++) {
+      const p = targets[i]!;
+      if (i && p.source !== 'satchel') p.goesIn = i * 2 + 1;
+      else if (p.live) {
+        this.combat.salvo = i > 0;
+        try { this.goOff(p); } finally { this.combat.salvo = false; }
+      }
+    }
     return targets.length;
   }
 

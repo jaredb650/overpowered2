@@ -239,6 +239,12 @@ export class Combat implements CombatSystem {
   private explosionSerial = 0;
   private readonly queue: QueuedBlast[] = [];
   private queueLen = 0;
+  /**
+   * Set while several charges go off in one frame: each blast is whole (flash, sound, damage, throw) but for what it breaks of the
+   * map, which waits in `breakage`. Cutting up doors, walls and furniture is 95 % of what a blast costs.
+   */
+  salvo = false;
+  private readonly breakage: { at: THREE.Vector3; radius: number; damage: number; source: string }[] = [];
   private readonly blastList: EnemyInstance[] = [];
   private readonly hopList: EnemyInstance[] = [];
   private readonly hopHit: EnemyInstance[] = [];
@@ -354,6 +360,8 @@ export class Combat implements CombatSystem {
     const dt = this.ctx.time.dt;
     this.bulletBlasts = 0;
     this.drainBlasts();
+    const b = this.breakage.shift();
+    if (b) this.ctx.world.objects?.damageExplosivesInRadius(b.at, b.radius, b.damage, b.source);
     this.stepWaves(dt);
     this.projectiles.update(dt);
     this.flames.update(dt);
@@ -370,7 +378,7 @@ export class Combat implements CombatSystem {
     spotterReset();
     this.feel.reset();
     this.flight.reset();
-    this.queueLen = 0;
+    this.queueLen = this.breakage.length = 0;
     this.waves.reset();
     this.exploding = false;
     this.rayDepth = 0;
@@ -1716,7 +1724,8 @@ export class Combat implements CombatSystem {
     this.blastPlayer(center, spec);
     this.projectiles.caughtInBlast(center, radius);
     if ((!spec.worldObject || spec.crash) && !spec.playerOnly) {
-      c.world.objects?.damageExplosivesInRadius(center, radius, spec.damage, spec.source);
+      if (this.salvo) this.breakage.push({ at: center.clone(), radius, damage: spec.damage, source: spec.source });
+      else c.world.objects?.damageExplosivesInRadius(center, radius, spec.damage, spec.source);
     }
     if (!spec.playerOnly) {
       const incendiary = spec.kind === 'thermobaric'

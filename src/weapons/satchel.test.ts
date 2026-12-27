@@ -5,7 +5,7 @@
  * a body's bone, alive, as a ragdoll and on a cut limb; a vehicle's hit box; a driven vehicle's model.
  */
 import * as THREE from 'three';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CharacterInstance, SeveredLimb } from '../core/contracts';
 import type { ExplosionSpec, ProjectileSpec } from '../core/gameplay';
 import { HudState } from '../ui/state';
@@ -312,12 +312,16 @@ describe('Satchel Charges (Slot 3 demolition weapon)', () => {
     r.run(2);
     expect(r.weapons.current).toBe('satchel');
 
-    // One press sets them all off, one every second frame: sixteen in one frame froze the game. None is left to count from the first.
+    // One press sets them all off in that very frame. What they break of the map follows a charge a frame, or the game froze.
+    const broke = vi.fn(), world = r.ctx.world as unknown as { objects: unknown };
+    r.record.explosions = 0;
+    r.ctx.world = new Proxy(world, { get: (t, k) => (k === 'objects' ? { damageExplosivesInRadius: broke } : Reflect.get(t, k)) }) as unknown as typeof r.ctx.world;
     r.tap('aim');
     expect(r.combat.projectiles.stickyCount('satchel')).toBe(0);
-    let most = 0;
-    for (let i = 0; i < 16; i++) { const before = r.record.explosions; r.run(1 / 30); most = Math.max(most, r.record.explosions - before); }
-    expect(most).toBe(1);
+    expect(r.record.explosions).toBe(16);
+    expect(broke.mock.calls.length).toBeLessThanOrEqual(3);
+    r.run(16 / 60);
+    expect(broke).toHaveBeenCalledTimes(16);
     expect(r.record.explosions).toBe(16);
     expect(r.combat.projectiles.chargesOut('satchel')).toBe(0);
     r.run(1);
