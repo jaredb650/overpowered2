@@ -1,6 +1,6 @@
 # Soldier AI 2: squads that decide together
 
-Built on branch `soldier-ai-2` (2026-12-27; with the new troop types on `soldiers-together`) from `docs/proposals/soldier-ai-2.md`, with the owner's answers. What the soldiers did before, and
+Built 2026-12-27 from `docs/proposals/soldier-ai-2.md`, with the owner's answers. What the soldiers did before, and
 how it was measured, is in that proposal. The older parts of the squad's mind are in `outpost.md`.
 
 ## Single player only, for now

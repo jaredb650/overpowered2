@@ -480,7 +480,7 @@ export class AiCombatJet implements ExtraTarget, MissileTarget {
           ? 'BOMBER · LANCER'
           : this.profile.name;
     const tagColor = team === 'ally' ? '#38e8ff' : kind === 'raptor' ? '#ff3864' : kind === 'lancer' ? '#ff9f1c' : '#ff4d3d';
-    this.unmark = ctx.hud?.follow?.(this.markerPos, tagText, tagColor) ?? null;
+    this.unmark = ctx.hud?.follow?.(this.markerPos, tagText, tagColor, false, false, team === 'ally' ? 'jet' : undefined) ?? null;
   }
 
   /** Current HP alias for campaign HUD/escort bars. */

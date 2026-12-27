@@ -49,6 +49,7 @@ import { crossPlates, onSkin, underPlate } from './plateTrack';
 import { isBlunt } from '../weapons/mattock';
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayNearSphere } from './raycast';
 import { Reflex, ReflexTuning } from './reflex';
+import { Throes, ThroesTuning, type ThroesKind } from './throes';
 import { fencingSideFromHit, rollHeadshotSeize, SeizeTuning, type SeizeOptions } from './seize';
 import { balanceTraits } from './balanceTraits';
 import { Between, type Condition } from './between';
@@ -436,6 +437,8 @@ class DeadBody {
   sinkFrom = 0;
   smearLeft = 7;
   readonly smearAt = new THREE.Vector3();
+  /** Took up what he lay in while he was still moving (`startBodyDeathPool`). */
+  soaked = false;
   pooled = false;
   nextPoolProbe = 0;
   sealedAtBake = false;
@@ -1263,7 +1266,13 @@ export class Gore implements GoreSystem {
     const existing = this.owned.get(char);
     if (existing) {
       const wasDown = existing.down !== null;
+      const standing = existing.down?.standing === true || (wasDown && existing.rag?.muscle?.reflex?.phase === 'fall');
       if (wasDown) this.endDown(existing);
+      if (wasDown && options?.dying && existing.rag?.active && !options.limp && !options.throw) {
+        existing.rag.muscle?.letGo();
+        for (const i of options.impulses ?? []) this.push(existing.rag, i.bone, i.point, i.impulse, GoreTuning.bodyLift * 0.3, i.torque);
+        if (this.lastSeconds(existing, options, standing)) return;
+      }
       if (existing.rag?.active) {
         // Rapid further hits kill outright, and a repeat death call on a body going down is exactly that.
         if (existing.rag.muscle?.collapse && !existing.rag.muscle.collapse.alive) {
@@ -1290,7 +1299,8 @@ export class Gore implements GoreSystem {
       return;
     }
     const body = this.adopt(char);
-    this.startRag(body, options);
+    this.startRag(body, options?.dying ? { ...options, twitch: 0 } : options);
+    if (options?.dying && !options.throw && !options.limp) this.lastSeconds(body, options, true);
     if (options?.throw && body.rag) body.rag.shove(_v.copy(options.throw).multiplyScalar(body.rag.info.mass), options.maxThrow ?? RagTuning.maxBlastSpeed);
   }
 
@@ -1311,6 +1321,48 @@ export class Gore implements GoreSystem {
     }
     const body = this.adopt(char);
     this.beginCollapse(body, options);
+  }
+
+  /**
+   * Dead to the game, and his body goes over and stops in its own way (in between; `falls.ts`, `throes.ts`): a `Reflex` that
+   * never gets up. `standing` is false for a man killed where he lay. False if this body cannot.
+   */
+  private lastSeconds(body: DeadBody, options: RagdollOptions, standing: boolean): boolean {
+    const rag = body.rag, muscle = rag?.muscle, dying = options.dying;
+    if (!rag || !muscle || !dying || isMachine(body.char) || !isHumanoidRig(body.info) || !muscle.canStand()) return false;
+    const hips = rag.parts[0]!;
+    hips.body.translation(hips.p);
+    // Where he stands, if he does: a corpse's root is at its hips.
+    const floor = this.ctx.physics.raycastInto(_v2.copy(hips.p), _down, 2, CG.World, _ground) ? _ground.point.y : hips.p.y - body.info.bind[1]!;
+    for (const part of rag.parts) if (part.parent) part.muscle!.pose.copy(part.parent.q).conjugate().multiply(part.q);
+    const reflex = new Reflex(rag, muscle, body.char.anim, { lie: Infinity, hurt: 1, groundY: floor, dir: dying.dir, plank: false });
+    reflex.shape = { hurt: 1, woozy: 0 };
+    reflex.throes = new Throes(dying.kind ?? 'faint', () => muscle.random(), dying.kind ? (standing ? 1 : ThroesTuning.onFloor) : 0);
+    muscle.startReflex(reflex);
+    if (dying.point && body.skip[dying.bone] !== 1) reflex.wound(dying.bone, dying.point, dying.dir);
+    reflex.offFeet(dying.dir, !standing);
+    return true;
+  }
+
+  /** The nearest few men may take their time dying (`ThroesTuning.most`); the rest lie still. */
+  private capThroes(): void {
+    const player = this.ctx.player?.position;
+    for (let over = 0; over < 4; over++) {
+      let n = 0, far = -1;
+      let worst: Reflex | null = null;
+      for (const b of this.bodies) {
+        const reflex = b.rag?.active && !b.down ? b.rag.muscle?.reflex : null;
+        if (!reflex?.throes || reflex.phase === 'fall') continue;
+        n++;
+        const d = player?.isVector3 === true ? b.rag!.center.distanceToSquared(player) : b.rag!.age;
+        if (d > far) {
+          far = d;
+          worst = reflex;
+        }
+      }
+      if (n <= ThroesTuning.most || !worst) return;
+      worst.die();
+    }
   }
 
   /** How many bodies may die on their feet at once. */
@@ -1518,6 +1570,7 @@ export class Gore implements GoreSystem {
     const posture = !drive && !isMachine(char) ? options?.posture : undefined;
     const reflex = new Reflex(rag, muscle, char.anim, { lie: options?.lie ?? t.knockdownLie, hurt, groundY: ground, dir, plank, knockout: !drive && options?.knockout, posture });
     muscle.startReflex(reflex);
+    if (!drive && options?.maxThrow === undefined) reflex.loseFeet(options?.velocity);
     if (drive) {
       if (DevFlags.balancer && isHumanoidRig(body.info)) {
         drive.balancer = new DynamicBalancer(rag, muscle, this.ctx.physics, ground, yaw);
@@ -1596,6 +1649,7 @@ export class Gore implements GoreSystem {
     }
     muscle.endStand(options.topple === undefined && !options.impulses ? 'thrown' : 'momentum');
     muscle.startReflex(reflex);
+    if (options.maxThrow === undefined) reflex.loseFeet(options.velocity);
     if (strength) muscle.strengthen(strength);
     this.strikeDown(body, rag, options, true);
     this.strike(rag, options, 1);
@@ -1733,7 +1787,7 @@ export class Gore implements GoreSystem {
     // Never fire limb-throw `muscle.kick` on a standing active ragdoll: it would kick the feet off the floor.
     if (!stumble && !fresh) this.strike(rag, options, MuscleTuning.corpseImpact);
     const wound = options?.wound;
-    if (wound && body.skip[wound.bone] !== 1) muscle?.reflex?.wound(wound.bone, wound.point);
+    if (wound && body.skip[wound.bone] !== 1) muscle?.reflex?.wound(wound.bone, wound.point, options?.impulses?.[0]?.impulse);
     // Once per hit, after taking the pose. Several hits may land before the first physics step (age still zero).
     if (options?.react && stumble && !stumble.balancer) stumble.react(options.react);
   }
@@ -1760,6 +1814,14 @@ export class Gore implements GoreSystem {
     b.down.hurt = reflex.hurt = hurt;
     b.down.rise = rise;
     reflex.shape = { hurt: condition.hurt, woozy: condition.woozy };
+  }
+
+  goOver(char: CharacterInstance, agony: ThroesKind | null = null): void {
+    const muscle = this.owned.get(char)?.rag?.muscle;
+    if (!muscle?.reflex) return;
+    muscle.reflex.ways = true;
+    // As long as he is there, with most of his strength.
+    muscle.reflex.agony = agony ? new Throes(agony, () => muscle.random(), 4) : null;
   }
 
   steer(char: CharacterInstance, at: THREE.Vector3, yaw: number, reeling: boolean): void {
@@ -1807,6 +1869,9 @@ export class Gore implements GoreSystem {
       const reflex = rag.muscle!.reflex;
       if (reflex) reflex.lie = Math.max(reflex.lie, stand.between.temper.lie);
       if (!drive.legs && humanChain(char.rig) && rag.muscle!.footCount === 2) {
+        // His hands are his legs' to see to now (`brace.ts`).
+        drive.handSupport?.offFeet();
+        drive.handSupport = undefined;
         drive.legs = new Legs(drive, rag, stand, Math.floor(Math.random() * 1e9), char.rig.height / HUMAN_HEIGHT);
       }
       // Just up off the floor, he has not got his balance yet: it comes back on steps of his own, not in one frame.
@@ -2686,7 +2751,9 @@ export class Gore implements GoreSystem {
       // The heat is still drawing a burning corpse up (fire.ts): frozen now, it would stop half way.
       && !this.fire.curling(b.char)
       // Give a freshly seizing corpse a brief grace window before an over-budget pile freezes it.
-      && !(b.rag.muscle?.seizing && this.fallen(b, this.ctx.time.elapsed) < SeizeTuning.budgetGrace);
+      && !(b.rag.muscle?.seizing && this.fallen(b, this.ctx.time.elapsed) < SeizeTuning.budgetGrace)
+      // Nor cut a man off on his way down.
+      && !(b.rag.muscle?.reflex?.throes && b.rag.muscle.reflex.phase === 'fall');
   }
 
   /**
@@ -2736,7 +2803,11 @@ export class Gore implements GoreSystem {
     // Through wounds already paint both ends. Keep pool transfer on the
     // floor-facing fabric instead of tinting the entire character at death.
     const holes = this.stabBooks.get(b.char);
-    if (holes && holes.epoch === epochOf(b.char) && holes.count > 0) {
+    // Still moving in it he turns every side of him to it: once, and a little, or he ends up red from head to foot.
+    if (b.rag?.muscle?.reflex?.throes) {
+      if (!b.soaked && this.blood.wetAt(_v.x, _v.y, _v.z)) this.surfaceBlood.soakPool(b.char, _v.y - 0.12, 0.4, 0.1);
+      b.soaked = true;
+    } else if (holes && holes.epoch === epochOf(b.char) && holes.count > 0) {
       if (this.blood.wetAt(_v.x, _v.y, _v.z)) this.surfaceBlood.soakPool(b.char, _v.y - 0.12, 0.48, 0.10);
     } else if (this.blood.soakBody(b.char, _v)) this.surfaceBlood.soakPool(b.char, _v.y - 0.12, 0.85, 0.28);
     if (!this.pours.startDeathPool(b.char.root, _v, alongX, alongZ, b.bleedKind, b.rag?.active ? 0.58 : 1.45)) return false;
@@ -7301,12 +7372,13 @@ export class Gore implements GoreSystem {
       ) {
         this.startBodyDeathPool(b);
       }
-      if (((rag.calm > t.settleTime && !rag.muscle?.seizing) || rag.age > (b.stakes.length > 0 ? t.maxPinnedSimTime : t.maxSimTime)) && !this.fire.curling(b.char)) this.freezeBody(b);
+      if (((rag.calm > t.settleTime && !rag.muscle?.seizing) || rag.age > (b.stakes.length > 0 ? t.maxPinnedSimTime : rag.muscle?.reflex?.throes ? ThroesTuning.maxSimTime : t.maxSimTime)) && !this.fire.curling(b.char)) this.freezeBody(b);
     }
     if (Gore4.balance && dt > 0 && stepped && this.bodies.length > 1) this.crowd.update(this.bodies, now, dt);
     // After every body's `rag.drive()` has updated `chest.matrixWorld` for the current frame.
     if (this.hanging.count > 0) this.hanging.update(char => this.owned.get(char), limb => this.limbs.includes(limb));
     this.capActiveSeizes();
+    this.capThroes();
     // Over the ragdoll budget, what was too fresh or too fast to freeze is looked at again now it has been measured. With
     // `?mass=0` the budget was only ever kept when something died or woke, as before.
     if (MASS_PASS && this.over) this.budgetRagdolls();

@@ -30,7 +30,7 @@ import { FRAME_PLACES, STANDARD_CHASSIS_PLACES, StandIn } from './cockpit';
 import { FramePortrait } from './portrait';
 import { FrameCockpitSensor } from './cockpitSensor';
 import { Walker, type WalkerIntent } from './controller';
-import { FRAME, framePlan, type FrameArmWeapon } from './data';
+import { FRAME, FRAME_MARK, framePlan, type FrameArmWeapon } from './data';
 import { CUES, DISPLAY_SECONDS, equipment, IGNITION_SECONDS } from './ignition';
 import {
   armPart, armsOf, DEFAULT_FRAME_LOADOUT, defaultLoadout, frameStats, kitIds, normalizeLoadout, paintOf, shouldersOf,
@@ -776,7 +776,7 @@ export class Frame {
     const f = feet.clone();
     // Holdfast already routes the player to this pad and hands over to the proximity prompt.
     const unmark = this.ctx.campaign?.runner?.mission.id === 'foreclosure' ? null
-      : this.ctx.hud.marker(_at.copy(f).setY(f.y + 4.5).clone(), 'DISTRAINT FRAME', FRAME_COLOR);
+      : this.ctx.hud.marker(_at.copy(f).setY(f.y + 4.5).clone(), 'DISTRAINT FRAME', FRAME_MARK, false, 'mech');
     this.kneelState = { feet: f, yaw, done, unprompt: null, unmark };
     this.poseKneeling(1);
     this.hatch.move(true);
@@ -1143,7 +1143,7 @@ export class Frame {
       && Math.hypot(player.position.x - ks.feet.x, player.position.z - ks.feet.z) < FRAME.hull.boardReach
       && Math.abs(player.position.y - ks.feet.y) < 4;
     if (near && !ks.unprompt) {
-      ks.unprompt = hud.follow(_at.copy(ks.feet).setY(ks.feet.y + 2.4).clone(), `${input.labelFor?.('interact') ?? 'E'} BOARD DISTRAINT FRAME`, FRAME_COLOR);
+      ks.unprompt = hud.follow(_at.copy(ks.feet).setY(ks.feet.y + 2.4).clone(), `${input.labelFor?.('interact') ?? 'E'} BOARD DISTRAINT FRAME`, FRAME_MARK);
     } else if (!near && ks.unprompt) {
       ks.unprompt();
       ks.unprompt = null;
@@ -1243,7 +1243,7 @@ export class Frame {
     if (near && !this.unprompt) {
       const pct = Math.ceil((this.health / this.maxHealth) * 100);
       this.promptPos.set(feet.x, feet.y + 2.6, feet.z);
-      this.unprompt = hud.follow(this.promptPos, `${input.labelFor?.('interact') ?? 'E'} BOARD DISTRAINT 4 (${pct}%)`, FRAME_COLOR);
+      this.unprompt = hud.follow(this.promptPos, `${input.labelFor?.('interact') ?? 'E'} BOARD DISTRAINT 4 (${pct}%)`, FRAME_MARK);
     } else if (!near && this.unprompt) {
       this.unprompt();
       this.unprompt = null;
@@ -1271,7 +1271,7 @@ export class Frame {
     const feet = this.walker.feet;
     const pct = Math.ceil((this.health / this.maxHealth) * 100);
     this.markerPos.set(feet.x, feet.y + 6.4, feet.z);
-    this.unmark = this.ctx.hud.marker(this.markerPos, `DISTRAINT 4 · ${pct}%`, FRAME_COLOR, this.ctx.campaign?.runner?.mission.id === 'foreclosure');
+    this.unmark = this.ctx.hud.marker(this.markerPos, `DISTRAINT 4 · ${pct}%`, FRAME_MARK, this.ctx.campaign?.runner?.mission.id === 'foreclosure', 'mech');
   }
 
   private clearParkedUi(): void {

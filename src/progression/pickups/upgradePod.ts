@@ -234,6 +234,8 @@ export class UpgradePod {
       _p.copy(this.position).setY(this.position.y + 3.2),
       this.label,
       UPGRADE_POD.color,
+      false,
+      'upgrade',
     );
     this.ctx.audio.play('cache_incoming', { position: this.position });
     this.ctx.hud.feed(`${this.label} INBOUND`, UPGRADE_POD.color);

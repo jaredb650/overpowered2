@@ -567,6 +567,8 @@ export interface BalancePlant {
 
 export interface CharacterAnimation {
   canPlantHand?(side: 1 | -1): boolean;
+  /** False with a shield on the left arm, or that hand busy with a reload or a throw. */
+  readonly freeHand?: boolean;
   /** Only set during the physical stumble's animation sample. */
   balancePlant?: BalancePlant | null;
   setLocomotion(input: LocomotionInput): void;

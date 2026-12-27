@@ -64,18 +64,20 @@ const beltGun = bullets({
   name: 'beltGun', range: [2, 110], ...G.belt, miss: 1.2, sound: 'elite_flail_shot', pitch: 1.05, muzzle: 'enemy', moveMul: 0.5, token: null,
   requires: e => canFire(e) && withinFootRange(e, 70),
 });
+/** One man with a light submachine gun is no more heavy fire than one rifleman: it takes two or three of them to blur the player. */
+export const SMG_PRESS = 0.45;
 const runnerSmg = bullets({
-  name: 'runnerSmg', range: [1, 44], ...G.runner, miss: 1.25, sound: 'enemy_smg', pitch: 1.12, muzzle: 'enemy', moveMul: 0.82, token: 'ranged',
+  name: 'runnerSmg', range: [1, 44], ...G.runner, press: SMG_PRESS, miss: 1.25, sound: 'enemy_smg', pitch: 1.12, muzzle: 'enemy', moveMul: 0.82, token: 'ranged',
   requires: e => canFire(e) && withinFootRange(e, 30),
 });
 const flasherSmg = bullets({
-  name: 'flasherSmg', range: [1, 48], ...G.flasher, miss: 1.2, sound: 'enemy_smg', pitch: 0.96, muzzle: 'enemy', moveMul: 0.72, token: 'ranged',
+  name: 'flasherSmg', range: [1, 48], ...G.flasher, press: SMG_PRESS, miss: 1.2, sound: 'enemy_smg', pitch: 0.96, muzzle: 'enemy', moveMul: 0.72, token: 'ranged',
   requires: e => canFire(e) && withinFootRange(e, 36),
 });
 
 /** The medic's: enough to be left alone with. */
 const medicSmg = bullets({
-  name: 'medicSmg', range: [1, 44], ...G.medic, miss: 1.25, sound: 'enemy_smg', pitch: 1.04, muzzle: 'enemy', moveMul: 0.75, token: 'ranged',
+  name: 'medicSmg', range: [1, 44], ...G.medic, press: SMG_PRESS, miss: 1.25, sound: 'enemy_smg', pitch: 1.04, muzzle: 'enemy', moveMul: 0.75, token: 'ranged',
   requires: e => canFire(e) && withinFootRange(e, 32),
 });
 
@@ -131,7 +133,7 @@ function pelletGun(t: PelletSpec): AttackDef {
           });
         }
         w.ctx.combat.enemyMuzzle(_muzzle, _want, 'shotgun', muzzleSocket(e));
-        s?.squad.outpost.suppression.round(_muzzle, _want, e.hasLos);
+        s?.squad.outpost.suppression.round(_muzzle, _want);
       }
       w.ctx.audio.play(t.sound, { position: _muzzle, pitch: t.pitch, pitchJitter: 0.06 });
       e.char.anim.play('shoot', 0.9);
@@ -167,7 +169,7 @@ const slug: AttackDef = {
       else _dir.subVectors(s.aim, _muzzle).normalize();
       _vel.copy(_dir).multiplyScalar(G.slug.speed);
       w.ctx.combat.spawnProjectile({ origin: _muzzle, velocity: _vel, kind: 'bullet', team: 'enemy', damage, source: e.id, tracer: 'heavy', lifetime: 1, shooter: e });
-      s?.squad.outpost.suppression.round(_muzzle, _dir, e.hasLos);
+      s?.squad.outpost.suppression.round(_muzzle, _dir);
     }
     w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'shotgun', muzzleSocket(e));
     w.ctx.audio.play('enemy_slug', { position: _muzzle, pitchJitter: 0.05 });
@@ -375,7 +377,7 @@ const cannon: AttackDef = {
     });
     foe?.blast(_target, radius, damage, _muzzle.distanceTo(_target) / speed, e.id);
     w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'autocannon' satisfies MuzzleKind, muzzleSocket(e));
-    s?.squad.outpost.suppression.round(_muzzle, _dir, e.hasLos);
+    s?.squad.outpost.suppression.round(_muzzle, _dir);
     w.ctx.audio.play('enemy_cannon', { position: _muzzle, pitchJitter: 0.05 });
     e.char.anim.play('shoot', 0.6);
   },
