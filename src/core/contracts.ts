@@ -1341,6 +1341,8 @@ export interface FxSystem extends GameSystem {
   muzzleFlash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, options?: boolean | MuzzleOptions): void;
   /** Extra bloom for large distant flashes, without a second light or smoke emitter. */
   muzzleBloom?(at: THREE.Vector3, size: number, seconds: number, minPx: number, r: number, g: number, b: number): void;
+  /** A hard, thin star in one colour for an instant: a glint big enough to be a signal, and gone before it hides anything. */
+  star?(at: THREE.Vector3, size: number, seconds: number, color: THREE.ColorRepresentation, gain?: number, points?: number): void;
   tracer(from: THREE.Vector3, to: THREE.Vector3, kind: TracerKind): void;
   impact(position: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface, scale?: number, face?: PenetrationFace): void;
   /** Local fibres, grit or embers. The hit is temporary. The optional attachment follows recoil. */

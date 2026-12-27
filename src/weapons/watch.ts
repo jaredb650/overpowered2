@@ -970,7 +970,7 @@ export class Watcher {
         deflectFx(this.ctx, e.a, e.b, e.x > 0, e.y === 0);
         this.muzzleAt.copy(e.a);
         if (lookup(e.look)) this.say(e.look, 1, 1, 0, 0.05);
-        if (e.y > 0) this.say(KATANA_RICOCHET.ricochetSound, KATANA_RICOCHET.ricochetVolume, 1, 0, 0.12);
+        if (e.y > 0 && e.x >= 0) this.say(KATANA_RICOCHET.ricochetSound, KATANA_RICOCHET.ricochetVolume, 1, 0, 0.12);
         break;
       case 'ricochet':
         // Their katana guard bounced or parried a round: draw the heavy tracer from the cut point to its impact point.

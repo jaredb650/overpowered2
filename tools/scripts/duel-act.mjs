@@ -1,9 +1,9 @@
 // One move of a swordsman, seen by the player it is aimed at (docs/notes/duelists.md), as a tools/sheet.mjs --script:
 //   WHO=retainer ACT=kesa,gyaku,yoko GAP=3 node tools/sheet.mjs --port <PORT> --url "/?map=range" --script tools/scripts/duel-act.mjs \
 //     --frames 48 --every 32 --pick 24 --out tools/out/<job>/kesa.png --video tools/out/<job>/kesa.mp4
-// PARRY=1 turns the first blow. SHOOT=1 fires a burst at him. SECOND=1: blade alight.
+// PARRY=1 turns the first blow. GUARD=1 holds the guard up all through. DRAWN=1: the katana is out of its sheath from the start. SHOOT=1 fires a burst at him. SECOND=1: blade alight.
 const env = (k, d) => process.env[k] ?? d;
-const O = { who: env('WHO', 'retainer'), acts: env('ACT', 'kesa').split(','), gap: Number(env('GAP', '3')), parry: env('PARRY', '0') === '1', shoot: env('SHOOT', '0') === '1', second: env('SECOND', '0') === '1', blade: env('BLADE', 'sword') };
+const O = { who: env('WHO', 'retainer'), acts: env('ACT', 'kesa').split(','), gap: Number(env('GAP', '3')), parry: env('PARRY', '0') === '1', shoot: env('SHOOT', '0') === '1', second: env('SECOND', '0') === '1', blade: env('BLADE', 'sword'), guard: env('GUARD', '0') === '1', drawn: env('DRAWN', '0') === '1' };
 export default async function act(page, h) {
   for (let i = 0; i < 240; i++) {
     if (await page.evaluate(() => !!window.__lab && window.__op2?.game?.state === 'playing')) break;
@@ -23,6 +23,8 @@ export default async function act(page, h) {
     const st = document.createElement('style');
     st.textContent = '.lab-hint, .lab-read, .lab-readout, [class*="lab-"] { visibility: hidden !important; }';
     document.head.append(st);
+    if (O.drawn || O.guard) ctx.weapons.katanaSheath.state = 'drawn';
+    if (O.guard) ctx.input.simulate('aim', true);
     const d = (window.__d = lab.spawner.duelist(O.who, 'on', new V(0, 0, 4 - O.gap)));
     d.fencer.state = 'stalk';
     d.fencer.rest = 1e9;
