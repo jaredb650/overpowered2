@@ -456,6 +456,8 @@ export class CallInManager implements CallinLink {
         if (strike === this.steering) this.lowerDevice();
       }
     }
+    // The Lance has gone off: the gun comes back while its light is still fading.
+    if (this.steering?.spent) this.lowerDevice();
     this.mirror.update(dt);
     this.aircraft.length = 0;
     for (const strike of this.strikes) if (isAircraft(strike)) this.aircraft.push(strike);

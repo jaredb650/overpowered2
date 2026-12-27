@@ -495,6 +495,15 @@ export class Objects implements WorldObjects {
       this.isWoodenDoor(collider) || this.isExplosive(collider) || this.cars.owns(collider) || this.cradles.owns(collider) || !!this.walls.pieceOf(collider);
   }
 
+  /** Something a nuke goes through on its way to the ground: all that can move, break or come down, and what has come down already. */
+  comesApart(collider: RAPIER.Collider): boolean {
+    const body = collider.parent(), { ground } = this.destruction;
+    // On a map with a framed building the bare ground is known, and everything else on it belongs to what can fall.
+    return (!!body && !body.isFixed()) || this.unstableSupport(collider)
+      // Its own untouched floors count as ground to everything else.
+      || !!this.destruction.nodeOf(collider) || !!(ground && this.framed && !ground.has(collider.handle));
+  }
+
   isWoodenStructure(collider: RAPIER.Collider | null): boolean {
     if (!collider) return false;
     const kind = this.walls.pieceOf(collider)?.kind;

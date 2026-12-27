@@ -210,7 +210,7 @@ The walkie and designator are the viewmodel's `Offhand`, driven by `progression.
 |---|---|---|
 | Airstrike | Radio 0, cue 3, Lancer over the mark 4.4, 24 bombs land 4.7 to 5.8, the big one lands 7.4 | Finale radius 20, instakill, only throws the player. See "The bombing run" |
 | Warthog | Cue 2, 50 shells 4 to 6.45, roar 6.5, jet overhead 6 | 60 m corridor, 1.2 m spacing. Each shell gets a clear line to its own impact, so an overhang cannot eat part of the run |
-| Orbital | Pilot laser 0.9 s, beam 6 s | Steers at 34 m/s, 420 damage a second in 6 m. RMB lets go: the beam parks, burns out, and the gun comes back |
+| Orbital | Pilot laser 0.9 s, beam 7.4 s, then it detonates | Steers at 34 m/s. **Wide** to 2.6 s: 420 damage a second in 6 m, sets people alight. **Drawing in** to 6.7 s: 6 m to 2.2 m, pink to red, up to 4,200 a second (a boss takes 840 at most), and from a quarter of the way whoever it kills is vaporized. **White** for the last 0.7 s. **Detonation**: everyone in 20 m is vaporized, through cover; bosses take 900; a building takes it as a 20 m bomb. The player is pushed, never hurt. RMB lets go: the beam parks, plays out and detonates there, and the gun comes back. `beamAt` in `orbital.ts` is the whole clock; the rumble is felt from 75 m and `orbital_focus` climbs for the 4.8 s it draws in |
 | AC-130 | Inbound 0 to 9, on station to 129, gone by 141 | No mark: tap or hold the key. See below |
 | Black Sun | Grows 1 s, pulls to 6.2, collapses, implodes at 6.75 | Dragged by the feet, walls hold them, crush within 3.5 m from T+2.6. Corpses orbit at 10 m. Implosion radius 28, bodies leave at about 55 m/s. Uses `finisher`, so the nuke keeps its own recipe |
 | Nuke | Siren 6 s, missile for the last 2.8 s, flash, front from 38 to 105 m/s | Kills every enemy it reaches, bosses within a few frames despite their per-hit cap. Sky, ash, cloud and moonlight stay for 45 s, gone by 70 s |
@@ -283,6 +283,11 @@ The front then gains 48 m/s each second up to 105. Full white lasts roughly a qu
 full size over 1.78 to 2.38 s. Front glare, dust and heat haze come back with them. The first white frames spread the
 fireball upload, the first draw of the cloud and the opening of the individual body surfaces. Foreclosure keeps its own whiteout, hit stop, front and wreckage timing. `?nukebodies=0` restores
 the earlier strike. PvP has a separate tactical nuke.
+
+**Where it bursts.** Marked on a roof or an upper floor, the missile goes through everything that can move, break or come down
+(`WorldObjects.comesApart`), holing each floor on its way, and bursts on the true ground under the mark (`trueGround` in `nuke.ts`). A roof that
+never breaks counts as ground. A burst inside a building that comes apart gets no shelter from that building's walls (`sheltered`,
+`gore/nukeRemains.ts`). Foreclosure's staged finale is as it was.
 
 At first light, before `nukeSweep` can remove walls, sample the line from each enemy's centre to four metres above
 the mark. The thresholds are 12, 32, 75 and 140 m on the Crucible. Multiply by the longest side of the map bounds

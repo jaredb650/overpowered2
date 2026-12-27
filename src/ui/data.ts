@@ -283,7 +283,7 @@ export const CALLINS: Record<CallInId, CallInInfo> = {
   doorGunner: callIn('doorGunner', 'Door Gunner', 'callinDoorGunner', 'No mark needed. You take the 20 mm gun in the door of a circling helicopter until the belt or the time runs out. Its rounds burst where they land and go through roofs and walls.'),
   sentry: callIn('sentry', 'AA Sentry', 'callinSentry', 'A twin 20 mm on a drop pod. It locks onto drones and missiles and shoots them down, and leaves the ground to you. A minute on station.'),
   attackChopper: callIn('attackChopper', 'Attack Chopper', 'callinChopper', 'No mark needed. You take the gunner seat, the pilot finds the fight, and you have a cannon and rockets until they run out.'),
-  orbital: callIn('orbital', 'Orbital Lance', 'callinOrbital', 'A burning beam you steer for 6 seconds.'),
+  orbital: callIn('orbital', 'Orbital Lance', 'callinOrbital', 'A burning beam you steer. It narrows until it vaporizes, then detonates.'),
   ac130: callIn('ac130', 'AC-130', 'callinAc130', 'A gunship circles the mark for two minutes and shells it while you fight.'),
   frame: callIn('frame', 'Distraint Frame', 'callinFrame', 'No mark needed. A heavy Bureau walker drops beside you and stays on the field until destroyed (4000 HP). E enters and exits at any time; rotary, 40 mm, lock-on pod, jump jets, stomp, and wide melee sweeps.'),
   blackSun: callIn('blackSun', 'Black Sun', 'callinBlackSun', 'Drags enemies and corpses in, then implodes.'),

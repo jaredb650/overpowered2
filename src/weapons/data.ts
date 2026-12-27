@@ -1867,6 +1867,8 @@ export const EXPLOSIONS: Record<ExplosionKind, ExplosionDef> = {
     ...BLAST, shake: 0.03, shakeRange: 22, selfDamage: 0.3, selfCap: 30, playerPush: 10, impulse: 9,
     sounds: [{ id: 'explosion_small', pitch: 1.2 }], flash: 0.08, fovPunch: 1,
   },
+  // Drawn only (callins/orbital.ts): the damage and the feel of the Orbital Lance going off are that file's.
+  orbital: { ...BLAST, shake: 0, selfDamage: 0, selfCap: 0, playerPush: 0, sounds: [], flash: 0, fovPunch: 0, noKillStop: true },
   // The Lance's: a plasma ball's splash, and the burst a beam leaves at every body it strikes. Twenty can go off inside a
   // second, so it is quiet on the camera: no flash, no FOV punch, no hit-stop of its own. Its size is on the spec. A ball
   // let off at arm's length stings and does not throw the player; a beam's bursts set their own share to nothing.

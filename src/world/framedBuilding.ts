@@ -42,6 +42,8 @@ const WAVE = 24;
 const RAFT = 9;
 /** Metres from such a slab within which it takes steel along. */
 const BESIDE = 0.8;
+/** Metres a storey is cleared of its furniture by, whatever its true height. */
+const STOREY = 4.4;
 /** How long the dust of a heavy landing keeps rolling outwards, how far, the seconds between its puffs, and how many roll at once. */
 const ROLL = 1.7;
 const ROLL_OUT = 17;
@@ -51,6 +53,10 @@ const CLOUDS = 10;
 const HANG = 7;
 /** Bodies in the air at once, sagging pieces included. The rest wait with a groan. */
 const AIRBORNE = 84;
+/** A nuke: members it takes in one frame at most, how many of them all fly off as slabs, and the metres between banks of dust. */
+const FLATTEN = 150, HURLED = 80, BANK = 7;
+/** Share of a flattened building that is still there as rubble, and the piles that may grow in one frame then. */
+const LEFT = 0.4, HEAPS = 4;
 /** Pieces left lying where they fell. After that they break up into the rubble. */
 const LYING = 170;
 /** Rubble piles, one per bay and storey. */
@@ -127,7 +133,12 @@ export interface StructuralBreaks {
 
 interface Cloud { x: number; y: number; z: number; t: number; seed: number }
 interface Hit { node: StructuralNode; d: number }
-interface Strike { at: THREE.Vector3; reach: number; power: number; hits: Hit[]; next: number; front?: NukeSweepState; held?: string }
+interface Strike { at: THREE.Vector3; reach: number; power: number; hits: Hit[]; next: number; held?: string }
+/** A nuke's pressure wave on its way through: the members by distance, the rubble they leave by bay, the rooms still to empty. */
+interface Front {
+  wave: NukeSweepState; hits: Hit[]; next: number; every: number; slabs: number; bank: number;
+  heaps: Map<string, { at: THREE.Vector3; cubic: number }>; rooms: { box: THREE.Box3; d: number }[];
+}
 interface Pile {
   x: number; y: number; z: number; cubic: number; size: number; seed: number;
   placed: Placed | null; collider: RAPIER.Collider | null; under: StructuralNode | null;
@@ -153,6 +164,7 @@ export class FramedBuilding {
   private readonly origin = new THREE.Vector3();
   private readonly cuts: Cut[] = [];
   private swept: NukeSweepState | null = null;
+  private front: Front | null = null;
   private tower: FallingTower | null = null;
   /** The tower, or what was above one of its storeys, has come down since the map was whole. */
   toppled = false;
@@ -210,7 +222,7 @@ export class FramedBuilding {
 
   /** Nothing left to break, drop or pile up. */
   get idle(): boolean {
-    return !this.strikes.length && !this.waiting.length && !this.dirty && !this.buckling && !this.growing.size && !this.tower?.up;
+    return !this.front && !this.strikes.length && !this.waiting.length && !this.dirty && !this.buckling && !this.growing.size && !this.tower?.up;
   }
 
   // ---- hits ----------------------------------------------------------------------------------------------------
@@ -265,18 +277,83 @@ export class FramedBuilding {
     return Math.hypot(Math.max(0, Math.abs(at.x - p.x) - h.x), Math.max(0, foot - at.y), Math.max(0, Math.abs(at.z - p.z) - h.z));
   }
 
-  /** A pressure front travelling out from a nuke takes everything it passes. */
-  sweep(front: NukeSweepState): void {
-    if (this.swept === front || this.host.glassLink?.guest) return;
-    this.swept = front;
-    const hits: Hit[] = [];
+  /** A pressure front travelling out from a nuke takes everything it passes, the moment it passes it. */
+  sweep(wave: NukeSweepState): void {
+    if (this.swept === wave || this.host.glassLink?.guest) return;
+    this.swept = wave;
+    // What the player called in themselves does not bury them.
+    this.spared = this.time + SPARED;
+    this.origin.copy(wave.epicenter);
+    // Nothing is left to groan and sag: the wave has it first.
+    this.strikes.length = this.waiting.length = 0;
+    this.wave = null;
+    this.buckling = false;
+    this.front = this.muster(wave);
+  }
+
+  private muster(wave: NukeSweepState): Front {
+    const hits: Hit[] = [], rooms = new Map<string, Front['rooms'][number]>(), from = wave.epicenter;
+    let slabs = 0;
     for (const node of this.cluster.nodes) {
-      const d = node.basePos.distanceTo(front.epicenter);
-      if (node.state === 'intact' && d < front.maxRadius) hits.push({ node, d });
+      const p = node.basePos, d = p.distanceTo(from);
+      if (node.state !== 'intact' || d >= wave.maxRadius) continue;
+      hits.push({ node, d });
+      if (slab(node)) slabs++;
+      // The rooms this member stands in, a bay and a storey each.
+      const x0 = Math.floor((p.x - node.half.x) / RAFT), x1 = Math.floor((p.x + node.half.x) / RAFT), z0 = Math.floor((p.z - node.half.z) / RAFT), z1 = Math.floor((p.z + node.half.z) / RAFT);
+      const y = Math.floor(p.y / STOREY);
+      for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+        const key = `${x}:${z}:${y}`;
+        if (rooms.has(key)) continue;
+        const box = new THREE.Box3(new THREE.Vector3(x * RAFT, y * STOREY - 0.2, z * RAFT), new THREE.Vector3((x + 1) * RAFT, (y + 1) * STOREY - 0.2, (z + 1) * RAFT));
+        rooms.set(key, { box, d: box.getCenter(_a).distanceTo(from) });
+      }
     }
     hits.sort((a, b) => a.d - b.d || (a.node.id < b.node.id ? -1 : 1));
-    this.origin.copy(front.epicenter);
-    this.strikes.unshift({ at: front.epicenter.clone(), reach: Infinity, power: POWER.nuke!, hits, next: 0, front });
+    return { wave, hits, next: 0, every: Math.max(1, Math.round(slabs / HURLED)), slabs: 0, bank: 0, heaps: new Map(), rooms: [...rooms.values()].sort((a, b) => a.d - b.d) };
+  }
+
+  /**
+   * The wave goes through: what it has passed is blown out and away from it in the same frame, some of it as whole slabs and the
+   * rest as dust, and what stood in the rooms with it. No support is worked out until it has gone by.
+   */
+  private flatten(f: Front): void {
+    const { hits, wave: { radius, epicenter } } = f;
+    for (let n = 0; n < FLATTEN && f.next < hits.length && hits[f.next]!.d <= radius; f.next++) {
+      const { node, d } = hits[f.next]!;
+      if (node.state === 'tilting') { this.host.letGo(this.cluster, node, epicenter); n++; continue; }
+      if (node.state !== 'intact') continue;
+      n++;
+      const at = node.basePos, stone = cubic(node);
+      if (stone) {
+        const key = `${Math.floor(at.x / BAY)}:${Math.floor(at.z / BAY)}`, heap = f.heaps.get(key);
+        if (!heap) f.heaps.set(key, { at: at.clone(), cubic: stone });
+        else { heap.cubic += stone; if (at.y < heap.at.y) heap.at.copy(at); }
+      }
+      this.host.free(this.cluster, node);
+      if (slab(node) && f.slabs++ % f.every === 0 && this.host.airborne < AIRBORNE + 8) this.host.launch(this.cluster, node, epicenter, false, true);
+      else this.host.vanish(node);
+      _b.subVectors(at, epicenter).normalize();
+      if (n % 9 === 1) this.host.chip(node, at, _b, 5, 16);
+      if (n % 5 === 1) this.puff(at, 3.4);
+      if (d >= f.bank) {
+        f.bank = d + BANK;
+        const { fx } = this.host.ctx;
+        if (fx?.collapse) fx.collapse(at, 1.2, _b.setY(0).multiplyScalar(16), at.y > 6);
+        this.sound('concrete_destroyed', at, 1.1);
+        this.shake(at, 0.7, 180);
+      }
+    }
+    while (f.rooms.length && f.rooms[0]!.d <= radius) this.host.clearOut(f.rooms.shift()!.box);
+    if (f.next < hits.length && radius < f.wave.maxRadius) return;
+    if (f.next < hits.length) return;
+    // A wall shot to pieces while the wave was on its way: its cells were not counted.
+    const late = this.muster(f.wave);
+    if (late.hits.length) { late.heaps = f.heaps; late.rooms.length = 0; this.front = late; return; }
+    this.front = null;
+    for (const { at, cubic: amount } of f.heaps.values()) this.pile(at.setY(at.y + 0.5), amount * LEFT);
+    this.toppled = !!this.cluster.spec.tower;
+    this.dirty = this.navStale = true;
   }
 
   /** A round, a pellet or a blade. False when it does nothing to the building. */
@@ -336,7 +413,6 @@ export class FramedBuilding {
     while (budget > 0 && this.strikes.length) {
       const s = this.strikes[0]!, h = s.hits[s.next];
       if (!h) { this.strikes.shift(); continue; }
-      if (s.front && h.d > s.front.radius) break;
       s.next++;
       const { node } = h;
       // What is going over in one piece goes on doing so. Let go halfway it would drop back onto its feet.
@@ -352,7 +428,6 @@ export class FramedBuilding {
       }
       const dealt = node.origId === s.held ? Infinity : s.power * (1 - h.d / s.reach) ** 2;
       if (dealt < node.maxHp * 0.08) continue;
-      if (s.power > 50_000) { this.shed(node, s.at); budget--; continue; }
       if (!node.lazyFracture || node.isFractureCell || dealt < node.maxHp * 0.22) { this.wear(node, dealt, s.at); budget -= 0.25; continue; }
       budget -= CUT;
       const cells = this.divide(node, s.at);
@@ -801,6 +876,11 @@ export class FramedBuilding {
     if (this.tower && !this.tower.up) { this.tower = null; this.dirty = true; }
     if (this.idle && this.quiet > 2) return;
     this.quiet += dt;
+    if (this.front) {
+      this.flatten(this.front);
+      this.host.refresh();
+      return;
+    }
     let budget = this.work(PER_FRAME);
     this.solved += dt;
     if (this.buckling && this.solved > BUCKLE_EVERY) this.dirty = true;
@@ -813,10 +893,11 @@ export class FramedBuilding {
       if (this.wave !== null && this.order(this.waiting[this.waiting.length - 1]!.node) > this.wave * WAVE) break;
       budget -= this.drop(this.waiting.pop()!);
     }
+    let heaps = this.swept ? HEAPS : 1;
     if (budget > 0) for (const p of this.growing) {
       if (!p.placed || (p.size < TOP && p.cubic >= PILE[p.size + 1]![0])) this.grow(p);
       else if (!this.solid(p, PILE[p.size]![1], PILE[p.size]![2])) continue;
-      break;
+      if (--heaps <= 0) break;
     }
     if (!this.idle || budget < PER_FRAME) this.host.refresh();
   }
@@ -930,13 +1011,15 @@ export class FramedBuilding {
     this.wave = null;
     this.clouds.length = this.lying.length = this.strikes.length = this.waiting.length = this.cuts.length = 0;
     this.dirty = this.buckling = false;
-    this.swept = null;
+    this.swept = this.front = null;
   }
 }
 
 const round = (v: number) => Math.round(v * 100) / 100;
 /** Thin parts that fall and lie in one piece: steel decks and posts, lengths of ramp. */
 const whole = (n: StructuralNode) => !n.piece && !n.lazyFracture && (n.materialClass === 'metal' || (n.kind === 'catwalk' && Math.min(n.half.x, n.half.y, n.half.z) < 0.3));
+/** Big enough to be worth seeing fly. */
+const slab = (n: StructuralNode) => n.materialClass === 'concrete' && n.half.length() > 1.3;
 const deck = (n: StructuralNode) => (n.kind === 'slab' || n.kind === 'roof') && n.materialClass === 'concrete';
 /** Cubic metres of rubble in a part. Steel and timber leave none. */
 const cubic = (n: StructuralNode) => (n.materialClass === 'concrete' ? volume(n) : 0);

@@ -377,11 +377,30 @@ export const WARTHOG = {
 
 export const ORBITAL = {
   chargeTime: 0.9,
-  burnTime: 6,
+  /** Seconds of beam from ignition to detonation. */
+  burnTime: 7.4,
+  /** It burns wide until `focusFrom`, draws in to a needle by `focusBy`, and is white from there until it goes off. */
+  focusFrom: 2.6,
+  focusBy: 6.7,
   steerSpeed: 34,
+  /** Wide open and fully focused. A boss takes no more than `bossDense` of the wide figure. */
   damagePerSecond: 420,
+  denseDamage: 4200,
+  bossDense: 2,
+  /** Metres it burns out to when fully focused; wide open it is the call-in's own radius. */
+  focusRadius: 2.2,
+  /** From this much focus on, whoever it kills is vaporized and not set alight. */
+  vaporizeFrom: 0.25,
   tick: 0.1,
   coreRadius: 2.6,
+  focusCore: 0.42,
+  /** Metres the rumble of it carries. */
+  rumble: 75,
+  /** The detonation: everyone inside is vaporized, through cover; a boss takes `blastDamage`. It breaks buildings as a bomb does. */
+  blastRadius: 20,
+  blastDamage: 900,
+  /** Seconds the pillar of light stands after it. */
+  flareTime: 1.4,
   burnSeconds: 3,
   scorchSpacing: 2.2,
   height: 260,

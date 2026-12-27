@@ -1,5 +1,5 @@
 /**
- * Tactical Nuke. Siren, a white streak from orbit, the screen goes to white, and a shock front crosses the whole map
+ * Tactical Nuke. Siren, a white streak from orbit that goes through any roof to burst on the true ground under the mark, the screen goes to white, and a shock front crosses the whole map
  * killing whatever it reaches. It does not end there: the mushroom cloud stands for over a minute and the sky stays
  * burnt, so the player keeps fighting inside what they did.
  *
@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { MISSION_ID } from '../../campaign/select';
 import type { SceneLook } from '../../render/look';
-import type { Ctx, DamageInfo, LoopHandle, RadialBand } from '../../core/contracts';
+import { CG, type Ctx, type DamageInfo, type LoopHandle, type RadialBand } from '../../core/contracts';
 import type { EnemyInstance } from '../../core/gameplay';
 import { clamp, lerp, mulberry32, rand, smoothstep, TAU } from '../../core/math';
 import { DevFlags } from '../../core/devflags';
@@ -408,6 +408,7 @@ export class NukeAftermath {
 }
 
 const _up = new THREE.Vector3(0, 1, 0);
+const _down = new THREE.Vector3(0, -1, 0);
 const _from = new THREE.Vector3();
 const _vel = new THREE.Vector3();
 const _dir = new THREE.Vector3();
@@ -416,6 +417,18 @@ const _p = new THREE.Vector3();
 /** How long the visible streak is in the sky before impact. */
 const MISSILE_SECONDS = 2.8;
 const MISSILE_SPEED = 170;
+/** Size of the hole it makes in a roof on its way through, as a blast's radius. */
+const PIERCE = 4;
+
+/** The ground under a mark, once everything that can move, break or come down is out of the way. `out` keeps the mark if there is none. */
+export function trueGround(ctx: Ctx, mark: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  out.copy(mark);
+  const { objects } = ctx.world ?? {};
+  if (!objects?.comesApart) return out;
+  const hit = ctx.physics.raycast(_from.copy(mark).setY(mark.y + 0.3), _down, 250, CG.World, c => !objects.comesApart!(c));
+  if (hit && hit.distance > 0.01) out.y = hit.point.y;
+  return out;
+}
 
 export class Nuke implements Strike {
   private t = 0;
@@ -440,6 +453,9 @@ export class Nuke implements Strike {
     this.priority.get(a.uid)! * (0.5 + dice(a.uid)) - this.priority.get(b.uid)! * (0.5 + dice(b.uid));
   private readonly zero = new THREE.Vector3();
   readonly where = this.zero;
+  /** Where the player put it, which may be a roof. The burst is on the ground below. */
+  private readonly mark = new THREE.Vector3();
+  private holed = -Infinity;
   private readonly ring: GroundRing;
   private siren: LoopHandle | null = null;
   private readonly front: THREE.Mesh;
@@ -455,6 +471,7 @@ export class Nuke implements Strike {
   constructor(private readonly kit: StrikeKit, order: StrikeOrder, private readonly aftermath: NukeAftermath) {
     const { ctx, probe } = kit;
     this.zero.copy(order.point);
+    this.mark.copy(order.point);
     this.ring = new GroundRing(ctx);
     this.ring.setColor('#ff3020', 1.8);
     this.frontMat = nukeFrontMaterial();
@@ -482,7 +499,7 @@ export class Nuke implements Strike {
         audio.play('wave_tick', { unaffectedByTime: true });
         hud.banner('TACTICAL NUKE INBOUND', `DETONATION IN ${left}`, '#ff2a2a');
       }
-      this.ring.show(this.zero, 90);
+      this.ring.show(this.mark, 90);
       this.ring.setOpacity(0.5 + Math.sin(this.t * 10) * 0.4);
       this.ring.tick(this.t);
       if (!this.launched && this.t >= N.sirenTime - MISSILE_SECONDS) this.launch();
@@ -499,9 +516,25 @@ export class Nuke implements Strike {
   private launch(): void {
     this.launched = true;
     this.kit.ctx.audio.play('nuke_incoming', { unaffectedByTime: true });
+    // The harbour's own finale is staged where it always was.
+    if (!HOLDFAST) trueGround(this.kit.ctx, this.mark, this.zero);
     _from.copy(this.zero).setY(this.zero.y + MISSILE_SECONDS * MISSILE_SPEED);
     _vel.set(0, -MISSILE_SPEED, 0);
-    this.kit.ordnance.launch('nuke', _from, _vel, p => this.detonate(p));
+    this.kit.ordnance.launch('nuke', _from, _vel, p => this.detonate(p), null,
+      HOLDFAST ? null : { floor: this.zero.y, through: p => this.pierce(p) });
+  }
+
+  /** The missile goes through a roof or a floor on its way down: a hole, and what comes out of it. */
+  private pierce(p: THREE.Vector3): void {
+    if (Math.abs(this.holed - p.y) < 1) return;
+    this.holed = p.y;
+    const { audio, camera, fx, world } = this.kit.ctx;
+    fx.dust(p, _up, 4);
+    fx.smoke(p, '#9a9184', 5, 1.4);
+    fx.sparks(p, _up, 24, '#ffb060');
+    audio.play('concrete_destroyed', { position: p, volume: 1, pitch: 0.8 });
+    camera.addTrauma(0.35);
+    if (!this.kit.cosmetic) world?.objects?.blastFrame?.(p, PIERCE, 'nuke');
   }
 
   private detonate(p: THREE.Vector3): void {

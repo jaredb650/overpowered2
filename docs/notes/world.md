@@ -1021,6 +1021,11 @@ storey that meets something bursts there into its own columns, floors, cladding,
 Debris is drawn from meshes of at most 65,536 points each (`FULL` in `structuralSkin.ts`): one mesh that doubled cost 40 to 60 ms the frame it grew. In the
 film of it (day and night, headless, 1440x900) the median frame is 8 ms, the 99th percentile 30, and the worst one, the first rocket, 90.
 
+**A nuke does not wait for any of that** (`flatten` in `framedBuilding.ts`). Whatever its wave has passed goes in the same frame, up to 150
+members of it: about 80 of the building's slabs fly off whole, away from the burst, the rest is dust and chips, and the rooms go with their furniture.
+No support is worked out until it is over; the rubble is laid then. The whole Office is gone about 0.7 s after the burst. Until 2026-12-27 it went
+4 members a frame with groans between: 86 % still stood after 2 s.
+
 **What it takes** (percent of the building's pieces lost once it has settled; `office-demolition.test.ts` holds the limits):
 
 | One rocket | Five rockets | Airstrike | Warthog | AC-130, 40 s | Nuke | 16 satchels at random | 13 on the core line and columns |

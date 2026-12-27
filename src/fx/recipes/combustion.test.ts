@@ -38,7 +38,7 @@ describe('fire and explosion particles', () => {
   it('keeps the coloured blast families on their own spectrum, including their lingering fire', () => {
     const core = makeCore();
     const at = new THREE.Vector3(0, 0.25, -8);
-    const coloured = new Set(['plasma', 'plasmaBurst', 'enemy', 'acid', 'finisher',
+    const coloured = new Set(['plasma', 'plasmaBurst', 'orbital', 'enemy', 'acid', 'finisher',
       'lanceCombo', 'lanceComboSticky', 'lanceComboArc', 'lanceComboImplosion']);
     for (const kind of Object.keys(EXPLOSION_RECIPES) as ExplosionRecipeKind[]) {
       core.clear();

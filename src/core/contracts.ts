@@ -1279,7 +1279,7 @@ export type TracerKind = 'piledriver' | 'piledriverRaufoss' | 'scout' | 'bullet'
 export const THERMOBARIC_SPEED = 343;
 /** Cause of a blast that is only the wave racing out from one: it breaks glass and props, never a framed building. */
 export const PRESSURE_WAVE = 'pressure_wave';
-export type ExplosionKind = 'rocket' | 'siege' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'lanceCombo' | 'lanceComboSticky' | 'lanceComboArc' | 'lanceComboImplosion' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';
+export type ExplosionKind = 'rocket' | 'siege' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'orbital' | 'lanceCombo' | 'lanceComboSticky' | 'lanceComboArc' | 'lanceComboImplosion' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';
 /** `jet`: the Quiver Tandem warhead's copper-white shaped-charge jet. */
 export type BeamKind = 'rail' | 'lance' | 'laser' | 'sniper' | 'heal' | 'jet';
 export type SlashKind = 'light' | 'heavy' | 'heavyCharged' | 'sweep' | 'finisher' | 'wave' | 'boost';
@@ -2302,6 +2302,8 @@ export interface WorldObjects {
   readonly tables?: FlipTables;
   /** A solid world collider that can move or disappear during play. */
   unstableSupport?(collider: RAPIER.Collider): boolean;
+  /** A nuke goes through this to reach the ground: anything that moves, breaks or comes down, and rubble. */
+  comesApart?(collider: RAPIER.Collider): boolean;
   /** Local cosmetic response only. Never applies damage or moves gameplay colliders. */
   scatterLoose?(at: THREE.Vector3, radius: number, speed: number): void;
   /** Facing that chips off walls, columns and ceilings: world/facing.ts. `bare` is true where it is already gone. */

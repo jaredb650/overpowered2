@@ -385,6 +385,8 @@ interface DynamicEntry {
   impactDamage: number;
   dropDamage: number;
   impactTriggered: boolean;
+  /** Hurled by a nuke, so it may go up. */
+  readonly hurled: boolean;
   readonly crushedUids: Set<number>;
 }
 
@@ -1955,9 +1957,9 @@ export class DestructionManager implements DestructionManagerLike {
     return parts;
   }
 
-  launch(cluster: StructuralCluster, node: StructuralNode, from: THREE.Vector3 | null, fromTilt: boolean): void {
+  launch(cluster: StructuralCluster, node: StructuralNode, from: THREE.Vector3 | null, fromTilt: boolean, nuke = false): void {
     this.promoteNodeFromBatch(cluster, node);
-    this.spawnDynamicBody(cluster, node, from, false, fromTilt);
+    this.spawnDynamicBody(cluster, node, from, nuke, fromTilt);
   }
 
   /** A piece that was not a member: it is in the air from the start. Returns its body. */
@@ -3253,6 +3255,7 @@ export class DestructionManager implements DestructionManagerLike {
       impactDamage: (node.spec.impactDamage ?? (node.kind === 'craneBoom' ? 420 : 240)) * fraction,
       dropDamage: drop || 0,
       impactTriggered: false,
+      hurled: isNuke,
       crushedUids: new Set(),
     });
   }
@@ -3846,7 +3849,7 @@ export class DestructionManager implements DestructionManagerLike {
       const r = body.rotation(this._r);
       const lv = body.linvel(this._lv);
       // A whole bay that comes loose against its neighbours is pressed out from between them, not shot into the air.
-      if (entry.cluster.frame && !node.piece && lv.y > 2) { lv.y = 2; body.setLinvel(lv, true); }
+      if (entry.cluster.frame && !entry.hurled && !node.piece && lv.y > 2) { lv.y = 2; body.setLinvel(lv, true); }
       _v2.set(t.x, t.y, t.z);
       _vel.set(lv.x, lv.y, lv.z);
       const speed = _vel.length();

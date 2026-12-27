@@ -115,6 +115,29 @@ export const callIns = [
     s.osc('sawtooth', [[0, 4600], [0.3, 90]], 0.34).drive(4, 'fold').env(perc(0.3, 0.75, 0.0004)).out();
     s.at(0.02, () => zap(s, 1.3, 0.34, 80));
   }),
+  // The beam drawing in (ORBITAL.focusFrom to burnTime, 4.8 s): it climbs three octaves, beats faster and faster, and stops dead a
+  // tenth of a second short, so the blast lands in a hole.
+  r('orbital_focus', { dur: 4.8, mix: 'blastHuge', over: { volume: 0.8, near: 40, far: 460, send: 0.3, airDelay: false, duck: [0.5, 4.8] }, expect: { trend: 1 } }, s => {
+    const rise = (f: number, k = 1): [number, number][] => [[0, f], [2, f * 1.6 * k], [3.6, f * 3.6 * k], [4.68, f * 8.5 * k]];
+    const up = (level: number): [number, number][] => [[0, 0.0001], [0.5, level * 0.3], [3, level * 0.65], [4.62, level], [4.7, 0.0001]];
+    s.osc('sawtooth', rise(110), 4.75).drive(3).lp([[0, 500], [4.6, 7500]], 2).env(up(0.5)).out(0.5);
+    s.osc('sawtooth', rise(111.4), 4.75, 9).lp([[0, 700], [4.6, 9000]], 2).env(up(0.4)).out(0.45);
+    s.osc('sine', rise(330), 4.75).env(up(0.42)).out(0.6);
+    s.osc('sine', rise(55), 4.75).drive(2.4).env(up(0.7)).out(0.7);
+    s.noise('pink', 4.75).bp([[0, 500], [3, 2200], [4.65, 9000]], 1.8).env(up(1)).out(1.1);
+    s.grains(4.65, t => 8 + t * t * 14, 0.0014, t => 0.2 + t * 0.16).hp(2600).out(0.9);
+  }),
+  // The Lance going off. The biggest blast but the nuke: a crack, a floor of sub, plasma tearing, and a long glassy fall.
+  r('orbital_blast', { dur: 6, mix: 'blastHuge', stereo: false, rate: 44100, over: { volume: 1, near: 55, far: 800, duck: [0.8, 2.6] }, expect: { attackMs: [0, 8], minSub: 0.12 } }, s => {
+    blast(s, { size: 2.3, crack: 1.4, crackle: 0.9, tail: 1, bright: 9000 });
+    s.osc('sine', [[0, 120], [0.09, 46], [4, 20]], 4.6).env(perc(4, 1, 0.002)).drive(3).out();
+    s.osc('sawtooth', [[0, 7200], [0.5, 60]], 0.6).drive(5, 'fold').env(perc(0.5, 0.8, 0.0004)).out(0.9);
+    s.at(0.03, () => zap(s, 2.2, 0.5, 62));
+    s.at(0.12, () => {
+      s.osc('sine', [[0, 1900], [3.6, 210]], 3.8).env(perc(3.4, 0.22, 0.02)).out();
+      s.noise('pink', 4).bp([[0, 5200], [3.6, 260]], 1.4).am(s.wander(9, 0.5)).env(perc(3.6, 0.8, 0.02)).out(0.9);
+    });
+  }),
   // Black Sun: sound falls into it. Every element sweeps down, and space pinches at the implode.
   r('blacksun_open', { dur: 2.8, mix: 'stinger', stereo: true, over: { volume: 0.8, duck: [0.7, 4], exempt: true }, expect: { trend: -1, minSub: 0.08 } }, s => {
     s.osc('sine', [[0, 140], [2.2, 24]], 2.6).env(swell(0.02, 2.6, 1.3, 1)).drive(2.6).out();

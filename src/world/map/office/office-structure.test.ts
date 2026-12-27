@@ -351,6 +351,23 @@ describe('the Office comes apart', () => {
     expect(office().frame!.breaks().wrecks.map(w => w[0])).not.toContain(id);
   });
 
+  it('has the street under every storey of it, for a nuke to go through to', async () => {
+    const { trueGround } = await import('../../../progression/callins/nuke');
+    for (const [x, y, z] of [[-16, 57.5, -12], [-22, 57.5, -8], [10, 9, 0], [40, 5, -5], [0, 4.4, 5]] as const) {
+      expect(trueGround({ physics, world } as unknown as Ctx, V(x, y, z), V(0, 0, 0)).y, `${x},${y},${z}`).toBeLessThan(0.6);
+    }
+  });
+
+  it('is gone as the wave of a nuke passes, not seconds after it', () => {
+    destruction().nukeSweep(V(0, 0, 0), 340);
+    const left = () => office().nodes.filter(n => n.state === 'intact').length, all = left();
+    run(0.5);
+    expect(left()).toBeLessThan(all * 0.2);
+    run(0.4);
+    expect(left()).toBe(0);
+    expect(destruction().activeDynamicBodies).toBeGreaterThan(30);
+  });
+
   it('flattens to rubble that is still a map, and comes back exactly', () => {
     destruction().nukeSweep(V(0, 0, 0), 340);
     run(30);
