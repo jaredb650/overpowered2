@@ -356,6 +356,9 @@ export class Enemy implements EnemyInstance {
   eliteBody: EliteBody | null = null;
   /** A fire coating (outpost/elite/survivalFire.ts): how fire treats him now. Null for everyone else. */
   burnRules: BurnRules | null = null;
+  /** Which subtype he is, as a place in `VARIANT_IDS` plus one (0: an ordinary man, untouched), and how he was issued (outpost/variants). */
+  variantCode = 0;
+  variantLook = 0;
   /** Share of a flash's daze he takes (shuttered visors, outpost/elite/survivalAdapt.ts). */
   flashScale = 1;
 
@@ -476,5 +479,6 @@ export class Enemy implements EnemyInstance {
     this.eliteBody = null;
     this.burnRules = null;
     this.flashScale = 1;
+    this.variantCode = this.variantLook = 0;
   }
 }

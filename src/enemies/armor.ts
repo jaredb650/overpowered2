@@ -62,6 +62,12 @@ export interface PlateSpec {
   worn?: string;
   /** Bolted on over the others: a hit meets it before any other plate covering the same place. */
   over?: boolean;
+  /** A piece of his outfit is this plate (characters/variants), by its model's name. It stays where the outfit seated it. */
+  prop?: string;
+  /** A wall and no plate: a medium round only wears it, a heavy one gets a third through, and it takes a blast from its front. */
+  tough?: boolean;
+  /** Ammunition: when it is shot off it goes up, and what it does then. */
+  cookOff?: 'blast' | 'flash' | 'smoke';
 }
 
 export interface Plate {

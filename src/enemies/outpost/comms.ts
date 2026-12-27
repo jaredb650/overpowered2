@@ -35,11 +35,13 @@ import { heardRows } from './chatter/heard';
 import { eliteLineRows } from './chatter/elite';
 import { ELITE_FOR } from './elite/chatter';
 import { ELITE_LINE_GAPS, type EliteLine } from './elite/plan';
+import { KIND_FACT } from './variants/plan';
 
 /** Seconds before the same kind of line can come again. */
 const KIND_GAP: Partial<Record<CommsKind, number>> = {
   fix: 24, behindUs: 8, contact: 4, lost: 8, noise: 10, moving: 5, covering: 6, reloading: 4, flanking: 8, fear: 7, panic: 5, surrender: 6, regroup: 6, fallback: 6,
   set: 6, playerHit: 10, rocketOut: 2.5, gunDown: 4, hold: 6,
+  tubeOut: 5, smokeOut: 4, cannonOut: 6, runnerGo: 9, doubleGo: 6, kindNear: 26, kindDown: 5, kindNet: 45,
   shieldUp: 8, stackOn: 4, shieldPush: 10, breakOut: 4, shieldFlanked: 6, shieldDown: 3, merge: 4,
   habit: 3, flee: 4, holdout: 2, fakeOut: 1, revenge: 4, taunt: 12,
   contactReport: 22, copy: 4, status: 20, squadWiped: 14, sayAgain: 14, radioCheck: 14, radioLost: 14, radioGrab: 14, hit: 3, dying: 6, plateHeld: 15, plateGone: 4, pierced: 10, artery: 5, gut: 5, limbLost: 1, downed: 6, beg: 5, scream: 4, rescue: 6, lastStand: 5, pinning: 7, flushing: 6, rushing: 5, cutoff: 6, opening: 8, wounded: 7, dry: 5, hostage: 5, clearShot: 5,
@@ -105,7 +107,7 @@ const burnSpeaker = (s: Soldier): BurnSpeaker => ({
 /** A man's own pain cuts whatever he was saying. */
 const PAIN: ReadonlySet<CommsKind> = new Set<CommsKind>(['hit', 'scream', 'dying', 'limbLost', 'artery', 'gut', 'downed', 'plateGone']);
 /** Radio calls that another squad's operator answers. */
-export const NET_CHAIN: Partial<Record<CommsKind, CommsKind>> = { contactReport: 'copy', status: 'copy' };
+export const NET_CHAIN: Partial<Record<CommsKind, CommsKind>> = { contactReport: 'copy', status: 'copy', kindNet: 'kindNetReply' };
 /**
  * A call another man of the squad answers, after it has been said: the answer's concept, how often, and who answers first.
  * `lead`: the squad's leader if he is in earshot (he steadies the man); `prefer`: these personalities first (CAST); else his
@@ -157,6 +159,12 @@ export const CHAIN: Partial<Record<CommsKind, Answers>> = {
   frag: { kind: 'ack', chance: 1 },
   flash: { kind: 'ack', chance: 1 },
   rocketOut: { kind: 'ack', chance: 1 },
+  tubeOut: { kind: 'ack', chance: 0.7 },
+  smokeOut: { kind: 'ack', chance: 0.7 },
+  cannonOut: { kind: 'ack', chance: 0.6 },
+  runnerGo: { kind: 'covering', chance: 0.6 },
+  doubleGo: { kind: 'covering', chance: 0.5 },
+  kindNear: { kind: 'kindNearReply', chance: 0.55 },
   merge: { kind: 'ack', chance: 1 },
   reloading: { kind: 'covering', chance: 1, then: 'backUp', thenChance: 0.35 },
   gunDown: { kind: 'hold', chance: 1 },
@@ -707,6 +715,8 @@ export class Comms {
     facts.flags.leader = s?.isLeader ?? false;
     facts.flags.buddy = buddies;
     facts.flags.burnt = burnt;
+    // One of the subtypes: his own words for it, where he has any (variants/, `asRunner` and the rest).
+    if (s?.variant) facts.flags[KIND_FACT[s.variant.id].own] = true;
     // A man nobody learned the name of goes down as "man down", unless it is his buddy or the leader saying it.
     const canNameDead = !!deadSnap && deadSnap.name >= 0 && (deadSnap.known || buddies || facts.flags.leader || deadSnap.wasLeader) && (!voiced || deadSnap.nick >= 0);
     facts.flags.dead = canNameDead;

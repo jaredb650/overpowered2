@@ -575,7 +575,7 @@ const move: Behaviour = {
       s.sprintLeft = Math.max(0, s.sprintLeft - dt);
       if (!s.sprintLeft) s.sprintSpent = true;
     } else recoverSprint(s, dt);
-    e.pace = sprinting ? paceFor(e, SPRINT_SPEED) : s.urgency === 0 ? WALK_SHARE : s.backing && s.urgency === 2 ? Math.min(1, paceFor(e, BACK_SPEED)) : 1;
+    e.pace = sprinting ? paceFor(e, SPRINT_SPEED * s.hustle) : s.urgency === 0 ? WALK_SHARE : s.backing && s.urgency === 2 ? Math.min(1, paceFor(e, BACK_SPEED)) : 1;
     if (walkRoute(e, s, w)) {
       s.task = 'hold';
       s.orderLockUntil = 0;

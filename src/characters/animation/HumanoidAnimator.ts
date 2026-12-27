@@ -895,6 +895,11 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.stance = stance;
   }
 
+  /** How the weapon in hand is held, or null with empty hands. */
+  get held(): WeaponGrip | null {
+    return this.grip;
+  }
+
   setGrip(grip: WeaponGrip | null): void {
     this.grip = grip;
     if (grip?.foregrip) this.support.bind(grip.socketPos, grip.socketRot);

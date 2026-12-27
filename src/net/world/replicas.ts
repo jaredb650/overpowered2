@@ -288,6 +288,8 @@ export class Replicas implements WorldModule {
         // would count a hit twice against the enemy (`Enemy.owed`): the guess at a kill would run ahead of the truth.
         if (enemy.owed <= 0) enemy.health = e.health;
         enemy.maxHealth = e.maxHealth;
+        // One of the subtypes, or a man dressed for his rank: he is put together before his plates are read (outpost/variants).
+        if (e.variant) (manager as { outpost?: { variants?: { adopt(enemy: Enemy, code: number, look: number): void } } | null }).outpost?.variants?.adopt(enemy, e.variant, e.look);
         if (e.plates && enemy.plates.length === 0) manager.fitPlates(enemy, [HELMET]);
         enemy.armor = e.armor;
         for (let index = 0; index < enemy.plates.length; index++) {
@@ -540,7 +542,7 @@ export class Replicas implements WorldModule {
       // A new enemy goes to everyone on its first two ticks, wherever it is, so it appears on time.
       if (!held && !dueOn(enemy.uid, tick, tier, guest.farEvery) && tick > sent.first + 1) continue;
       this.fill(e, enemy, sentTier, tick <= sent.fullUntil || keyOn(enemy.uid, tick), sent.target);
-      if (open && !writer.fits(e.full, e.plates)) { this.flush(id, guest); open = false; }
+      if (open && !writer.fits(e.full, e.plates, e.variant)) { this.flush(id, guest); open = false; }
       if (!open) { writer.begin(0, now, tick, waves.wave, waves.phase, waves.nextWaveIn, alive.length, tickMs); open = true; }
       writer.add(e);
     }
@@ -579,6 +581,7 @@ export class Replicas implements WorldModule {
     for (let index = 0; index < enemy.plates.length; index++) if (enemy.plates[index]!.hp > 0) plates |= 1 << index;
     for (let index = 0; index < REGIONS.length; index++) if (enemy.char.severed.has(REGIONS[index]!)) severed |= 1 << index;
     e.plates = plates; e.severed = severed;
+    e.variant = enemy.variantCode; e.look = enemy.variantLook;
   }
 
   /** Host, twice a second: per-enemy state of enemies no longer alive is dropped, here and in the modules that asked. */

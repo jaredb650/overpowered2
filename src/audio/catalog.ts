@@ -1178,7 +1178,14 @@ const gunShots: SoundDef[] = [
   enemySpin('minigun_spin_loop', true),
   enemySpin('minigun_spindown', false),
   // The Elite Machine Gunner's: the Flail's own report, out in the world.
-  { ...shot('elite_flail_shot_close', 'guns/flail_shot.mp3', 'enemyGun', 0.36, 0.4, { maxVoices: 5, near: 22 }), fallback: 'enemy_smg_synth' },
+  { ...shot('elite_flail_shot_close', 'guns/flail_shot.mp3', 'enemyGun', 0.36, 0.4, { maxVoices: 5, near: 22 }), fallback: 'enemy_smg_synth' },  // The regular troops' subtypes (outpost/variants): the player's own recordings, out in the world and below his.
+  { ...shot('enemy_heavy_rifle_close', 'guns/harrow2_shot.mp3', 'enemyGun', 0.33, 0.233, { maxVoices: 4, near: 24 }), fallback: 'enemy_smg_synth' },
+  { ...shot('enemy_slug_close', 'guns/mattock_shot.mp3', 'enemyGun', 0.36, 0.4755, { maxVoices: 3, near: 24 }), fallback: 'enemy_shotgun_synth' },
+  { ...shot('enemy_double_barrel_close', 'guns/billhook_shot.mp3', 'enemyGun', 0.38, 0.376, { maxVoices: 4, near: 20 }), fallback: 'enemy_shotgun_synth' },
+  { ...shot('enemy_drum_gun_close', 'guns/billhook_shot.mp3', 'enemyGun', 0.3, 0.376, { maxVoices: 4, near: 20 }), fallback: 'enemy_shotgun_synth' },
+  // The thump is the player's warning: it carries, and little is allowed to cut it.
+  { ...shot('enemy_launcher', 'guns/mgl_shot.mp3', 'enemyGun', 0.34, 0.342, { maxVoices: 4, near: 26, far: 190, priority: 7 }), fallback: 'enemy_rocket_fire_synth' },
+  { ...shot('enemy_cannon', 'vehicles/tank_cannon.mp3', 'enemyGun', 0.36, 0.2807, { maxVoices: 3, near: 30, far: 260, priority: 7 }), fallback: 'enemy_rocket_fire_synth' },
 ];
 
 /**
@@ -1925,6 +1932,8 @@ const distances: SoundDef[] = [
   distance('enemy_shoot', 'enemy_shoot_close', 'enemy_rifle_far', 22, 50, 'enemyGun'),
   ...['elite_flail_shot', 'bastion_rotary', 'mounted_gun', 'gunship_gun'].map(id =>
     distance(id, id + '_close', 'elite_flail_shot_far', 26, 60, 'enemyGun')),
+  distance('enemy_heavy_rifle', 'enemy_heavy_rifle_close', 'enemy_rifle_far', 26, 60, 'enemyGun'),
+  ...['enemy_slug', 'enemy_double_barrel', 'enemy_drum_gun'].map(id => distance(id, id + '_close', 'enemy_shotgun_far', 24, 55, 'enemyGun')),
   distance('enemy_rocket_fire', 'enemy_rocket_fire_close', 'enemy_rocket_fire_far', 26, 60, 'enemyGun'),
   distance('sniper_fire', 'sniper_fire_close', 'sniper_fire_far', 32, 72, 'enemyGun'),
   // Close crack inside 18 m, equal-power crossfade across 18..45 m, pure distant boom beyond 45 m.

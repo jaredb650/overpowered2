@@ -13,6 +13,7 @@ import type { MoraleState } from './morale';
 import { RANKS, type Rank, type RankDef } from './rank';
 import { Route } from './routes';
 import type { OutpostSquad } from './squad';
+import type { VariantSheet } from './variants/plan';
 
 export type Task = 'hold' | 'move';
 export type HoldStage = 'hide' | 'peek';
@@ -271,6 +272,17 @@ export class Soldier {
   aidStalls = 0;
   /** Custom capture bounty (credits) overriding `BOUNTY[rank]` when set (e.g. Overtime's Morale Officer). */
   bounty: number | null = null;
+  /** The subtype he is (variants/), or null for a man of his type as issued. */
+  variant: VariantSheet | null = null;
+  /** A Smoke Man's order: a round is wanted, and where. */
+  smokeWanted = false;
+  readonly smokeAt = new THREE.Vector3();
+  /** How much faster than other men he sprints: the Runner and the Double-Barrel. */
+  hustle = 1;
+  /** When he next acts on his own judgement: a lob, a flash, a run round the side (variants/index.ts). */
+  ownAt = 0;
+  /** How long the last thing he decided for himself still stands, 0 for nothing. */
+  ownUntil = 0;
   /** Set on an Elite (elite/index.ts): his unit, team and each builder's own state. Null for everyone else. */
   elite: EliteState | null = null;
 
@@ -374,6 +386,11 @@ export class Soldier {
     this.foe = null;
     this.bounty = null;
     this.elite = null;
+    this.variant = null;
+    this.smokeWanted = false;
+    this.smokeAt.set(0, 0, 0);
+    this.hustle = 1;
+    this.ownAt = this.ownUntil = 0;
   }
 
   get callsign(): string {

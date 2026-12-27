@@ -1,0 +1,176 @@
+/**
+ * The regular troops' subtypes as sheets (docs/notes/troop-variants.md): who each one is under his kit, what he does, when he may
+ * first turn up and how many of him. Pure data. What he looks like is `characters/variants/looks.ts`, his guns `weapons.ts`, his
+ * armour `plates.ts`, and who gets which seat `index.ts`.
+ *
+ * A subtype is a layer over an ordinary man: `Enemy.id` stays the trooper's, gunner's, brute's or rocketeer's, so executions,
+ * wounds, capture, morale, scoring and the talk treat him as the man he is. Health and speed are shares of that man's.
+ *
+ * Nothing here makes a round bigger: a subtype takes a seat that was already in the squad.
+ */
+import type { VariantId } from '../../../characters/variants/looks';
+import type { EnemyId } from '../../../core/gameplay';
+import { ROLES, type Role, type RoleDef } from '../doctrine';
+
+export type BaseId = Extract<EnemyId, 'trooper' | 'gunner' | 'brute' | 'rocketeer'>;
+/** The four ordinary men, and the twelve built on them. */
+export const PLAIN: Readonly<Record<BaseId, VariantId>> = { trooper: 'rifleman', gunner: 'pump', brute: 'minigunner', rocketeer: 'rocketMan' };
+export type SpecialId = Exclude<VariantId, 'rifleman' | 'pump' | 'minigunner' | 'rocketMan'>;
+
+export interface VariantSheet {
+  readonly id: SpecialId;
+  readonly base: BaseId;
+  readonly name: string;
+  /** His lab button, what he does and how he is beaten, for its tip. */
+  readonly lab: string;
+  readonly does: string;
+  readonly counter: string;
+  readonly role: Role;
+  readonly kit: RoleDef;
+  /** Shares of his base man's health, walking speed and turning speed. */
+  readonly health: number;
+  readonly speed: number;
+  readonly turn: number;
+  readonly score: number;
+  /** Rounds for his own launcher, thrown by the squad's frag and flash drills as well as by himself. */
+  readonly grenades: number;
+  readonly flashes: number;
+  /** 'rolled': the round's own luck decides his helmet (`endlessPlateCount`). 'full': he is never seen without his plate. */
+  readonly issue: 'rolled' | 'full';
+  /** First round he may take a seat in, how often against the others for that seat, and most alive at once: rounds 1 to 10, then Overtime. */
+  readonly from: number;
+  readonly weight: number;
+  readonly alive: readonly [number, number];
+  /** What goes up when his ammunition is shot off him (`PlateSpec.cookOff`). `null` takes the base man's rocket pack away. */
+  readonly tank: { readonly radius: number; readonly damage: number; readonly onDeath: number } | null;
+}
+
+const kit = (role: Role, over: Partial<RoleDef>): RoleDef => ({ ...ROLES[role], ...over });
+
+export const VARIANT_SHEETS: Readonly<Record<SpecialId, VariantSheet>> = {
+  heavyRifleman: {
+    id: 'heavyRifleman', base: 'trooper', name: 'Heavy Rifleman', lab: 'Heavy Rifleman',
+    does: 'Two big rounds at a time and plate from collar to shin', counter: 'Shoot the plates off a piece at a time, or get behind him',
+    role: 'rifle', kit: kit('rifle', { near: 12, far: 30, mag: 16, mags: 6, reload: 2.7, morale: 115 }),
+    health: 1.15, speed: 0.84, turn: 0.85, score: 175, grenades: 1, flashes: 0, issue: 'full', from: 5, weight: 1.1, alive: [2, 5], tank: null,
+  },
+  machineGunner: {
+    id: 'machineGunner', base: 'trooper', name: 'Machine Gunner', lab: 'Machine Gunner',
+    does: 'A belt gun fired in short bursts while he walks', counter: 'His reload is long. Go then',
+    role: 'machinegun', kit: kit('machinegun', { near: 11, far: 32, mag: 84, mags: 4, reload: 4.2, morale: 112, firesOnTheMove: true, sidearm: true }),
+    health: 1.1, speed: 0.93, turn: 0.95, score: 150, grenades: 0, flashes: 0, issue: 'rolled', from: 3, weight: 1.2, alive: [2, 4], tank: null,
+  },
+  lightGrenadier: {
+    id: 'lightGrenadier', base: 'trooper', name: 'Light Grenadier', lab: 'Light Grenadier',
+    does: 'A rifleman with a tube under the barrel, for a man who sits still', counter: 'Move when you hear the thump. His shell belt goes up if you hit it',
+    role: 'rifle', kit: kit('rifle', { near: 10, far: 26 }),
+    health: 1, speed: 1, turn: 1, score: 150, grenades: 5, flashes: 0, issue: 'rolled', from: 4, weight: 1.2, alive: [2, 5],
+    tank: { radius: 3.4, damage: 80, onDeath: 0 },
+  },
+  runner: {
+    id: 'runner', base: 'trooper', name: 'Runner', lab: 'Runner',
+    does: 'No plate, a small gun, and always round your side', counter: 'Anything that hits him stops him',
+    role: 'rifle', kit: kit('rifle', { near: 4, far: 15, mag: 28, mags: 6, reload: 1.6, morale: 96 }),
+    health: 0.85, speed: 1.28, turn: 1.4, score: 125, grenades: 0, flashes: 0, issue: 'rolled', from: 2, weight: 1.3, alive: [2, 5], tank: null,
+  },
+  doubleBarrel: {
+    id: 'doubleBarrel', base: 'gunner', name: 'Double-Barrel', lab: 'Double-Barrel',
+    does: 'Sprints in and gives you both barrels', counter: 'Two shots and he is helpless for three seconds',
+    role: 'shotgun', kit: kit('shotgun', { near: 2, far: 8, mag: 2, mags: 14, reload: 3.1, morale: 108 }),
+    health: 0.85, speed: 1.24, turn: 1.3, score: 150, grenades: 0, flashes: 0, issue: 'full', from: 3, weight: 1.2, alive: [2, 4], tank: null,
+  },
+  slugGunner: {
+    id: 'slugGunner', base: 'gunner', name: 'Slug Gunner', lab: 'Slug Gunner',
+    does: 'One heavy slug a time, out to 30 m', counter: 'Backing off does not help. Break his line of sight between shots',
+    role: 'shotgun', kit: kit('shotgun', { near: 10, far: 26, mag: 5, mags: 7, reload: 3, morale: 105, firesOnTheMove: false }),
+    health: 1.05, speed: 0.92, turn: 0.9, score: 175, grenades: 0, flashes: 0, issue: 'full', from: 4, weight: 1, alive: [2, 4], tank: null,
+  },
+  drumGunner: {
+    id: 'drumGunner', base: 'gunner', name: 'Drum Gunner', lab: 'Drum Gunner',
+    does: 'Walks at you in iron and does not stop firing', counter: 'He is slow. Keep your distance and take his legs, or his head',
+    role: 'shotgun', kit: kit('shotgun', { near: 3, far: 10, mag: 20, mags: 4, reload: 4, morale: 122 }),
+    health: 1.4, speed: 0.74, turn: 0.75, score: 225, grenades: 0, flashes: 0, issue: 'full', from: 6, weight: 0.9, alive: [1, 3], tank: null,
+  },
+  gunShieldBrute: {
+    id: 'gunShieldBrute', base: 'brute', name: 'Gun-Shield Brute', lab: 'Gun-Shield Brute',
+    does: 'The rotary gun behind a steel wall', counter: 'Go round him, shoot the legs under it, or wear the wall down',
+    role: 'machinegun', kit: kit('machinegun', { firesOnTheMove: true }),
+    health: 1, speed: 0.86, turn: 0.72, score: 275, grenades: 0, flashes: 0, issue: 'full', from: 5, weight: 1, alive: [1, 3], tank: null,
+  },
+  cannonBrute: {
+    id: 'cannonBrute', base: 'brute', name: 'Cannon Brute', lab: 'Cannon Brute',
+    does: 'Three slow exploding shells, one after another', counter: 'Keep moving sideways. The rack on his back goes up if you hit it',
+    role: 'machinegun', kit: kit('machinegun', { near: 16, far: 40, mag: 9, mags: 5, reload: 4.4 }),
+    health: 1, speed: 0.9, turn: 0.85, score: 300, grenades: 0, flashes: 0, issue: 'full', from: 6, weight: 0.8, alive: [1, 2],
+    tank: { radius: 5, damage: 150, onDeath: 0.2 },
+  },
+  heavyGrenadier: {
+    id: 'heavyGrenadier', base: 'rocketeer', name: 'Heavy Grenadier', lab: 'Heavy Grenadier',
+    does: 'Six grenades in a drum, three at a time', counter: 'Get close: he will not fire at his own feet. His shells go up if you hit them',
+    role: 'rocket', kit: kit('rocket', { near: 15, far: 36, mag: 6, mags: 4, reload: 4.4, morale: 112 }),
+    health: 1.2, speed: 0.9, turn: 0.9, score: 225, grenades: 0, flashes: 0, issue: 'full', from: 6, weight: 1, alive: [1, 3],
+    tank: { radius: 4.6, damage: 120, onDeath: 0.25 },
+  },
+  smokeMan: {
+    id: 'smokeMan', base: 'rocketeer', name: 'Smoke Man', lab: 'Smoke Man',
+    does: 'Hides a push behind smoke, and lobs a live one now and then', counter: 'Sonar and thermal see through it. Shoot the pots on his back and he hides himself',
+    role: 'rocket', kit: kit('rocket', { near: 14, far: 34, mag: 6, mags: 4, reload: 4 }),
+    health: 1, speed: 1, turn: 1, score: 175, grenades: 0, flashes: 0, issue: 'full', from: 5, weight: 0.9, alive: [1, 2], tank: null,
+  },
+  flasher: {
+    id: 'flasher', base: 'rocketeer', name: 'Flasher', lab: 'Flasher',
+    does: 'A small gun, and flash grenades from a tube', counter: 'Look away at the thump, or shoot the white rounds on his chest and blind him instead',
+    role: 'rifle', kit: kit('rifle', { near: 8, far: 22, mag: 24, mags: 6, reload: 2 }),
+    health: 1, speed: 1.08, turn: 1.1, score: 175, grenades: 0, flashes: 6, issue: 'full', from: 4, weight: 1, alive: [1, 2], tank: null,
+  },
+};
+
+export const SPECIAL_IDS = Object.keys(VARIANT_SHEETS) as SpecialId[];
+export const sheetFor = (id: VariantId | null): VariantSheet | null => (id && Object.hasOwn(VARIANT_SHEETS, id) ? VARIANT_SHEETS[id as SpecialId] : null);
+
+/** The facts chatter rows ask for (chatter/lines.json): `own` while he is the one talking, `him` while he is talked about. */
+export const KIND_FACT: Readonly<Record<SpecialId, { readonly own: string; readonly him: string }>> = Object.fromEntries(
+  (Object.keys(VARIANT_SHEETS) as SpecialId[]).map(id => {
+    const name = id[0]!.toUpperCase() + id.slice(1);
+    return [id, { own: `as${name}`, him: `kind${name}` }];
+  }),
+) as Record<SpecialId, { own: string; him: string }>;
+
+/** The guns, as what a round does at wave 1 (the wave scales it as it does every soldier's). */
+export const VARIANT_GUNS = {
+  heavyRifle: { shots: 2, gap: 0.17, damage: 16, speed: 104, windup: 0.38, cooldown: [1.1, 1.7] },
+  belt: { shots: 14, gap: 0.085, damage: 4.2, speed: 96, windup: 0.42, cooldown: [0.7, 1.3] },
+  runner: { shots: 7, gap: 0.066, damage: 3.6, speed: 82, windup: 0.2, cooldown: [0.5, 0.95] },
+  flasher: { shots: 6, gap: 0.075, damage: 3.4, speed: 82, windup: 0.26, cooldown: [0.7, 1.25] },
+  double: { shots: 2, gap: 0.3, pellets: 8, damage: 5.5, speed: 78, windup: 0.34, cooldown: [0.5, 0.8], spread: [0.068, 0.046], range: 10 },
+  slug: { damage: 27, speed: 112, windup: 0.58, cooldown: [1.5, 2.2] },
+  drum: { shots: 5, gap: 0.31, pellets: 6, damage: 4.1, speed: 76, windup: 0.46, cooldown: [0.8, 1.3], spread: [0.064, 0.046], range: 14 },
+  cannon: { shots: 3, gap: 0.58, damage: 26, radius: 3, speed: 60, windup: 0.95, cooldown: [1.6, 2.4] },
+  heavyTube: { shots: 3, gap: 0.5, damage: 40, radius: 4.2, windup: 0.8, cooldown: [1.8, 2.6] },
+  lightTube: { damage: 46, radius: 4.6, windup: 0.5, cooldown: [3, 4] },
+  smokeTube: { damage: 36, radius: 4, windup: 0.7, cooldown: [6, 8.5] },
+} as const;
+
+/** Metres: nobody lobs one at his own feet, or further than the tube carries on foot. */
+export const TUBE_RANGE: readonly [number, number] = [8.5, 58];
+
+/** Seconds between smoke rounds from one Smoke Man, flashes from one Flasher, and flashes from anyone's tube. */
+export const SMOKE_EVERY = 15;
+export const FLASH_EVERY: readonly [number, number] = [8, 12];
+export const FLASH_REST = 6.5;
+/** Seconds a man has to have stayed put, or out of sight in a known place, before a Light Grenadier lobs one of his own accord. */
+export const SITS = 2.6;
+export const LOB_EVERY: readonly [number, number] = [9, 14];
+
+/** The share of open seats that go to a subtype on `round`, and the most of them in one squad of `size`. */
+export const seatShare = (round: number): number => Math.min(0.62, 0.16 + 0.075 * Math.max(0, round - 1));
+export const squadMost = (size: number): number => (size >= 8 ? 3 : size >= 4 ? 2 : 1);
+
+/** Rank's say over what plate a rifleman is issued, over the round's own luck (`roll` 0..1, `count` what that luck gave: 0, 1 or 2). */
+export function issuedPlates(rank: 'conscript' | 'regular' | 'veteran', count: number, roll: number): { carrier: boolean; helmet: boolean } {
+  // Short of plate, always: a helmet if the round was generous, never the carrier.
+  if (rank === 'conscript') return { carrier: false, helmet: count >= 2 };
+  // Nearly always in full kit, whatever the round.
+  if (rank === 'veteran') return roll < 0.82 ? { carrier: true, helmet: true } : { carrier: roll < 0.95, helmet: false };
+  return { carrier: count >= 1, helmet: count >= 2 };
+}

@@ -33,6 +33,8 @@ import { PARKOUR } from './parkour';
 import { GALLERY } from './range';
 import { applyFlags, holdReserves, loadSettings, resetCheats, saveSettings } from './settings';
 import { LabSpawner } from './spawn';
+import type { RankLook, VariantId } from '../characters/variants/looks';
+import type { Enemy } from '../enemies/Enemy';
 import { runSurvivalTest } from '../enemies/outpost/elite/survivalLab';
 import { runAdvisorTest } from '../enemies/outpost/elite/adv/lab';
 
@@ -49,7 +51,7 @@ const _at = new THREE.Vector3();
 const MELEE_LINE: readonly number[] = [1.5, 2.5, 3.5, 5, 8];
 
 /** Panel actions that act on the shared world, which a co-op match leaves to the host's own waves. */
-const WORLD_ACTIONS = ['spawn', 'eliteTeam', 'eliteSpecialist', 'eliteAdapt', 'eliteSurvival', 'flameTrooper', 'airLiaison', 'linkedPair', 'vehicle', 'tankDrop', 'driveable', 'tiamat', 'optic', 'moraleOfficer', 'weaponsTeam', 'item9', 'capturedFrame', 'provostMarshal', 'emplacement', 'wall', 'killAll', 'breakNerve', 'clearBodies', 'togglePause', 'step', 'setSpeed', 'swarm', 'melee',
+const WORLD_ACTIONS = ['spawn', 'variant', 'eliteTeam', 'eliteSpecialist', 'eliteAdapt', 'eliteSurvival', 'flameTrooper', 'airLiaison', 'linkedPair', 'vehicle', 'tankDrop', 'driveable', 'tiamat', 'optic', 'moraleOfficer', 'weaponsTeam', 'item9', 'capturedFrame', 'provostMarshal', 'emplacement', 'wall', 'killAll', 'breakNerve', 'clearBodies', 'togglePause', 'step', 'setSpeed', 'swarm', 'melee',
   'lance', 'gallery', 'heavy', 'doorGun', 'parkour', 'jump', 'advisorTest'] as const;
 
 const isField = (t: EventTarget | null): boolean => t instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName);
@@ -87,6 +89,7 @@ export class Lab {
       spawn: n => this.spawn(n),
       eliteTeam: type => { this.spawner.eliteTeam(type, this.settings.ai); },
       eliteSpecialist: kind => { this.spawner.eliteSpecialist(kind, this.settings.ai); },
+      variant: (id, rank) => { this.spawner.variant(id, this.settings.ai, undefined, rank); },
       eliteAdapt: id => {
         const elite = (this.ctx.enemies as unknown as EnemyManager).outpost?.elite;
         if (!elite) return false;
@@ -377,6 +380,11 @@ export class Lab {
 
   spawn(count: number): number {
     return this.spawner.atCrosshair(this.settings.spawn, this.settings.ai, count);
+  }
+
+  /** Spawns one of the regular troops' subtypes at the crosshair, or at `at`: for the scripts. */
+  variant(id: VariantId, at?: THREE.Vector3, rank?: RankLook): Enemy | null {
+    return this.spawner.variant(id, this.settings.ai, at, rank);
   }
 
   /** Spawns two matching troopers linked on one nerve circuit at the crosshair (or at `at`). */

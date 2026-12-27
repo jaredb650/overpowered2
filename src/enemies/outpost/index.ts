@@ -78,6 +78,7 @@ import { dropGrenade, soldierAttacks } from './weapons';
 import { OutpostWaves } from './waves';
 import { WoundSystem } from '../wounds';
 import { ARMOUR, endlessPlateCount, INFANTRY_KIT } from '../wounds/armour';
+import { Variants } from './variants';
 import { WoundTuning } from '../wounds/rules';
 import { isMelee } from '../../weapons/melee/data';
 import { bladeNotShot } from '../../weapons/bayonet';
@@ -248,6 +249,8 @@ export class Outpost {
 
   private level = 1;
   private armourRoll: number | null = null;
+  /** The regular troops' subtypes and how each rank is dressed (variants/). */
+  readonly variants = new Variants(this);
   /** A mission's rank for every squad formed from here on. Null rolls one from the threat level. */
   private fixedGrade: Rank | null = null;
   private readonly dropped: DroppedWeapons;
@@ -314,7 +317,7 @@ export class Outpost {
     { at: 0, position: new THREE.Vector3(), live: false, by: null }, { at: 0, position: new THREE.Vector3(), live: false, by: null }, { at: 0, position: new THREE.Vector3(), live: false, by: null },
   ];
 
-  constructor(readonly w: AiWorld, private readonly manager: EnemyManager) {
+  constructor(readonly w: AiWorld, readonly manager: EnemyManager) {
     this.cover = new CoverMap(w.ctx.physics);
     this.intel = new Intel(w.ctx.physics);
     this.comms = new Comms(w);
@@ -495,6 +498,7 @@ export class Outpost {
     if (!this.commanderDisabled) this.commander.init();
     this.captives.init();
     this.executions.init();
+    this.variants.init();
     listenForWorldSounds(this);
     const { events } = ctx;
     events.on('enemy:killed', k => this.onKilled(k));
@@ -649,6 +653,7 @@ export class Outpost {
     this.fireDrill.reset();
     this.platoon.reset();
     this.elite.reset();
+    this.variants.reset();
     this.fixedGrade = null;
     this.gradeRoll = null;
     this.stealthMode = false;
@@ -846,6 +851,9 @@ export class Outpost {
       squad = this.forming!;
       this.forming = waiting;
     }
+    // Who he really is: one of the subtypes built on his type, or himself (variants/). Before he joins, since his role picks his team.
+    const variant = elite || this.guest() ? null : this.variants.pick(e, squad);
+    if (variant) this.variants.enroll(s, variant);
     squad.join(s);
     e.squad = squad;
     if (elite) this.elite.enlist(s, squad);
@@ -863,17 +871,15 @@ export class Outpost {
     e.footbound = true;
     e.yaw = Math.atan2(-e.position.x, -e.position.z);
     const kit = ARMOUR[role];
-    if (!e.def.plates && kit.length > 0) {
-      // Guests start with all slots and apply the host's intact plate bits in replicas.ts.
-      let count = kit.length;
-      if (kit === INFANTRY_KIT && this.waves.wave > 0 && ACTIVE.def.id === 'outpost' && !MISSION_ID && !this.guest()) {
-        // A random start and golden-ratio steps spread kit across even the seven eligible opening spawns.
-        const roll = this.armourRoll ?? Math.random();
-        this.armourRoll = (roll + 0.61803398875) % 1;
-        count = endlessPlateCount(this.waves.wave, roll);
-      }
-      this.manager.fitPlates(e, kit, count);
+    // Guests start with all slots and apply the host's intact plate bits in replicas.ts.
+    let count = kit.length;
+    if (kit === INFANTRY_KIT && this.waves.wave > 0 && ACTIVE.def.id === 'outpost' && !MISSION_ID && !this.guest()) {
+      // A random start and golden-ratio steps spread kit across even the seven eligible opening spawns.
+      const roll = this.armourRoll ?? Math.random();
+      this.armourRoll = (roll + 0.61803398875) % 1;
+      count = endlessPlateCount(this.waves.wave, roll);
     }
+    if (!(variant && this.variants.fit(s, variant, count)) && !e.def.plates && kit.length > 0) this.manager.fitPlates(e, kit, count);
     this.wounds.onSpawn(s);
     // An Elite too: it clears what a garrison man left on the pooled body, and gives him nothing.
     if (!this.commanderDisabled) this.commander.onSpawn(s);
@@ -1044,6 +1050,7 @@ export class Outpost {
     this.dropped.update(dt);
     if (!this.commanderDisabled) this.commander.update(dt);
     this.elite.update(dt, now);
+    this.variants.update(dt);
   }
 
   private updateStealth(dt: number, now: number): void {
@@ -2221,6 +2228,16 @@ export class Outpost {
   }
 
   /** A co-op guest: these men are copies of the host's, and nothing here decides for them. */
+  /** A co-op guest decides nothing about its copies. */
+  get isGuest(): boolean {
+    return this.guest();
+  }
+
+  /** The round being fought: the wave loop's where there is one, else the threat level. */
+  get round(): number {
+    return Math.max(this.waves.wave, this.level);
+  }
+
   private guest(): boolean {
     return isGuest(this.w.ctx);
   }

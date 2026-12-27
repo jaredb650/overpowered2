@@ -96,7 +96,7 @@ export function nerveOf(s: Soldier, w: AiWorld): number {
   return AIM_BY_STATE[s.state] * s.injuries.aimNow(w.now) * (1 + (SPOIL.wide - 1) * s.e.shaken);
 }
 
-interface GunSpec {
+export interface GunSpec {
   name: string;
   range: readonly [number, number];
   shots: number;
@@ -127,7 +127,7 @@ function wanted(e: Enemy, w: AiWorld, s: Soldier, speed: number): void {
   _dir.subVectors(_want, _muzzle).normalize();
 }
 
-function soldierGun(t: GunSpec): AttackDef {
+export function soldierGun(t: GunSpec): AttackDef {
   return {
     name: t.name,
     range: t.range,
@@ -209,7 +209,7 @@ const rifle = soldierGun({
  * The lane. A belt on a bipod fires for three seconds at a time and has to swing to follow, so at range it owns a line across the map. It
  * does not stop when the player breaks sight: the squad's `laneAt` keeps it working the ground, and that is what denies the space.
  */
-const machineGun = soldierGun({
+export const machineGun = soldierGun({
   name: 'machinegun', range: [2, 132], shots: 34, gap: 0.085, damage: 4.2, speed: 96, windup: 0.55, cooldown: [0.6, 1.2], miss: 1.15,
   sound: 'elite_flail_shot', muzzle: 'minigun', moveMul: 0.12, token: null, traverse: 1.15,
   requires: e => canFire(e) && withinFootRange(e, 84),

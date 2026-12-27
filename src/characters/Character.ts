@@ -2086,6 +2086,17 @@ export class Character implements CharacterInstance {
     return this.standInBones.has(boneIndex);
   }
 
+  /** Set by `CharacterLibrary.outfit`: gives back the grip, muzzle and stance the body was made with. */
+  onUndress: (() => void) | null = null;
+
+  /** Takes an outfit off: what it hid is the archetype's again. The pool does it on reset, a second outfit before it goes on. */
+  undress(): void {
+    const undo = this.onUndress;
+    if (!undo) return;
+    this.onUndress = null;
+    undo();
+  }
+
   attachProp(boneIndex: number, prop: THREE.Object3D, untilReset = false): void {
     this.bones[boneIndex]!.add(prop);
     this.props.push({ bone: boneIndex, object: prop, untilReset });
@@ -2848,6 +2859,7 @@ export class Character implements CharacterInstance {
     this.mesh.visible = true;
     this.lod = 0;
     this.anim.reset();
+    this.undress();
     this.root.position.set(0, 0, 0);
     this.root.rotation.set(0, 0, 0);
     this.root.scale.set(1, 1, 1);

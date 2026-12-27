@@ -65,6 +65,7 @@ export const VARIANTS: Record<VariantId, VariantLook> = {
   flasher: { name: 'Flasher', family: 'rocketeer', body: 'rocketeer', gun: 'flashGun', head: 'flashHelmet', stance: 'rifle', worn: [on(B.chest, 'flashRig')] },
 };
 
+/** In a fixed order: a co-op guest is told a place in this list. Append, never insert. */
 export const VARIANT_IDS = Object.keys(VARIANTS) as VariantId[];
 
 export type RankLook = 'conscript' | 'regular' | 'veteran';
@@ -89,6 +90,9 @@ export function rankLook(id: VariantId, rank: RankLook, helmeted: boolean, roll:
   if (rank === 'veteran' && (id === 'pump' || id === 'drumGunner')) return { body: v.body, head: v.head, extra: [on(B.hips, 'vetHipsGunner')] };
   return { body: v.body, head: plain && !helmeted ? null : shell, extra: [] };
 }
+
+/** Every model a rank can put on a man, beyond the subtypes' own (`rankLook`). */
+export const RANK_MODELS: readonly string[] = ['trooperLight', 'patrolCap', 'vetBeret', 'plainHelmet', 'coveredHelmet', 'vetChest', 'vetHips', 'vetHipsGunner'];
 
 /** Every baked model a look needs, body first. */
 export function modelsOf(id: VariantId): string[] {

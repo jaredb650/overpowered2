@@ -568,6 +568,20 @@ export function armourHit(
 }
 
 /**
+ * One round on a wall (`PlateSpec.tough`: the Gun-Shield Brute's). Light wears it by half the round as any plate; a medium
+ * round only wears it, where it would wreck a breastplate; a heavy or armour-piercing one goes through with a third of its worth.
+ */
+export function wallHit(
+  cls: ArmourClass, round: number, amount: number, shred = 1, load?: AmmoLoad,
+  out: { wear: number; through: number } = { wear: 0, through: 0 },
+): { wear: number; through: number } {
+  const heavy = cls === 'heavy' || load === 'ap' || load === 'api';
+  out.wear = round * (cls === 'light' && !heavy ? LIGHT_WEAR : 1) * shred;
+  out.through = heavy ? amount * 0.35 : 0;
+  return out;
+}
+
+/**
  * How likely a breaking hit is to explode a plate into flying shards instead of popping it off intact.
  * Light hits stay near `DEFAULT_SHATTER_CHANCE` (~0.45); heavy caliber, high damage, overkill, explosive,
  * and piercing hits scale up to 0.9–1.0 so big impacts reliably shatter armor apart.
@@ -1139,7 +1153,7 @@ export class DamageModel {
     // A round that goes through armour takes the armour with it: the Sabot's dart deletes the piece it passes, a shaped
     // charge on the body strips every plate he wears (only the one it hit on a boss, so one rocket cannot skip his phases).
     if (reaches && d.pierces && (told ? told.armour === 'broken' : e.armor > 0)) this.tearOff(e, region, d, res);
-    let plate = !reaches || d.pierces ? null : told ? e.plates[told.plate] ?? null : area ? this.blastPlate(e) : this.plateFor(e, region, d);
+    let plate = !reaches || d.pierces ? null : told ? e.plates[told.plate] ?? null : area ? this.blastPlate(e, d) : this.plateFor(e, region, d);
     // A katana's edge meets only a plate its cut's plane touches (gore/armourCut.ts): the neck cut goes in under the helmet.
     if (plate && !told && d.slicePlaneNormal && routesKatana(e, d) && !bladeMeets(plate, d)) plate = null;
     // A copy may lack the host's piece, or have already sent it flying on a prediction. Its stop still counts.
@@ -1167,7 +1181,9 @@ export class DamageModel {
         through = amount;
       } else {
         // One rule in every mode, by the class of the round (docs/proposals/armour-and-headshots-plan.md, section 2).
-        ({ wear, through } = armourHit(this.armourClass(plate, d), plate.hp, d.amount, amount, shred, d.load, _armourResult));
+        const cls = this.armourClass(plate, d);
+        ({ wear, through } = plate.spec.tough ? wallHit(cls, d.amount, amount, shred, d.load, _armourResult)
+          : armourHit(cls, plate.hp, d.amount, amount, shred, d.load, _armourResult));
       }
       if (through > 0 && !area) {
         if (!told) found.transfer = { plate: plateIndex, broke: wear >= plate.hp, share: through / amount };
@@ -1178,8 +1194,11 @@ export class DamageModel {
       // A guest wears its own copy of the plate, as its best guess at the host's.
       plate.hp -= wear;
       const broken = told ? told.broke : plate.hp <= 0;
-      if (broken) this.shootOff(e, plate, d);
-      else {
+      if (broken) {
+        this.shootOff(e, plate, d);
+        // His ammunition was behind that hit (outpost/variants). The guests hear of it as the blast, and as the kill.
+        if (facts && plate.spec.cookOff && this.cookOff(e, plate, d)) return this.lethal(e, d, res, region, false);
+      } else {
         const full = plate.spec.hp * e.maxHealth;
         bucklePlate(plate, full, localPt);
         if (DevFlags.plateMotion && !isHelmetPlate(plate.spec) && d.type === 'bullet' && !d.source?.startsWith('execute_') && !e.scriptedNpc &&
@@ -2114,12 +2133,32 @@ export class DamageModel {
   }
 
   /** A blast chips whichever plate is left. */
-  private blastPlate(e: Enemy): Plate | null {
+  private blastPlate(e: Enemy, d?: DamageInfo): Plate | null {
+    // A wall takes the blast in front of it, and none of one behind.
+    const wall = d && Math.sin(e.yaw) * d.dir.x + Math.cos(e.yaw) * d.dir.z < -0.2 ? e.plates.find(p => p.spec.tough && p.hp > 0) : undefined;
+    if (wall) return wall;
     for (let i = 0; i < e.plates.length; i++) {
       const p = e.plates[i]!;
-      if (p.hp > 0) return p;
+      if (p.hp > 0 && !p.spec.tough) return p;
     }
     return null;
+  }
+
+  /** What was in the pouch, the belt or the rack that was just shot off. True if it killed him. */
+  private cookOff(e: Enemy, plate: Plate, d: DamageInfo): boolean {
+    const o = this.m.outpost;
+    if (plate.spec.cookOff === 'smoke') {
+      o?.commander?.smoke?.pop(e.position);
+      return false;
+    }
+    if (plate.spec.cookOff === 'flash') {
+      // Sent back, as far as anyone near him is concerned: it blinds his own side as well.
+      this.w.ctx.events.emit('flashbang:bang', { position: _v.copy(e.center), by: e.uid, returned: true });
+      return false;
+    }
+    if (!e.def.tank || e.tankBlown) return false;
+    this.blowTank(e, d);
+    return true;
   }
 
   /** A plate broken off him. `shatter` the chance it bursts (else from the round), `dir` the way it goes (else back up the round). */

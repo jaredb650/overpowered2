@@ -625,6 +625,14 @@ export class OvertimeLoop {
     for (const a of this.air) if (a.heli && !a.os && a.heli.mustered) this.bind(a.heli.mustered, a);
   }
 
+  /** The seat the next man of `os` takes, or null for a squad that is no arrival of the round's (outpost/variants asks as he spawns). */
+  seatOf(os: OutpostSquad): Seat | null {
+    if (!this.entered || !this.round) return null;
+    if (!this.bySquad.has(os)) this.bindMusters();
+    const a = this.bySquad.get(os);
+    return a && !a.sq.elite && !a.sq.plan ? a.sq.seats[a.entered] ?? 'member' : null;
+  }
+
   /** Every soldier spawned while Overtime runs: which arrival he is, his seat, and his troop seat if he sits in one. */
   private onSpawned(e: Enemy): void {
     if (!this.entered || !this.round || this.capturedFrames.spawningRook) return;

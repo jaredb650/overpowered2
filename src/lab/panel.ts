@@ -10,6 +10,8 @@ import type { CallInId, EnemyId, ModId, PerkId, PowerupId, WeaponId } from '../c
 import { ENEMIES } from '../enemies/data';
 import { ADAPTATIONS, ELITE_ADAPTATIONS, ELITE_IDS, ELITE_TEAM_IDS, ELITE_TEAMS, ELITES, type EliteAdaptationId, type EliteId, type EliteTeamId } from '../enemies/outpost/elite/plan';
 import { SURVIVAL_TESTS, type SurvivalTest } from '../enemies/outpost/elite/survivalLab';
+import { SPECIAL_IDS, VARIANT_SHEETS } from '../enemies/outpost/variants/plan';
+import type { RankLook, VariantId } from '../characters/variants/looks';
 import { ELITE_SPECIALISTS, ELITE_SPECIALTY_IDS, type EliteSpecialtyId } from '../enemies/outpost/elite/specialistPlan';
 import { ADVISOR_TESTS, type AdvisorTest } from '../enemies/outpost/elite/adv/lab';
 import { CALLIN_ORDER, CALLINS, EFFECTS, POWERUPS, implantLabel } from '../progression/data';
@@ -170,6 +172,8 @@ export interface PanelActions {
   optic(): void;
   /** Spawns a whole Elite team at the crosshair. */
   eliteTeam(type: EliteTeamId): void;
+  /** Spawns one of the regular troops' subtypes, or an ordinary trooper of a rank, at the crosshair. */
+  variant(id: VariantId, rank?: RankLook): void;
   /** Spawns one Elite specialist (or both men of a crew or pair) at the crosshair. */
   eliteSpecialist(kind: EliteSpecialtyId): void;
   /** Switches one of the Elites' learned habits on or off; returns whether it is now on. */
@@ -708,6 +712,24 @@ export class LabPanel {
       }, enemyTip(ENEMIES[id].name)));
     }
     std.body.appendChild(grid);
+
+    // The regular troops' subtypes, and what a trooper of each rank looks like
+    const kinds = this.subSection(body, 'Troop Variants', String(SPECIAL_IDS.length));
+    for (const [family, base] of [['Troopers', 'trooper'], ['Shotgunners', 'gunner'], ['Brutes', 'brute'], ['Rocketeers', 'rocketeer']] as const) {
+      kinds.body.appendChild(el('div', 'lab-subhead', family));
+      const row = el('div', 'lab-grid wide');
+      for (const id of SPECIAL_IDS) {
+        const sheet = VARIANT_SHEETS[id];
+        if (sheet.base === base) this.button(row, sheet.lab, () => this.on.variant(id), `${sheet.does}. ${sheet.counter}. From round ${sheet.from}.`);
+      }
+      kinds.body.appendChild(row);
+    }
+    kinds.body.appendChild(el('div', 'lab-subhead', 'Trooper by rank'));
+    const ranks = el('div', 'lab-grid wide');
+    this.button(ranks, 'Conscript', () => this.on.variant('rifleman', 'conscript'), 'Short of plate, in a field cap or bareheaded.');
+    this.button(ranks, 'Regular', () => this.on.variant('rifleman', 'regular'), 'As issued, in one of three helmets.');
+    this.button(ranks, 'Veteran', () => this.on.variant('rifleman', 'veteran'), 'Pouches over his plate. The beret only when he has no helmet.');
+    kinds.body.appendChild(ranks);
 
     // Overtime, special units & bosses (clean 2-col grid instead of cramped 8-button row)
     const specials: readonly (readonly [string, () => void])[] = byLabel([
