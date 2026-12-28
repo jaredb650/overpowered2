@@ -2798,7 +2798,7 @@ export class DamageModel {
     // A kick's kill (weapons/melee/kickKill.ts): the owner's grunt from his head, in place of his dying line (one voice a man).
     if (isKickKill(d.source) && !headshot && !gibbed && kickGore?.kind !== 'head' && !splatGore?.head && humanVoice) this.kickGrunt(e);
     // A man who went mortal or down on an earlier frame has had his dying line (audio's `sayDying`): one voice per man.
-    else if (!headshot && !splatGore?.head && !((body?.dyingFrom ?? Infinity) < this.w.now)
+    else if (!headshot && !splatGore?.head && !e.noLastBreath && !((body?.dyingFrom ?? Infinity) < this.w.now)
       && !seizureVoice(ctx.gore, e)) say(e, this.w, e.def.voice.die, 0.7);
     this.dying = false;
     // A guest's own kills are told to its own game by the co-op world, once it knows whose they were (net/world/hits.ts).
