@@ -310,6 +310,9 @@ function placeWound(a: ArchetypeData, book: SurfaceWoundBook, bone: THREE.Bone, 
   if (hit.boreDepth || hit.kind === WoundKind.exit) book.projectile(hit);
 }
 
+/** Baked packs that ride on the chest bone (`shedPack`). */
+const PACKS: ReadonlySet<string> = new Set(['eliteDrum', 'eliteRocketPack', 'eliteTanks']);
+
 interface AttachedProp {
   bone: number;
   object: THREE.Object3D;
@@ -1857,6 +1860,18 @@ export class Character implements CharacterInstance {
       if (p.bone === H.head && p.untilReset && p.object.parent === this.bones[H.head] && p.object.visible) out.push(p.object);
     }
     for (const o of out) o.visible = false;
+    return out.length;
+  }
+
+  /** What he carries on his back as one big piece (an ammunition drum, a rocket pack, tanks), into `out` and hidden until reset. */
+  shedPack(out: THREE.Object3D[]): number {
+    out.length = 0;
+    for (const p of this.props) {
+      if (p.bone !== H.chest || p.untilReset || p.object.parent !== this.bones[H.chest] || !p.object.visible || !PACKS.has(p.object.name)) continue;
+      this.keepHeadgearBase(p);
+      out.push(p.object);
+      p.object.visible = false;
+    }
     return out.length;
   }
 

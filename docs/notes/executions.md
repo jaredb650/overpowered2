@@ -2839,6 +2839,8 @@ Third draft, from the owner's notes on the second:
   into a man stretched out face down. Pulled there bone by bone he was folded over his own legs, or an arm stayed across his neck.
   `ExecScene.crown` says which way his head points; the player walks round to that side (`WALK_ROUND`, 100 degrees at most).
 - **The player's leg** (`Hold.leg`) stands in the world: hip under the eye, the knee bending in the plane of the leg and the toes.
+- **Packs:** the Heavy Gunner's drum, the Ordnance's rockets and the Pyrotech's tanks are torn off at 0.3 s in the press and the rip
+  (`GoreSystem.knockPack`), and tanks never go up on the man finishing him (`Enemy.tankSafe`).
 - **Sound:** flesh first. A thump and a body hit lead every blow; plate crunches under it and never rings.
 - **His own head, no stand-in** (smash and press): `GoreSystem.maulHead` breaks the parts a round breaks (gear, teeth, jaw, eyes, skull;
   `FacialTrauma.maul`) and `CharacterInstance.pressHead` (`characters/headPress.ts`) reshapes the skin and what is under it against

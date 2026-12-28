@@ -4466,6 +4466,10 @@ export class Gore implements GoreSystem {
     if (canStump(char)) this.faces.strikeVisor(char, damage);
   }
 
+  knockPack(char: CharacterInstance, dir: THREE.Vector3): boolean {
+    return this.breaks.knockPack(char, dir);
+  }
+
   shedShotGear(char: CharacterInstance, dir: THREE.Vector3, lethal = true): void {
     if (WoundTuning.level > 0 && canStump(char)) this.clearHeadgear(char, dir, lethal && this.faces.hasSection(char));
   }

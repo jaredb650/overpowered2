@@ -1067,6 +1067,8 @@ export interface GoreSystem extends GameSystem {
   headPellets(char: CharacterInstance, damage: DamageInfo): number;
   /** Shed cosmetic headgear after a lethal hit clears armour. */
   shedShotGear?(char: CharacterInstance, dir: THREE.Vector3): void;
+  /** The big pack on his back (an Elite's drum, rockets or tanks) torn off and thrown. False when he has none. */
+  knockPack?(char: CharacterInstance, dir: THREE.Vector3): boolean;
   strikeVisor?(char: CharacterInstance, damage: DamageInfo): void;
   /** Nearest ragdoll, corpse or severed limb along a ray. Bodies stay shootable after death. */
   raycastCorpses(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean, pellet?: boolean): CorpseHit | null;

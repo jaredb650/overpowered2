@@ -1380,7 +1380,6 @@ const execSamples: SoundDef[] = [
   // The grounded Elites' slow executions (scenes/elite.ts): made by gpt-6.3-astra with OpenAI Sound, 2026-12-27.
   execPack('exec_elite_grind', ['exec_elite_grind.mp3'], 0.3, 'gib_squelch', { priority: 8, pitchJitter: 0.03 }, 0.8),
   execPack('exec_elite_drag', ['exec_elite_drag.mp3'], 0.3, 'body_thud', { priority: 8, pitchJitter: 0.01 }, 0.6),
-  execPack('exec_elite_lift', ['exec_elite_lift.mp3'], 0.3, 'body_thud', { priority: 8, pitchJitter: 0.01 }, 0.7),
   execPack('exec_elite_tear', ['exec_elite_tear.mp3'], 0.3, 'limb_sever', { priority: 9, pitchJitter: 0.01 }, 0.95),
   execPack('exec_elite_body', ['exec_elite_body.mp3'], 0.3, 'body_thud', { priority: 9, pitchJitter: 0.01 }, 1.15),
   execPack('exec_elite_drop', ['exec_elite_drop.mp3'], 0.3, 'body_thud', { priority: 8, pitchJitter: 0.01 }, 0.6),

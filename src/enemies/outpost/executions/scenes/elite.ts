@@ -340,6 +340,20 @@ function bareHead(api: SceneApi): void {
   }
 }
 
+/** The pack that would lie between the player and all of it, wrenched off his back and slung aside as he is rolled over. */
+function tearPack(api: SceneApi, h: Hold): void {
+  const { fx, gore, audio } = api.ctx;
+  api.point('back', _at);
+  if (!gore.knockPack?.(api.char, _dir.copy(h.R).multiplyScalar(-1).addScaledVector(h.F, 0.7).normalize())) return;
+  fx.sparks?.(_at, UP, 10, 0xffe4a8);
+  audio.play('exec_elite_chest', { position: _at, volume: 0.7, pitch: 1.12 });
+}
+/** Tanks do not go up in the hands of the man finishing him. */
+function safeTanks(api: SceneApi): void {
+  const e = api.enemy as unknown as { tankSafe?: boolean };
+  if (e.tankSafe === false) e.tankSafe = true;
+}
+
 /** What each time his face meets the floor leaves of it, on his own head: flatter, and more of it broken. */
 const FACE_LEFT = [0.012, 0.028, 0.043, 0.058] as const;
 function faceDown(api: SceneApi, n: number): void {
@@ -442,7 +456,7 @@ const smash: ExecScene = {
   left: hands(-1, SMASH.grab, SMASH.loose, SMASH.draw, CLAW),
   right: hands(1, SMASH.grab, SMASH.loose, SMASH.draw, CLAW),
   cues: [
-    { t: 0.04, say: 'victim' }, { t: 0.1, sound: 'exec_elite_drag', at: 'midChest', volume: 0.8 },
+    { t: 0.04, say: 'victim' }, { t: 0.1, sound: 'gear_rustle', at: 'midChest', volume: 0.8, pitch: 0.9 },
     { t: SMASH.grab, sound: 'gear_rustle', at: 'head' },
     ...SMASH.hits.flatMap((t, i): Cue[] => [
       { t: t - 0.3, sound: 'gear_rustle', at: 'head', volume: 0.7 + 0.1 * i, pitch: 0.9 },
@@ -450,16 +464,17 @@ const smash: ExecScene = {
       { t: t - 0.02, sound: `exec_elite_smash_${i + 1}`, at: 'head', volume: [0.9, 0.95, 1.12, 1.25][i]! },
     ]),
     { t: H1, sound: 'vox_pain', at: 'head', volume: 0.7 }, { t: H1, sound: 'stomp_sub', at: 'head', volume: 0.55 }, { t: H2, sound: 'stomp_sub', at: 'head', volume: 0.7 }, { t: H2, sound: 'stomp_snap', at: 'head', volume: 0.7 }, { t: H3, sound: 'stomp_sub', at: 'head', volume: 0.85 },
-    { t: H2 + 0.05, sound: 'vox_choke', at: 'head', volume: 0.7 }, { t: H3, sound: 'exec_chop_break', at: 'head', volume: 0.95 },
-    { t: H3 + 0.2, sound: 'exec_spear_gurgle', at: 'head', volume: 0.7 },
-    { t: H4, sound: 'head_pop', at: 'head', volume: 0.6 }, { t: H4 + 0.01, sound: 'stomp_sub', at: 'head', volume: 1.35 },
-    { t: H4 + 0.08, sound: 'exec_bleed_gush', at: 'head', volume: 0.7 },
+    { t: H2 + 0.06, sound: 'vox_pain', at: 'head', volume: 0.6, pitch: 0.82 }, { t: H3, sound: 'exec_chop_break', at: 'head', volume: 0.95 },
+    { t: H3 + 0.16, sound: 'exec_elite_winded', at: 'head', volume: 0.7, pitch: 0.82 },
+    { t: H4, sound: 'head_pop', at: 'head', volume: 0.6 }, { t: H4 + 0.01, sound: 'stomp_sub', at: 'head', volume: 1.1 },
+    { t: H4 + 0.1, sound: 'exec_bleed_gush', at: 'head', volume: 0.2 },
     { t: 4.4, sound: 'gib_squelch', at: 'head', volume: 0.8 }, { t: SMASH.loose + 0.22, sound: 'exec_elite_drop', at: 'head', volume: 0.7, pitch: 0.85 },
   ],
   kill: { type: 'melee', region: 'head', at: 'head', dir: [0, -1, 0], force: 20, over: 100 },
   hooks: {
     begin(api) {
       const hold = holdOf(api);
+      safeTanks(api);
       smashes.set(api, { hold });
     },
     cue(api, name) {
@@ -587,27 +602,28 @@ const press: ExecScene = {
   left: hands(-1, PRESS.grab, PRESS.drop, PRESS.draw, HANDS.grip),
   right: hands(1, PRESS.grab, PRESS.drop - 0.12, PRESS.draw, HANDS.grip),
   cues: [
-    { t: 0.04, say: 'victim' }, { t: 0.08, sound: 'exec_elite_drag', at: 'midChest', volume: 0.7 },
-    { t: PRESS.s1, call: 'first' }, { t: PRESS.s1, shake: 0.34 }, { t: PRESS.s1, kick: [-0.05, 0] }, { t: PRESS.s1 - 0.02, sound: 'exec_elite_stomp_1', at: 'head', volume: 0.66 }, { t: PRESS.s1, sound: 'stomp_sub', at: 'head', volume: 0.22 },
+    { t: 0.04, say: 'victim' }, { t: 0.08, sound: 'exec_elite_drag', at: 'midChest', volume: 0.3, pitch: 0.85 },
+    { t: 0.3, call: 'pack' }, { t: PRESS.s1, call: 'first' }, { t: PRESS.s1, shake: 0.34 }, { t: PRESS.s1, kick: [-0.05, 0] }, { t: PRESS.s1 - 0.02, sound: 'exec_elite_stomp_1', at: 'head', volume: 0.66 }, { t: PRESS.s1, sound: 'stomp_sub', at: 'head', volume: 0.22 },
     { t: PRESS.s1 + 0.05, sound: 'vox_pain', at: 'head', volume: 0.5, pitch: 0.9 },
     { t: 1.1, sound: 'gear_rustle', at: 'player', volume: 0.8, pitch: 0.85 }, { t: PRESS.s2 - 0.16, sound: 'katana_dash', at: 'player', volume: 0.45, pitch: 0.6 },
     { t: PRESS.s2, call: 'second' }, { t: PRESS.s2, shake: 0.85 }, { t: PRESS.s2, kick: [-0.11, 0.02] }, { t: PRESS.s2, fov: [7, 0.2] },
-    { t: PRESS.s2 - 0.02, sound: 'exec_elite_stomp_2', at: 'head', volume: 1.3 }, { t: PRESS.s2, sound: 'stomp_sub', at: 'head', volume: 1.1 },
-    { t: PRESS.s2 + 0.05, sound: 'vox_choke', at: 'head', volume: 0.7 },
+    { t: PRESS.s2 - 0.02, sound: 'exec_elite_stomp_2', at: 'head', volume: 1.3 }, { t: PRESS.s2, sound: 'stomp_sub', at: 'head', volume: 0.75 },
+    { t: PRESS.s2 + 0.08, sound: 'exec_elite_winded', at: 'head', volume: 0.8, pitch: 0.9 },
     { t: PRESS.grab, sound: 'gear_rustle', at: 'forearmR' }, { t: PRESS.on, shake: 0.2 }, { t: PRESS.on + 0.1, sound: 'exec_elite_effort', at: 'player', volume: 0.7 },
     // Everything he has, on an arm that has no more to give: it shakes the player harder and harder.
     ...Array.from({ length: 14 }, (_, i): Cue => ({ t: PRESS.on + 0.12 * (i + 1), shake: 0.05 + 0.011 * i })),
-    { t: PRESS.pop - 1.9, sound: 'exec_elite_crush', at: 'head', volume: 1 }, { t: PRESS.pop - 1.7, sound: 'exec_elite_stretch', at: 'shoulderR', volume: 0.9 }, { t: 3.1, sound: 'vox_choke', at: 'head', volume: 0.7 },
+    { t: PRESS.pop - 1.9, sound: 'exec_elite_crush', at: 'head', volume: 1 }, { t: PRESS.pop - 1.7, sound: 'exec_elite_stretch', at: 'shoulderR', volume: 0.9 }, { t: 2.95, sound: 'exec_elite_gurgle', at: 'head', volume: 0.55, pitch: 0.92 },
     ...CRACKS.flatMap((t, i): Cue[] => [
-      { t, sound: i % 3 === 1 ? 'exec_neck_snap' : 'bone_snap', at: 'head', volume: 0.35 + 0.07 * i, pitch: 1.15 - 0.05 * i }, { t, shake: 0.1 + 0.035 * i }, { t, call: 'give' },
+      // Only some of them are heard on their own: eight snaps closing up sounded like a machine gun.
+      ...(i % 3 === 1 ? [{ t, sound: i === 4 ? 'exec_neck_snap' : 'bone_snap', at: 'head', volume: 0.3 + 0.05 * i, pitch: 1.1 - 0.06 * i } satisfies Cue] : []), { t, shake: 0.1 + 0.035 * i }, { t, call: 'give' },
     ]),
     { t: PRESS.pop - 0.01, call: 'arm' },
-    { t: PRESS.pop - 0.02, sound: 'exec_elite_smash_4', at: 'head', volume: 1.1 }, { t: PRESS.pop, sound: 'head_pop', at: 'head', volume: 0.6 }, { t: PRESS.pop, sound: 'stomp_sub', at: 'head', volume: 1 },
+    { t: PRESS.pop - 0.02, sound: 'exec_elite_smash_4', at: 'head', volume: 1.1 }, { t: PRESS.pop, sound: 'head_pop', at: 'head', volume: 0.6 }, { t: PRESS.pop, sound: 'stomp_sub', at: 'head', volume: 0.6 },
     { t: PRESS.pop, sound: 'limb_rip', at: 'shoulderR', volume: 1 }, { t: PRESS.pop + 0.02, sound: 'exec_head_rip', at: 'shoulderR', volume: 0.7, pitch: 0.9 },
     { t: PRESS.pop, shake: 0.75 }, { t: PRESS.pop, kick: [0.1, 0.03] }, { t: PRESS.pop, fov: [7, 0.2] },
     { t: PRESS.pop + 0.1, sound: 'player_footstep', at: 'player', volume: 1 }, { t: PRESS.back, sound: 'player_footstep', at: 'player', volume: 0.9 },
     { t: PRESS.drop, call: 'letgo' }, { t: PRESS.drop + 0.4, sound: 'exec_elite_drop', at: 'player', volume: 0.4, pitch: 1.2 },
-    { t: PRESS.again, call: 'squelch' }, { t: PRESS.again, sound: 'gib_squelch', at: 'head', volume: 0.9 }, { t: PRESS.again - 0.02, sound: 'exec_elite_smash_3', at: 'head', volume: 0.9 }, { t: PRESS.again, sound: 'stomp_sub', at: 'head', volume: 0.7 }, { t: PRESS.again, shake: 0.4 }, { t: PRESS.again, kick: [-0.05, 0] },
+    { t: PRESS.again, call: 'squelch' }, { t: PRESS.again, sound: 'gib_squelch', at: 'head', volume: 0.5 }, { t: PRESS.again - 0.02, sound: 'exec_elite_stomp_1', at: 'head', volume: 0.8, pitch: 0.85 }, { t: PRESS.again, sound: 'exec_chop_break', at: 'head', volume: 0.7 }, { t: PRESS.again, sound: 'stomp_sub', at: 'head', volume: 0.7 }, { t: PRESS.again, shake: 0.4 }, { t: PRESS.again, kick: [-0.05, 0] },
     { t: PRESS.twist + 0.02, sound: 'exec_elite_grind', at: 'player', volume: 0.75 },
   ],
   kill: { type: 'melee', region: 'head', at: 'head', dir: [0, -1, 0], force: 10, over: 100 },
@@ -616,6 +632,7 @@ const press: ExecScene = {
       const hold = holdOf(api);
       const { bones } = api.char;
       const elbow = bones[HB.foreArmR]!.position.clone(), wrist = bones[HB.handR]!.position.clone();
+      safeTanks(api);
       presses.set(api, { hold, popped: false, at: new V(), cracks: 0, arm: new V(), armOff: false, armGone: false, elbow, wrist, reach: elbow.length() + wrist.length(), pull: new V() });
     },
     cue(api, name) {
@@ -623,7 +640,8 @@ const press: ExecScene = {
       if (!s) return;
       const { hold: h } = s, { fx, gore } = api.ctx;
       api.point('head', _at);
-      if (name === 'first') {
+      if (name === 'pack') tearPack(api, h);
+      else if (name === 'first') {
         // Any other man's head is gone by now.
         h.kickBack(0.8);
         fx.impact(_at, UP, 'metal', 1);
@@ -964,33 +982,35 @@ const rip: ExecScene = {
   left: hands(-1, RIP.open, RIP.up, RIP.draw, CLAW),
   right: hands(1, RIP.open, RIP.toss, RIP.draw, CLAW),
   cues: [
-    { t: 0.04, say: 'victim' }, { t: 0.08, sound: 'exec_elite_drag', at: 'midChest', volume: 0.75 },
+    { t: 0.04, say: 'victim' }, { t: 0.08, sound: 'gear_rustle', at: 'midChest', volume: 0.8, pitch: 0.78 },
     { t: RIP.wind, sound: 'katana_dash', at: 'player', volume: 0.35, pitch: 0.65 },
-    { t: RIP.stomp, call: 'mount' }, { t: RIP.stomp - 0.02, sound: 'exec_elite_chest', at: 'midChest', volume: 1.1 }, { t: RIP.stomp + 0.04, sound: 'exec_elite_winded', at: 'head', volume: 1 }, { t: RIP.stomp, sound: 'stomp_sub', at: 'midChest', volume: 0.8 },
+    { t: 0.3, call: 'pack' }, { t: RIP.stomp, call: 'mount' }, { t: RIP.stomp - 0.02, sound: 'exec_elite_chest', at: 'midChest', volume: 1.1 }, { t: RIP.stomp + 0.04, sound: 'exec_elite_winded', at: 'head', volume: 1 }, { t: RIP.stomp, sound: 'stomp_sub', at: 'midChest', volume: 0.8 },
     { t: RIP.stomp, shake: 0.7 }, { t: RIP.stomp, kick: [-0.08, 0] }, { t: RIP.stomp, fov: [6, 0.18] },
     { t: RIP.smack, call: 'smack' }, { t: RIP.smack - 0.02, sound: 'exec_elite_stomp_1', at: 'head', volume: 0.5, pitch: 1.25 }, { t: RIP.smack + 0.12, sound: 'exec_elite_gurgle', at: 'head', volume: 1 }, { t: RIP.smack, sound: 'gear_rustle', at: 'head' }, { t: RIP.smack, shake: 0.24 },
     { t: RIP.fwd, sound: 'bone_snap', at: 'head', volume: 0.45 }, { t: RIP.fwd, shake: 0.2 }, { t: RIP.fwd, kick: [-0.04, 0] },
-    { t: RIP.back, sound: 'exec_neck_snap', at: 'head', volume: 0.9 }, { t: RIP.back, sound: 'exec_elite_lift', at: 'midChest', volume: 0.8 }, { t: RIP.back, shake: 0.4 }, { t: RIP.back, kick: [0.06, 0.01] }, { t: RIP.back, call: 'taut' },
-    { t: 1.8, sound: 'exec_head_strain', at: 'head', volume: 0.8 }, { t: 1.9, sound: 'exec_elite_stretch', at: 'collar', volume: 0.7 }, { t: 2.2, sound: 'exec_elite_effort', at: 'player', volume: 0.6 }, { t: 2.35, sound: 'vox_choke', at: 'head', volume: 0.6 },
-    { t: RIP.tear, call: 'tear' }, { t: RIP.tear, sound: 'exec_head_pop', at: 'collar', volume: 0.8 }, { t: RIP.out - 1.775, sound: 'exec_elite_tear', at: 'collar', volume: 1 },
-    { t: 2.95, sound: 'exec_bleed_gush', at: 'collar', volume: 0.7 }, { t: 3.42, sound: 'exec_elite_effort', at: 'player', volume: 0.7, pitch: 1.08 },
-    ...HEAVES.flatMap((t, i): Cue[] => [{ t, shake: 0.14 + 0.04 * i }, { t: t + 0.02, sound: 'bone_snap', at: 'collar', volume: 0.35 + 0.08 * i, pitch: 1 - 0.07 * i }, { t: t + 0.04, call: 'spurt' }]),
+    { t: RIP.back, sound: 'exec_neck_snap', at: 'head', volume: 0.9 }, { t: RIP.back, shake: 0.4 }, { t: RIP.back, kick: [0.06, 0.01] }, { t: RIP.back, call: 'taut' },
+    { t: 1.9, sound: 'exec_elite_stretch', at: 'collar', volume: 0.7 }, { t: 2.2, sound: 'exec_elite_effort', at: 'player', volume: 0.6 },
+    { t: RIP.tear, call: 'tear' }, { t: RIP.tear, sound: 'exec_head_pop', at: 'collar', volume: 0.35 }, { t: RIP.out - 1.775, sound: 'exec_elite_tear', at: 'collar', volume: 1 },
+    { t: 2.95, sound: 'exec_bleed_gush', at: 'collar', volume: 0.25 }, { t: 3.42, sound: 'exec_elite_winded', at: 'player', volume: 0.5, pitch: 0.78 },
+    ...HEAVES.flatMap((t, i): Cue[] => [{ t, shake: 0.14 + 0.04 * i }, ...(i % 2 ? [{ t: t + 0.02, sound: 'bone_snap', at: 'collar', volume: 0.3 + 0.05 * i, pitch: 1 - 0.07 * i } satisfies Cue] : []), { t: t + 0.04, call: 'spurt' }]),
     { t: RIP.out, call: 'loose' }, { t: RIP.out - 0.02, sound: 'exec_elite_spine', at: 'collar', volume: 1.15 }, { t: RIP.out, sound: 'exec_head_rip', at: 'collar', volume: 0.8 }, { t: RIP.out + 0.17, sound: 'player_footstep', at: 'player', volume: 1 }, { t: RIP.out + 0.34, sound: 'player_footstep', at: 'player', volume: 0.9 }, { t: RIP.out, fov: [7, 0.24] }, { t: RIP.out, shake: 0.6 }, { t: RIP.out, kick: [0.09, 0.02] },
     { t: RIP.up, sound: 'gear_rustle', at: 'player', volume: 0.7, pitch: 1.2 }, { t: RIP.up + 0.05, sound: 'katana_dash', at: 'player', volume: 0.2, pitch: 0.9 },
-    { t: RIP.caught, sound: 'exec_elite_drop', at: 'player', volume: 0.6, pitch: 1.15 }, { t: RIP.caught, sound: 'gib_squelch', at: 'player', volume: 0.6 }, { t: RIP.caught, shake: 0.14 }, { t: RIP.caught, kick: [-0.03, 0] },
+    { t: RIP.caught, sound: 'exec_elite_smash_3', at: 'player', volume: 0.3, pitch: 1.2 }, { t: RIP.caught, sound: 'gear_rustle', at: 'player', volume: 0.6 }, { t: RIP.caught, shake: 0.14 }, { t: RIP.caught, kick: [-0.03, 0] },
     { t: RIP.toss, call: 'toss' }, { t: RIP.toss, sound: 'katana_dash', at: 'player', volume: 0.25, pitch: 0.8 }, { t: RIP.toss + 0.42, sound: 'exec_elite_drop', at: 'player', volume: 0.45 },
   ],
   kill: { type: 'melee', region: 'head', at: 'collar', dir: [0, 1, 0], force: 4, over: 80 },
   hooks: {
     begin(api) {
       const hold = holdOf(api);
+      safeTanks(api);
       rips.set(api, { hold, off: false, gone: false, strings: null, spine: null, spurt: 0, last: new V(), q: new THREE.Quaternion() });
     },
     cue(api, name) {
       const s = rips.get(api);
       if (!s) return;
       const { hold: h } = s, { fx, gore } = api.ctx;
-      if (name === 'mount') {
+      if (name === 'pack') tearPack(api, h);
+      else if (name === 'mount') {
         // His chest into the floor, and everything that is not under the boot comes up off it.
         h.jolt(HB.chest, -5);
         h.jolt(HB.head, 2.6);
@@ -1198,14 +1218,14 @@ const slam: ExecScene = {
   left: hands(-1, SLAM.grab, SLAM.loose - 0.2, SLAM.draw, CLAW),
   right: hands(1, SLAM.grab, SLAM.loose - 0.2, SLAM.draw, CLAW),
   cues: [
-    { t: 0.04, say: 'victim' }, { t: 0.06, sound: 'exec_elite_drag', at: 'midChest', volume: 0.8 },
-    { t: SLAM.grab, sound: 'gear_rustle', at: 'midChest' }, { t: SLAM.grab + 0.08, sound: 'exec_elite_lift', at: 'midChest', volume: 1 },
-    { t: 1.12, sound: 'exec_elite_stomp_1', at: 'midChest', volume: 0.4, pitch: 0.8 }, { t: 1.12, shake: 0.24 }, { t: 1.64, sound: 'exec_elite_stomp_1', at: 'midChest', volume: 0.3, pitch: 0.9 }, { t: 1.64, shake: 0.2 }, { t: 1.24, sound: 'exec_elite_lift', at: 'midChest', volume: 1 },
-    { t: 1.45, sound: 'vox_choke', at: 'head', volume: 0.7 }, { t: 1.76, sound: 'exec_elite_lift', at: 'midChest', volume: 0.9, pitch: 0.9 }, { t: 0.72, sound: 'exec_elite_effort', at: 'player', volume: 0.55, pitch: 0.94 }, { t: 2.44, sound: 'exec_elite_effort', at: 'player', volume: 0.85 },
-    { t: 2.54, sound: 'exec_elite_lift', at: 'midChest', volume: 0.8, pitch: 1.05 }, ...[2.7, 2.8, 2.9, 3.0, 3.08].map((t, i): Cue => ({ t, shake: 0.08 + 0.03 * i })), { t: 2.9, sound: 'vox_choke', at: 'head', volume: 0.6, pitch: 1.1 },
+    { t: 0.04, say: 'victim' }, { t: 0.06, sound: 'gear_rustle', at: 'midChest', volume: 0.7, pitch: 1.05 },
+    { t: SLAM.grab, sound: 'gear_rustle', at: 'midChest' }, { t: SLAM.grab + 0.1, sound: 'exec_elite_stretch', at: 'midChest', volume: 0.55, pitch: 0.85 },
+    { t: 1.12, sound: 'exec_elite_stomp_1', at: 'midChest', volume: 0.4, pitch: 0.8 }, { t: 1.12, shake: 0.24 }, { t: 1.64, sound: 'exec_elite_stomp_1', at: 'midChest', volume: 0.3, pitch: 0.9 }, { t: 1.64, shake: 0.2 },
+    { t: 1.4, sound: 'exec_elite_winded', at: 'head', volume: 0.75, pitch: 1.05 }, { t: 0.72, sound: 'exec_elite_effort', at: 'player', volume: 0.55, pitch: 0.94 }, { t: 2.44, sound: 'exec_elite_effort', at: 'player', volume: 0.85 },
+    ...[2.7, 2.8, 2.9, 3.0, 3.08].map((t, i): Cue => ({ t, shake: 0.08 + 0.03 * i })), { t: 2.62, sound: 'exec_elite_stretch', at: 'midChest', volume: 0.6 },
     { t: SLAM.top, sound: 'katana_dash', at: 'player', volume: 0.45, pitch: 0.55 }, { t: SLAM.hit - 0.44, sound: 'exec_elite_whoosh', at: 'player', volume: 0.6 }, { t: SLAM.top, fov: [-4, 0.2] },
-    { t: SLAM.hit, sound: 'exec_elite_body', at: 'midChest', volume: 0.5 }, { t: SLAM.hit - 0.02, sound: 'exec_elite_ground', at: 'midChest', volume: 1 }, { t: SLAM.hit, sound: 'stomp_sub', at: 'midChest', volume: 1 },
-    { t: SLAM.hit + 0.01, sound: 'exec_elite_smash_4', at: 'head', volume: 0.7 }, { t: SLAM.hit + 0.06, sound: 'exec_bleed_gush', at: 'midChest', volume: 0.7 },
+    { t: SLAM.hit, sound: 'exec_elite_body', at: 'midChest', volume: 0.5 }, { t: SLAM.hit - 0.02, sound: 'exec_elite_ground', at: 'midChest', volume: 1 }, { t: SLAM.hit, sound: 'stomp_sub', at: 'midChest', volume: 0.7 }, { t: SLAM.hit + 0.03, sound: 'exec_chop_break', at: 'midChest', volume: 0.9 },
+    { t: SLAM.hit + 0.01, sound: 'exec_elite_smash_4', at: 'head', volume: 0.7 }, { t: SLAM.hit + 0.06, sound: 'exec_bleed_gush', at: 'midChest', volume: 0.2 },
     { t: SLAM.hit, shake: 1 }, { t: SLAM.hit, kick: [-0.17, 0.03] }, { t: SLAM.hit, fov: [12, 0.28] },
   ],
   kill: { type: 'melee', region: 'chest', at: 'midChest', dir: [0, -1, 0], force: 30, over: 200 },
@@ -1214,6 +1234,7 @@ const slam: ExecScene = {
       const hold = holdOf(api);
       // Under a low roof he goes as high as it lets him.
       const roof = api.ctx.physics.raycast?.(_a.copy(hold.spot).addScaledVector(UP, 1.2), UP, 2.4);
+      safeTanks(api);
       slams.set(api, { hold, room: roof ? roof.distance + 1.2 - 0.55 : Infinity, after: [] });
     },
     killed(api) {

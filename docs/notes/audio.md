@@ -267,7 +267,6 @@ One call, all layers start on the same audio frame.
 | `exec_corkscrew_crack` | Owner's `neck_crack__1_.mp3` stored unchanged as `exec/exec_corkscrew_crack.wav` (0.353 s, loud48 0.0493, level 0.26). Starts on Corkscrew's roll with no pitch jitter. The shot cuts all four dry roll layers. |
 | `exec_elite_grind` | `exec/exec_elite_grind.mp3` (OpenAI Sound through gpt-6.3-astra, 2026-12-27; mono 160 kbps). The grounded Elites' executions: the boot twisted out |
 | `exec_elite_drag` | `exec/exec_elite_drag.mp3` (OpenAI Sound through gpt-6.3-astra, 2026-12-27; mono 160 kbps). The grounded Elites' executions: a man in plate hauled round |
-| `exec_elite_lift` | `exec/exec_elite_lift.mp3` (OpenAI Sound through gpt-6.3-astra, 2026-12-27; mono 160 kbps). The grounded Elites' executions: a man in plate lifted |
 | `exec_elite_tear` | `exec/exec_elite_tear.mp3` (OpenAI Sound through gpt-6.3-astra, 2026-12-27; mono 160 kbps). The grounded Elites' executions: the neck coming apart, its give at 1.775 s |
 | `exec_elite_body` | `exec/exec_elite_body.mp3` (OpenAI Sound through gpt-6.3-astra, 2026-12-27; mono 160 kbps). The grounded Elites' executions: the body slam |
 | `exec_elite_drop` | `exec/exec_elite_drop.mp3` (OpenAI Sound through gpt-6.3-astra, 2026-12-27; mono 160 kbps). The grounded Elites' executions: the thrown head landing |

@@ -2543,7 +2543,7 @@ export class DamageModel {
    */
   blowTank(e: Enemy, d: DamageInfo): void {
     // A creature never bursts on the hands that are executing it (outpost/executions/creatures.ts).
-    if (!soldierOf(e) && executingOn(e)) return;
+    if (e.tankSafe || (!soldierOf(e) && executingOn(e))) return;
     const { ctx } = this.w;
     const t = e.def.tank!;
     e.tankBlown = true;
