@@ -121,7 +121,7 @@ void main() {
     float hot = smoothstep(1.0, 3.5, max(c.r, max(c.g, c.b)));
     // Raw flesh marks itself with an alpha over 1 (characters/anatomy/flesh/lookGlsl.ts): what little light is left in a wound is red.
     float flesh = clamp(sceneTexel.a - 1.0, 0.0, 1.0);
-    vec3 shade = mix(vec3(ao), mix(vec3(0.62, 0.40, 0.39), vec3(1.0), ao), flesh);
+    vec3 shade = mix(vec3(ao), mix(vec3(0.44, 0.20, 0.19), vec3(1.0, 0.97, 0.965), ao), flesh);
     c *= mix(vec3(1.0), shade, uAo * (1.0 - hot));
   }
   #endif

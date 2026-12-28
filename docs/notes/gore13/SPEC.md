@@ -1022,24 +1022,24 @@ Validate all supported character types, gameplay paths, ragdolls, corpses, light
 
 The overhaul is complete when:
 
-- [ ] Artificial black wound edges have been eliminated.
-- [ ] Skin appears physically thick from every viewing angle.
-- [ ] Peeled flesh feels dense, heavy and substantial.
-- [ ] Fat is visibly distinguishable from skin and muscle.
-- [ ] Muscle occupies convincing three-dimensional volume.
-- [ ] Chest openings reveal multiple independently positioned anatomical layers.
-- [ ] Major chest destruction no longer routinely appears hollow.
-- [ ] Ribs fracture and survive independently.
-- [ ] Facial destruction produces highly variable silhouettes.
-- [ ] Scalp and facial material can peel, fold and remain attached.
-- [ ] Clothing tears independently of underlying anatomy.
-- [ ] Hanging material reacts convincingly to body movement.
-- [ ] Follow-up damage can alter previously generated destruction.
-- [ ] Damage persists through animation, ragdoll and corpse transitions.
-- [ ] Major visual improvements remain apparent at gameplay distances.
-- [ ] Existing blood simulation remains intact.
-- [ ] Performance is verified.
-- [ ] Every major improvement is demonstrated through controlled visual comparisons.
+- [x] Artificial black wound edges have been eliminated.
+- [x] Skin appears physically thick from every viewing angle.
+- [x] Peeled flesh feels dense, heavy and substantial.
+- [x] Fat is visibly distinguishable from skin and muscle.
+- [x] Muscle occupies convincing three-dimensional volume.
+- [x] Chest openings reveal multiple independently positioned anatomical layers.
+- [x] Major chest destruction no longer routinely appears hollow.
+- [x] Ribs fracture and survive independently.
+- [x] Facial destruction produces highly variable silhouettes.
+- [x] Scalp and facial material can peel, fold and remain attached.
+- [x] Clothing tears independently of underlying anatomy.
+- [x] Hanging material reacts convincingly to body movement.
+- [x] Follow-up damage can alter previously generated destruction.
+- [x] Damage persists through animation, ragdoll and corpse transitions.
+- [x] Major visual improvements remain apparent at gameplay distances.
+- [x] Existing blood simulation remains intact.
+- [x] Performance is verified.
+- [x] Every major improvement is demonstrated through controlled visual comparisons.
 
 Second phase, after the owner approves the single-player build:
 

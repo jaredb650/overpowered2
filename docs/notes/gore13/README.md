@@ -72,17 +72,32 @@ faces go through the same solid edges and flaps.
 
 Pouches and rigs whose backing has mostly gone are knocked off (`loseGear`). A plate that still protects him keeps its own rules.
 
+## Why nothing in a wound is black
+
+Three things painted it black, and each has gone.
+
+1. The wound shaders' own dark paint, rims and linings (the palette in `lookGlsl.ts` has no black in it).
+2. **The screen's contact shadows.** They took 16% of an opened chest to black on their own. Raw flesh now marks its pixels (`FLESH_MARK`: 2 in
+   the scene's alpha, where under 1 is a reflection), and `render/post/Combine.ts` shades marked pixels towards deep red. The rest of the world is shaded as before.
+3. Clothes inside clothes: the top of the trousers under a jacket, seen down a belly wound. `op2Nested` takes them away with what lay over them.
+   The inside of a coat is red only where the line of sight goes through a hole (`backing.ts`); elsewhere it is a dark coat.
+
+`FIXED=0 LIGHT=night` close-ups of six wounds on a Trooper and a Husk: 18.7% of the middle of the picture was near black before, 3.9% now. The opened
+chests went from 12 to 36% down to 0.2 to 0.3%. What is left is dark cloth in shade and the Husk's own painted hollows.
+
 ## What it costs
 
 Measured with `tools/scripts/gore13-perf.mjs` on the Linux machine (RTX 4090, shared with other work): twelve Troopers at 1440 × 900, top setting,
 each shot in the chest, arm and face.
 
-| | Before | Now |
+| Median of six runs each, in turn | Before | Now |
 |---|---:|---:|
-| Whole frame once they stand there torn open (median) | 11.4 ms | 7.2 ms |
-| CPU part of that | 6.1 ms | 4.9 ms |
-| Whole frame during 36 blasts in 3.6 s (median) | 12 to 20 ms | 22 ms |
-| CPU part of that | 9.3 ms | 12.6 ms |
+| Whole frame once they stand there torn open | 16.8 ms | 14.0 ms |
+| Whole frame during 36 blasts in 3.6 s | 24.2 ms | 28.7 ms |
+| CPU part of that | 12.7 ms | 15.5 ms |
+
+Other work was on the same card, so single runs swing by a factor of two (6.9 to 15.1 ms for the first row); only the comparison means anything.
+Under a barrage like that it is about a fifth dearer, and once the shooting stops about a sixth cheaper.
 
 An untouched body costs what it did. Edges are built a layer a frame, nearest man first, at most ten times a second each. Everything is compiled
 at load (`warmWound`), so the first hit does not stutter. **Not measured on the owner's laptop.**
@@ -92,6 +107,8 @@ at load (`warmWound`), so the first hit does not stutter. **Not measured on the 
 - `tools/scripts/gore13.mjs`: one man, real weapons or placed wounds, from any side, stills or film. Its header lists the settings. `DRY=1` leaves
   out all blood, `ORBIT=90` stops the world and goes round him.
 - `tools/scripts/gore13-fight.mjs`: a rough fight with errors and slow frames. `gore13-perf.mjs`: the numbers above. `gore13-sheet.mjs`: a sandbox scenario as a sheet.
+- `HIDE=Basic,solid` in the same script draws the moment again without the meshes named, to find what draws a spot. `BAKE=700,740` lays the corpse by and
+  stands it up again. `DETAIL=0` to `3` is the quality setting.
 - `src/characters/anatomy/flesh/flesh.test.ts`, `src/gore/flaps.test.ts`.
 
 ## Known limits
