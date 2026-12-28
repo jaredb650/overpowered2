@@ -260,6 +260,8 @@ const ZONE_HALVES: readonly { id: CommanderHitZoneId; half: readonly [number, nu
   { id: 'legs', half: [0.64, 0.58, 0.52] },
 ];
 
+/** The nearest his feet come to somebody's, off the mission's roof. */
+const ARMS_LENGTH = 2.1;
 const MAX_PENDING_SHELLS = 16;
 const MAX_SMOKE_BEACONS = 4;
 
@@ -1171,6 +1173,7 @@ export class CommanderBoss implements ExtraTarget {
     }
 
     this.reactorHeat = damp(this.reactorHeat, targetReactorHeat, 5.5, dt);
+    if (this.setting) this.standOff();
 
     this.suit.root.position.copy(this.position);
     this.suit.root.rotation.set(0, this.legYaw, 0);
@@ -1786,6 +1789,22 @@ export class CommanderBoss implements ExtraTarget {
     this.torsoYaw = dampAngle(this.torsoYaw, toPlayerYaw, COMMANDER_BOSS_CONFIG.torsoTurnRate, dt);
 
     return { moveSpeed: fwd * speed, strafe: clamp(lat, -1, 1) };
+  }
+
+  /** Never on top of anybody: after a charge that went through them he is put back out of arm's reach. */
+  private standOff(): void {
+    for (const f of this.foes()) {
+      if (!f.alive || Math.abs(f.position.y - this.position.y) > 2.4) continue;
+      const dx = this.position.x - f.position.x;
+      const dz = this.position.z - f.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= ARMS_LENGTH) continue;
+      const a = d > 0.05 ? Math.atan2(dx, dz) : this.legYaw + Math.PI;
+      this.before.copy(this.position);
+      this.position.x = f.position.x + Math.sin(a) * ARMS_LENGTH;
+      this.position.z = f.position.z + Math.cos(a) * ARMS_LENGTH;
+      this.ground.settle(this.position, this.before);
+    }
   }
 
   private stepAlong(dt: number, to: THREE.Vector3, speed: number): { moveSpeed: number; strafe: number } {

@@ -70,12 +70,14 @@ const FITS: Record<PropKind, Fit> = {
     bone: B.handR, at: [0, 0.08, 0.02],
     build: b => b.box(0.05, 0.11, 0.05, 0xb79c3a).glow(new THREE.SphereGeometry(0.024, 8, 6), RED, 7, { at: [0, 0.07, 0] }),
   },
-  // A sapper's: a bulging pack with a coil of wire on it and two blocks strapped underneath.
+  // A sapper's: a canvas pack stuffed out of shape, a bedroll of det cord on top, two charges strapped under it and a reel of wire at the side.
   satchel: {
-    bone: B.chest, at: [0, 0.06, -0.2],
-    build: b => b.box(0.36, 0.44, 0.2, 0x5b4f35).box(0.3, 0.1, 0.14, 0x3e3826, { at: [0, 0.2, -0.08] })
-      .cyl(0.09, 0.09, 0.05, 12, 0xb23a22, { at: [0.12, 0.02, -0.13], rot: [Math.PI / 2, 0, 0] }).cyl(0.045, 0.045, 0.06, 10, DARK, { at: [0.12, 0.02, -0.13], rot: [Math.PI / 2, 0, 0] })
-      .box(0.13, 0.07, 0.17, 0x63583e, { at: [-0.09, -0.26, 0] }).box(0.13, 0.07, 0.17, 0x63583e, { at: [0.09, -0.26, 0] }),
+    bone: B.chest, at: [0, 0.04, -0.2],
+    build: b => b.box(0.3, 0.3, 0.13, 0x3a3a28).cyl(0.15, 0.17, 0.3, 10, 0x434330, { at: [0, -0.01, -0.03] })
+      .cyl(0.062, 0.062, 0.38, 10, 0x6b2a1c, { at: [0, 0.2, -0.02], rot: [0, 0, Math.PI / 2] }).cyl(0.066, 0.066, 0.03, 10, DARK, { at: [-0.1, 0.2, -0.02], rot: [0, 0, Math.PI / 2] }).cyl(0.066, 0.066, 0.03, 10, DARK, { at: [0.1, 0.2, -0.02], rot: [0, 0, Math.PI / 2] })
+      .cyl(0.085, 0.085, 0.05, 14, 0x8c2a18, { at: [0.19, 0, -0.02], rot: [0, 0, Math.PI / 2] }).cyl(0.045, 0.045, 0.07, 10, DARK, { at: [0.19, 0, -0.02], rot: [0, 0, Math.PI / 2] })
+      .box(0.11, 0.06, 0.15, 0x63583e, { at: [-0.075, -0.2, -0.02] }).box(0.11, 0.06, 0.15, 0x63583e, { at: [0.075, -0.2, -0.02] }).box(0.28, 0.015, 0.16, 0xa02818, { at: [0, -0.2, -0.02] })
+      .glow(new THREE.SphereGeometry(0.016, 6, 5), RED, 6, { at: [-0.075, -0.16, -0.1] }),
   },
   // The jammer itself, on its strap at his hip while he carries it.
   jamBox: {

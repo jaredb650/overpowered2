@@ -37,13 +37,13 @@ const make = (strength: number): THREE.ShaderMaterial => new THREE.ShaderMateria
 });
 let moving: THREE.ShaderMaterial | null = null;
 let still: THREE.ShaderMaterial | null = null;
-export const cloakMaterial = (isStill: boolean): THREE.Material => (isStill ? (still ??= make(0.3)) : (moving ??= make(0.95)));
+export const cloakMaterial = (isStill: boolean): THREE.Material => (isStill ? (still ??= make(0.15)) : (moving ??= make(0.62)));
 /** Once a frame, from whoever runs the cloaks. */
 export function cloakClock(seconds: number): void {
   time.value = seconds;
 }
 
-/** What was drawn before the cloak went up, by body. */
+/** What was drawn before the cloak went up, by body: his shadow, and what hung on him. */
 const under = new WeakMap<object, { shadow: boolean; hidden: THREE.Object3D[] }>();
 
 /** The body's own mesh in the cloak (`Character.cloak`), and everything he wears and carries out of the picture. */
@@ -56,9 +56,9 @@ export function putCloak(char: CharacterInstance, on: boolean, isStill = false):
     const hidden: THREE.Object3D[] = [];
     char.root.traverse(o => {
       const m = o as THREE.Mesh;
-      if (!m.isMesh || m === char.mesh || !m.visible) return;
-      m.visible = false;
-      hidden.push(m);
+      if ((!m.isMesh && !(o as THREE.Sprite).isSprite) || m === char.mesh || !o.visible) return;
+      hidden.push(o);
+      o.visible = false;
     });
     under.set(char, { shadow: char.mesh.castShadow, hidden });
     char.mesh.castShadow = false;

@@ -1496,7 +1496,23 @@ export class Character implements CharacterInstance {
     return this.book.open > 0 || this.opens.any;
   }
 
+  private veil: THREE.Material | null = null;
+
+  /**
+   * A cloak (enemies/commander/cloakLook.ts): while it is up his skin is drawn with this and nothing he wears or carries is drawn at all.
+   * Every change of level or wound asks `skinMaterialFor`, so it stays up through them. Null takes it off.
+   */
+  get cloak(): THREE.Material | null {
+    return this.veil;
+  }
+  set cloak(material: THREE.Material | null) {
+    if (material === this.veil) return;
+    this.veil = material;
+    this.mesh.material = this.skinMaterialFor(this.lod);
+  }
+
   private skinMaterialFor(lodIndex: number): THREE.Material {
+    if (this.veil) return this.veil;
     if (lodIndex >= FAR_LOD) {
       return DevFlags.preciseHits && this.book.count > 0 ? this.a.farWoundMaterial ?? this.a.farMaterial : this.a.farMaterial;
     }
@@ -2866,6 +2882,7 @@ export class Character implements CharacterInstance {
       if (lods && lods.length > 0) (p.object as THREE.Mesh).geometry = lods[0]!;
     }
     this.mesh.geometry = this.a.model.lods[0]!;
+    this.veil = null;
     this.mesh.material = this.a.material;
     this.mesh.visible = true;
     this.lod = 0;
