@@ -19,7 +19,7 @@ as if the form had been accepted (any `cmdwave` of 11 or more with `ot=1`).
 - each squad is one of the Outpost's eight templates grown with extra seats (mostly rifles; at most two machine guns, two
   rockets, two shields, one Warden, one marksman, and since 2026-12-27 always a lead and a Combat Medic: `docs/notes/troop-variants.md`), so a section of 10 still has a base of fire;
 - ways by quota (largest remainder), dealt through the round so no way comes all at once; round 14 opens on ropes;
-- the Commander's kept teams (anti-air, snipers, the crossfire lane, hiders) come inside the men, by gate, at most the gate's
+- the Commander's kept teams (anti-air, snipers) come inside the men, by gate, at most the gate's
   share of squads; kept `shotguns` swaps two rifles a squad for shotguns; no burner (the Flame Trooper replaces it).
 
 **Arrivals.** Gate: the squad forms at a gate out of sight (`Outpost.formSquad`) and walks in 0.55 s a man; later men follow the
@@ -63,7 +63,7 @@ a busy or wrong-kind mark is ignored), `holdsArrivals` (nobody goes out while tr
 round's boss slot), `holdsClear`, `cleared`. Stage 2's platoon leader, the reserve and "block every exit but one", the boss
 entrances and the tank drop plug in here; the loop reads only `place`, `holdsArrivals` and `holdsClear`.
 
-**What retires** (`retire.ts`, plan.ts `AFTER_ROUND_10`). The 21 retired answers and tricks leave the Commander's record; his
+**What retires** (`retire.ts`, plan.ts `AFTER_ROUND_10`). Six of his thirteen answers (mortars, jammers, sappers, cloakers, the call-in jammer, radio silence) leave the Commander's record; his
 devices, traps, shutters, mortar missions, jamming and unit jobs that belong to them are cleared; his radio orders stop; the Outpost
 no longer calls his wave start (so he is never armed again and lays nothing). Surrender comes back on unless he had turned it off
 with `noSurrender`. A cornered man's own fake surrender (`flight.ts`) is untouched.

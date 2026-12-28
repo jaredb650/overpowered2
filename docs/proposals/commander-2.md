@@ -6,6 +6,8 @@ in the game is `docs/notes/commander.md`, brought up to date as each part lands.
 
 Marks: **[O]** the owner asked for it. **[A]** proposed by the agent, and the owner said go. **[D]** a detail the builder decided; change it freely.
 
+**Built 2026-12-27** on branch `commander-2`; how it is built is `docs/notes/commander.md`. Not yet played by the owner.
+
 ## 1. Why
 
 The owner: "it sounded cool on paper, but it just doesn't work... It just adds crap. Just running around and randomly exploding is not
@@ -24,7 +26,8 @@ Four rules everything here follows:
   sentences. A long rant is a treat: at most one in a break and two in a run. [A]
 - **Page 2, the intercepted transmission:** [O] his order, then his man's answer, straight away: "He's dug in. Mortars, flush him out." /
   "Yes, sir." This page is what explains the coming round. Both voices are heard. No answer, no page.
-- **The Council's page after him goes** in rounds 1 to 10. [D] The owner wants one or two lines; the Council still speaks when he dies.
+- **The Council files one short line after him about three times in ten,** on the same subject, and otherwise says nothing. [D] The owner
+  asked for one or two lines and had approved five of hers; the Council still speaks when he dies.
 - No announcement page, no trick page, no gloating page about traps: all removed.
 - **Mood by round:** cocky and official in 1 to 3, annoyed in 4 to 6, losing it in 7 to 9. [O: "he has no idea what's in store" in round 1]
   Each line carries the rounds it fits. Nothing exasperated before round 4.
@@ -149,9 +152,9 @@ Playing dead. The wired screaming casualty. The bait squad. False radio calls. T
 with lasers on a door. Men under foil. Anything chosen by "the door you use most". The announcement, trick, gloat and door lines, with
 their recordings.
 
-## 12. Words still missing
+## 12. Two orders the owner has not seen
 
-Two orders have no approved line. Proposed, to be recorded and shown to the owner:
+Two orders had no approved line. Written and recorded by the agent, to be shown to the owner:
 
 - `order.radio` (call-in jammer): "He's calling planes again. Jam his radio." / "On it, sir."
 - `order.cloakers` (Kill House, where no doors shut): "He won't stand still. Get the cloakers in there." / "Cloakers moving."

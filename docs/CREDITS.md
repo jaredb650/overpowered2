@@ -856,3 +856,9 @@ effects. It lists every contributing source by file. The shipped files in `publi
 - `step_2.mp3`, `step_3.mp3`, `step_4.mp3`, `step_5.mp3`, `stomp.mp3`
 - `thrust_loop.wav`, `vent.mp3`
 - `roundhouse.mp3`, `knuckle.mp3`, `breaker.mp3`, `shear.mp3`
+
+## The Commander's second version (2026-12-27)
+
+His lines in `public/audio/voice` (every `cmd.*` clip but the older `cmd.order.*`, and his side of `intercept.*`) were generated with
+ElevenLabs text to speech on the owner's account, in the owner's own saved voice. His men's replies and the `radio.marker.*` and
+`radio.jammer.*` calls in `public/audio/chatter` were generated locally with Breeze TTS 2.
