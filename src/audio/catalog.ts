@@ -1378,10 +1378,18 @@ const execSamples: SoundDef[] = [
   // loud48: neck_snap 0.1764/0.1450 (rms 0.1078/0.0529), strain 0.2471 (rms 0.1166), rip 0.4581/0.4163 (rms 0.1389/0.1087),
   // head_pop 0.1875/0.2395 (rms 0.0760/0.1142).
   // The grounded Elites' slow executions (scenes/elite.ts): made by gpt-6.3-astra with OpenAI Sound, 2026-12-27.
+  execPack('exec_elite_dent', ['exec_elite_dent.mp3'], 0.3, 'body_thud', { priority: 9, pitchJitter: 0.01 }, 1.3),
+  execPack('exec_elite_split', ['exec_elite_split.mp3'], 0.3, 'body_thud', { priority: 9, pitchJitter: 0.01 }, 1.3),
+  execPack('exec_elite_buckle', ['exec_elite_buckle.mp3'], 0.3, 'body_thud', { priority: 9, pitchJitter: 0.01 }, 1.3),
+  execPack('exec_elite_wreck', ['exec_elite_wreck.mp3'], 0.3, 'body_thud', { priority: 9, pitchJitter: 0.01 }, 1.3),
+  execPack('exec_elite_clasp', ['exec_elite_clasp.mp3'], 0.3, 'body_thud', { priority: 9, pitchJitter: 0.01 }, 0.85),
+  execPack('exec_elite_haul', ['exec_elite_haul.mp3'], 0.3, 'body_thud', { priority: 9, pitchJitter: 0.01 }, 0.85),
+  execPack('exec_elite_shift', ['exec_elite_shift.mp3'], 0.3, 'body_thud', { priority: 9, pitchJitter: 0.01 }, 0.85),
+  execPack('exec_elite_strain', ['exec_elite_strain.mp3'], 0.3, 'body_thud', { priority: 9, pitchJitter: 0.01 }, 0.85),
+  execPack('exec_elite_splat', ['exec_elite_splat.mp3'], 0.3, 'body_thud', { priority: 9, pitchJitter: 0.01 }, 1.3),
   execPack('exec_elite_grind', ['exec_elite_grind.mp3'], 0.3, 'gib_squelch', { priority: 8, pitchJitter: 0.03 }, 0.8),
   execPack('exec_elite_drag', ['exec_elite_drag.mp3'], 0.3, 'body_thud', { priority: 8, pitchJitter: 0.01 }, 0.6),
   execPack('exec_elite_tear', ['exec_elite_tear.mp3'], 0.3, 'limb_sever', { priority: 9, pitchJitter: 0.01 }, 0.95),
-  execPack('exec_elite_body', ['exec_elite_body.mp3'], 0.3, 'body_thud', { priority: 9, pitchJitter: 0.01 }, 1.15),
   execPack('exec_elite_drop', ['exec_elite_drop.mp3'], 0.3, 'body_thud', { priority: 8, pitchJitter: 0.01 }, 0.6),
   // Third pass, after the owner's "way too metallic": a body thump and flesh first, plate that crunches under it and never rings.
   execPack('exec_elite_smash_1', ['exec_elite_smash_1.mp3'], 0.3, 'body_thud', { priority: 9, pitchJitter: 0.01 }, 1.3),
@@ -1392,7 +1400,6 @@ const execSamples: SoundDef[] = [
   execPack('exec_elite_stomp_2', ['exec_elite_stomp_2.mp3'], 0.3, 'bone_crack', { priority: 9, pitchJitter: 0.01 }, 1.45),
   execPack('exec_elite_chest', ['exec_elite_chest.mp3'], 0.3, 'body_thud', { priority: 9, pitchJitter: 0.01 }, 1.25),
   execPack('exec_elite_winded', ['exec_elite_winded.mp3'], 0.3, 'body_thud', { priority: 8, pitchJitter: 0.01 }, 0.8),
-  execPack('exec_elite_gurgle', ['exec_elite_gurgle.mp3'], 0.3, 'gib_squelch', { priority: 8, pitchJitter: 0.01 }, 0.75),
   execPack('exec_elite_stretch', ['exec_elite_stretch.mp3'], 0.3, 'gib_squelch', { priority: 8, pitchJitter: 0.01 }, 0.95),
   execPack('exec_elite_spine', ['exec_elite_spine.mp3'], 0.3, 'bone_crack', { priority: 9, pitchJitter: 0.01 }, 1.2),
   execPack('exec_elite_effort', ['exec_elite_effort.mp3'], 0.3, 'body_thud', { priority: 8, pitchJitter: 0.01 }, 0.6),
