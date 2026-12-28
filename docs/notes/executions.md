@@ -2826,20 +2826,25 @@ An Elite Troop on the floor (ragdoll, crawling or on all fours) no longer takes 
 `CUFF_HOLD` (0.4 s, the capture's own time and ring), whatever is in hand. A tap is a kick. Standing Elites are unchanged. One
 who loses his nerve while lying there is still finished on the floor.
 
-Second draft, from the owner's notes on the first:
+Third draft, from the owner's notes on the second:
 
 | Scene | Length, kill | What happens |
 |---|---|---|
-| `eliteSmash` | 5.6 s, 4.0 | Face driven into the floor four times (1.12, 1.98, 2.86, 4.0), each leaving less of it: gear and teeth, jaw off one hinge, eyes out, skull open. Lifted once more at 4.64 and dropped |
-| `elitePress` | 6.58 s, 4.3 | A stomp that does nothing (0.66), one wound right back that cracks the helmet (1.72), then his arm hauled in eight heaves against the boot. At 4.3 the head pops and the arm comes off; a stumble back, it is dropped, the boot goes back and twists. Needs his right arm on |
-| `eliteHeadRip` | 6.05 s, 2.3 | Stomp (0.7), hands clapped to his head (1.22), forward (1.46), back (1.66), five heaves with strings, spine and blood, off (3.62), tossed up spinning (4.28), caught right-handed facing the player (4.86), thrown aside (5.52) |
-| `eliteSlam` | 4.5 s, 3.14 | Bear hug, two lifts that fail (0.98, 1.5), up, leaned back, whipped down in 0.24 s. Keeps its ready-made head |
+| `eliteSmash` | 5.6 s, 4.0 | Face driven into the floor four times (1.12, 1.98, 2.86, 4.0), each leaving less of it: gear and teeth, jaw off one hinge, eyes out, skull open. Lifted once more at 4.64 and dropped. He lies straight out on his belly, legs away from the player |
+| `elitePress` | 6.72 s, 4.4 | Knee up, held, and driven out: a stomp that does nothing (0.74), one wound right up that cracks the helmet (1.76). His arm hauled straight and stretched up to a quarter past its length in eight heaves as the boot sinks. At 4.4 the head pops and the arm comes off; a stumble back, a last stomp (5.6) and a twist on the ball of the foot |
+| `eliteHeadRip` | 6.64 s, 2.8 | Stomp (0.7), hands clapped to his head (1.22), forward (1.46), back (1.66), six heaves, the neck opening at 2.8. At 4.0 it lets go: hands, head and look fly up and the player goes back 0.44 m. Down again, tossed up spinning (4.92), caught (5.5), thrown aside (6.12) |
+| `eliteSlam` | 4.84 s, 3.48 | Bear hug, two lifts that fail (0.98, 1.5), to the chest, a dip, overhead on both arms with the player bent back (hips at 2.2 m, lower under a roof), and an arc down in front over 0.4 s. Keeps its ready-made head |
 
+- **Laid out first** (`Hold.layOut`, `GoreSystem.stretchOut`): in the first 0.45 s every part of him is eased from however he lay
+  into a man stretched out face down. Pulled there bone by bone he was folded over his own legs, or an arm stayed across his neck.
+  `ExecScene.crown` says which way his head points; the player walks round to that side (`WALK_ROUND`, 100 degrees at most).
+- **The player's leg** (`Hold.leg`) stands in the world: hip under the eye, the knee bending in the plane of the leg and the toes.
+- **Sound:** flesh first. A thump and a body hit lead every blow; plate crunches under it and never rings.
 - **His own head, no stand-in** (smash and press): `GoreSystem.maulHead` breaks the parts a round breaks (gear, teeth, jaw, eyes, skull;
   `FacialTrauma.maul`) and `CharacterInstance.pressHead` (`characters/headPress.ts`) reshapes the skin and what is under it against
   flat faces. It lasts until the body is given back. Close-ups: `tools/scripts/elite-head-lab.mjs`; stills: `elite-ground-stills.mjs`.
 - `ExecScene.grip`: the scene has his live ragdoll in its hands (`GoreSystem.grapple`: bones driven to places by velocity, the rest
-  follows by its joints). Up to `MAX_LENGTH_GRIP` (6.6 s). `aimAfter` keeps the look on him after the kill.
+  follows by its joints). Up to `MAX_LENGTH_GRIP` (7 s). `aimAfter` keeps the look on him after the kill.
 - Hands are placed on his real bones every frame (`Hold.palm`), so they follow whatever physics does.
 - **Heads that hung in the air:** a piece held still counted as at rest after 0.45 s, was frozen and laid away in mid-air, and the
   throw never reached it. `LooseLimb.heldUntil` keeps a held or just thrown piece awake (all executions).

@@ -946,9 +946,18 @@ export class Executions {
     if (sc.ground || state === 'downed') {
       // A man lying where he fell (`ground`: the stomp at his head, the stab at his chest) and every physics ragdoll: the
       // player stands beside the scene's point on him, and he is never slid.
-      return findSpot(ctx.physics, this.groundAnchor(s.e, sc.ground?.anchor ?? 'head', _anchor), ctx.player.position, f.dist, out, false, sc.steps, this.stepMemo.test);
+      return findSpot(ctx.physics, this.groundAnchor(s.e, sc.ground?.anchor ?? 'head', _anchor), ctx.player.position, f.dist, out, false, sc.steps, this.stepMemo.test, this.crownWay(s.e, sc.crown));
     }
     return findSpot(ctx.physics, s.e.position, ctx.player.position, f.dist + this.fitOf(s.e, body).ahead, out, true, sc.steps, this.stepMemo.test);
+  }
+
+  /** The bearing from his head to stand at, so that his crown already points about `crown` degrees right of the way the player looks. */
+  private crownWay(e: EnemyInstance, crown: number | undefined): number | undefined {
+    const bones = e.char?.bones;
+    if (crown === undefined || !bones?.[HB.head] || !bones[HB.hips]) return undefined;
+    _a.setFromMatrixPosition(bones[HB.head]!.matrixWorld).sub(_b.setFromMatrixPosition(bones[HB.hips]!.matrixWorld));
+    if (_a.x * _a.x + _a.z * _a.z < 0.04) return undefined;
+    return Math.atan2(_a.x, _a.z) + (crown * Math.PI) / 180 - Math.PI;
   }
 
   /** The floor projection of a point on a man lying down (the head's is the stomp's), falling back to his feet. */

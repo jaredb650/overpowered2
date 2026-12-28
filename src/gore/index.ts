@@ -2242,6 +2242,35 @@ export class Gore implements GoreSystem {
     return true;
   }
 
+  stretchOut(char: CharacterInstance, hips: THREE.Vector3, turn: THREE.Quaternion, head: THREE.Quaternion, share: number): boolean {
+    const body = this.owned.get(char);
+    const rag = body?.rag;
+    if (!body || !rag) return false;
+    if (!rag.active) {
+      this.wake(body);
+      if (!rag.active) return false;
+    }
+    body.freshAt = this.ctx.time.elapsed;
+    body.holdUntil = Math.max(body.holdUntil, body.freshAt + 0.5);
+    const defs = char.rig.bones;
+    for (const part of rag.parts) {
+      // Where the joint is on a man standing straight, from his hips.
+      _v.set(0, 0, 0);
+      for (let b = part.bone; b > 0; b = defs[b]!.parent) _v.add(_v2.fromArray(defs[b]!.offset));
+      _v.applyQuaternion(turn).add(hips);
+      part.body.translation(part.p);
+      part.body.rotation(part.q);
+      part.body.setTranslation(part.p.lerp(_v, share), true);
+      part.body.setRotation(part.q.slerp(part.bone === HumanoidBone.head ? head : turn, share), true);
+      part.body.setLinvel(_tugV.setScalar(0), true);
+      part.body.setAngvel(_tugV, true);
+    }
+    rag.poseFresh = false;
+    rag.pushed = true;
+    rag.invalidateVelocity();
+    return true;
+  }
+
   /**
    * A piece held still in a hand has come to rest as far as physics can tell. Put to sleep there it was laid away in the air
    * (`freezeLimb`: nothing under it) and the throw that followed never moved it: the head left hanging where it was let go.

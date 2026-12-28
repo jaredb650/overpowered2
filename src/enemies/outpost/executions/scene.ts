@@ -316,6 +316,8 @@ export interface ExecScene {
    * Up to MAX_LENGTH_GRIP.
    */
   grip?: boolean;
+  /** Which way his crown points in a `grip` scene, degrees right of the way the player looks: the player goes round to that side. */
+  crown?: number;
   /** The look stays on him after the kill too, until `levelOutAt`: it is worth seeing. */
   aimAfter?: boolean;
   /** Carry the player down onto the target from a real dive. Framing distance is the camera lean. */
@@ -478,7 +480,7 @@ export const MAX_LENGTH_BLADE = 2.1;
 /** The longest a `long` scene holds the player (owner, 2026-12-05: up to 2.4 s if its three blows need it). */
 export const MAX_LENGTH_LONG = 2.4;
 /** The longest a `grip` scene holds the player (owner, 2026-12-27: these may be slow, Elites are small bosses). */
-export const MAX_LENGTH_GRIP = 6.6;
+export const MAX_LENGTH_GRIP = 7;
 /** The longest a scene may run: its own limit. */
 export const maxLength = (s: Pick<ExecScene, 'blade' | 'long' | 'grip'>): number => (s.grip ? MAX_LENGTH_GRIP : s.long ? MAX_LENGTH_LONG : s.blade ? MAX_LENGTH_BLADE : MAX_LENGTH);
 /** Default field of view of a scene, and the range a scene may pick in. */
