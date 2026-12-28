@@ -118,7 +118,6 @@ export class Person {
     if (this.body || this.dead || ACTIVE.def.economy || ACTIVE.def.noCommander) return;
     this.dueAt = this.c.w.now + ENTRY_DELAY;
     this.prepare();
-    this.c.bark('cmd.boss.suit');
   }
 
   /** Builds the suit and has its shaders ready, in the break before he is needed: it is a big model to meet for the first time in a fight. */

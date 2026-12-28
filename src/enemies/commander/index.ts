@@ -376,7 +376,10 @@ export class Commander {
     if (this.here('sappers')) this.sappers.orders(this.wave);
     if (this.here('mortars')) this.mortars.chooseSite();
     if (this.here('cloakers')) this.ambush.prepare();
-    if (isFinal(this.wave)) this.person.arm();
+    if (isFinal(this.wave)) {
+      this.person.arm();
+      if (this.person.pending) this.bark('cmd.boss.suit');
+    }
     if (this.has('radioSilence') && !this.lapsed.has('radioSilence')) o.doctrine.radioSilence = true;
   }
 
