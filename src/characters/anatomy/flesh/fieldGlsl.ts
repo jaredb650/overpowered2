@@ -129,6 +129,39 @@ float op2FleshEdge(vec3 p, int region, int layer) {
   }
   return layer > 1 && best < 0.2 ? best + op2LayerWander(layer, p) : best;
 }
+// How much of the outside a place in him looks out on: 1 at the skin, falling the way light does down a hole, faster down a
+// narrow one, and away under the skin beside it. A hole in his arm does not light his chest. This is what makes a chest a dark place and not a red wall.
+float op2Sky(vec3 p) {
+  float sky = 0.0;
+  int n = int(op2Extra(OP2_INFO).x);
+  for (int i = 0; i < OP2_MAX_WOUNDS; i++) {
+    if (i >= n) break;
+    int base = OP2_WOUND_BASE + i * OP2_WOUND_TEXELS;
+    vec4 t0 = op2Extra(base), t1 = op2Extra(base + 1), t2 = op2Extra(base + 2);
+    int code = int(t2.w);
+    float r = t1.w + float(code >> OP2_TEAR_SHIFT) * OP2_TEAR_STEP;
+    if (!op2IsFlesh(code, r)) continue;
+    vec3 axis = t2.xyz / max(length(t2.xyz), 1e-4), d = p - t0.xyz;
+    float along = dot(d, axis), a = max(max(along - 0.010, -along - 0.07), 0.0), beside = max(length(d - axis * along) - r, 0.0) / (r * 0.35 + 0.008);
+    sky = max(sky, r * r / (r * r + a * a * 1.7) / (1.0 + beside * beside));
+  }
+  n = int(op2Extra(OP2_OPEN).x);
+  for (int i = 0; i < OP2_MAX_OPENS; i++) {
+    if (i >= n) break;
+    int base = OP2_OPEN + ${OPEN_HEAD_TEXELS} + i * ${OPEN_TEXELS};
+    vec4 t0 = op2Extra(base), t1 = op2Extra(base + 1), t2 = op2Extra(base + 2);
+    int shape = int(t2.w) >> 5;
+    if (shape > ${OpenShape.bore} || t2.x <= ${g(OpenDepth.skin + 0.001)}) continue;
+    vec3 d = p - t0.xyz;
+    float hl = max(length(t1.xyz), 1e-4), r = t1.w;
+    if (shape == ${OpenShape.band}) { sky = max(sky, 1.0 - smoothstep(-0.01, 0.05, length(d) - hl - r)); continue; }
+    vec3 axis = t1.xyz / hl;
+    float along = dot(d, axis), into = shape == ${OpenShape.bore} ? min(along, -along) + hl - 0.14 : along;
+    float a = max(max(into - 0.010, -into - 0.07), 0.0), beside = max(length(d - axis * along) - r, 0.0) / (r * 0.35 + 0.008);
+    sky = max(sky, r * r / (r * r + a * a * 1.7) / (1.0 + beside * beside));
+  }
+  return sky;
+}
 // Trunk and legs wear shells inside shells: a trouser top under a jacket, a belt under both. Down a hole such a one is in the
 // way, facing the shot, where there should be meat. (An arm's hole points at the trunk beside it, so arms are out of this.)
 bool op2Nested(vec3 p, vec3 nrm, int region) {

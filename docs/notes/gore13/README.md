@@ -17,8 +17,7 @@ Now there is **one shared edge** and **a solid built along it**.
    with bone weights, colour, texture place and muscle grain.
 3. **The solid** (`walls.ts`). A profile swept along each line: a hem, a lip of skin over lobed fat, a wall of muscle in bundles, a sheet between
    the ribs, a broken bone end with marrow. Each foot is tucked back under, so no eye gets behind it.
-4. **The look** (`lookGlsl.ts`, `look.ts`). One palette for the solids, for what hangs off them and for what is under the skin. Nothing in it is
-   black. Cloth reads its colour from his own texture.
+4. **The look** (`lookGlsl.ts`, `look.ts`). One palette for the solids, for what hangs off them and for what is under the skin. Cloth reads its colour from his own texture.
 5. **What hangs** (`src/gore/flaps.ts`). Skin, muscle, cloth, rubber, plate and ribs. See below.
 
 | Visible thickness (1.85 m man) | Built | Spec |
@@ -72,32 +71,38 @@ faces go through the same solid edges and flaps.
 
 Pouches and rigs whose backing has mostly gone are knocked off (`loseGear`). A plate that still protects him keeps its own rules.
 
-## Why nothing in a wound is black
+## Colour and light: dark inside, readable at the edge
 
-Three things painted it black, and each has gone.
+The first version answered "no black edges" with brightness, and the owner turned it down: "it looks like a flashlight", "drained of blood". The black
+edges were never a lack of light. They were dark paint and gaps on sheets with no thickness, and the solid edges cured them. So:
 
-1. The wound shaders' own dark paint, rims and linings (the palette in `lookGlsl.ts` has no black in it).
-2. **The screen's contact shadows.** They took 16% of an opened chest to black on their own. Raw flesh now marks its pixels (`FLESH_MARK`: 2 in
-   the scene's alpha, where under 1 is a reflection), and `render/post/Combine.ts` shades marked pixels towards deep red. The rest of the world is shaded as before.
-3. Clothes inside clothes: the top of the trousers under a jacket, seen down a belly wound. `op2Nested` takes them away with what lay over them.
-   The inside of a coat is red only where the line of sight goes through a hole (`backing.ts`); elsewhere it is a dark coat.
+- **The meat is the old gore's colour**: dark blood red first, what it is made of second, under a wet film of blood. Fat stays the palest thing, at the rim.
+- **Nothing glows.** Flesh gives back a third of the light that reaches it in its own red, because red under this game's blue night is black. No more.
+- **The shadow is inside him.** `op2Sky` (`fieldGlsl.ts`) says how much of the outside a place looks out on, from how deep under the hole it lies and how
+  wide the hole is. Walls, muscle, ribs, organs and the far wall all take their light through it: full at the skin, a sixth at the back.
+- **The screen's contact shadows** go by way of deep red on raw flesh (`FLESH_MARK`, `render/post/Combine.ts`), or they draw black lines round every edge.
+- **Clothes inside clothes** (the top of the trousers under a jacket) go with what lay over them (`op2Nested`), and the inside of a coat is red only where
+  the line of sight goes through a hole (`backing.ts`).
 
-`FIXED=0 LIGHT=night` close-ups of six wounds on a Trooper and a Husk: 18.7% of the middle of the picture was near black before, 3.9% now. The opened
-chests went from 12 to 36% down to 0.2 to 0.3%. What is left is dark cloth in shade and the Husk's own painted hollows.
+- **Every organ keeps its own colour** among the red (owner: "bring back the pink lungs"): pink lungs, dark heart, brown liver, pale stomach
+  (`interior.ts`, the last branch of the `sSolid` colours). Blood lies on them in streaks, never as a coat.
+
+The owner set the middle brightness of the flesh at **20** (0 to 255, close-ups of a chest, a belly and a lung, red pixels only). Darkest tenth / middle /
+brightest tenth: old gore 8 / 21 / 51, the version turned down 35 / 70 / 121, now 9 / 20 / 55. Judge a change by those numbers as well as by eye:
+`tools/scripts/gore13.mjs`, `CASE=s1 VIEWS=close LIGHT=neutral DRY=1`.
 
 ## What it costs
 
 Measured with `tools/scripts/gore13-perf.mjs` on the Linux machine (RTX 4090, shared with other work): twelve Troopers at 1440 × 900, top setting,
 each shot in the chest, arm and face.
 
-| Median of six runs each, in turn | Before | Now |
+| Median of three runs each, in turn, on a quiet machine | Before | Now |
 |---|---:|---:|
-| Whole frame once they stand there torn open | 16.8 ms | 14.0 ms |
-| Whole frame during 36 blasts in 3.6 s | 24.2 ms | 28.7 ms |
-| CPU part of that | 12.7 ms | 15.5 ms |
+| Whole frame once they stand there torn open | 12.4 ms | 7.5 ms |
+| Whole frame during 36 blasts in 3.6 s | 16.2 ms | 22.6 ms |
+| CPU part of that | 9.2 ms | 12.4 ms |
 
-Other work was on the same card, so single runs swing by a factor of two (6.9 to 15.1 ms for the first row); only the comparison means anything.
-Under a barrage like that it is about a fifth dearer, and once the shooting stops about a sixth cheaper.
+Under a barrage like that it is about two fifths dearer; once the shooting stops it is about two fifths cheaper.
 
 An untouched body costs what it did. Edges are built a layer a frame, nearest man first, at most ten times a second each. Everything is compiled
 at load (`warmWound`), so the first hit does not stutter. **Not measured on the owner's laptop.**

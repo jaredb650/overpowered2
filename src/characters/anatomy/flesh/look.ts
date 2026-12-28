@@ -68,20 +68,25 @@ if (op2Code == ${Flesh.hem}) {
     fl.alb = mix(own * 1.1 + 0.006, own * 1.35 + vec3(0.075, 0.064, 0.058), edge * smoothstep(0.5, 0.78, thread));
     fl.rough = 0.86; fl.h = (weave - 0.5) * 0.0009; fl.wet = 0.0;
     float soak = smoothstep(0.25, 0.75, macro.a * 0.6 + macro.r * 0.25 + 0.5 + (fv - 0.5) * 0.3);
-    fl.alb = mix(fl.alb, fl.alb * vec3(0.6, 0.12, 0.11) + vec3(0.13, 0.003, 0.004), soak * 0.88);
-    fl.rough = mix(0.86, 0.38, soak);
+    fl.alb = mix(fl.alb, fl.alb * vec3(0.34, 0.06, 0.055) + vec3(0.050, 0.0013, 0.0017), soak * 0.9);
+    fl.rough = mix(0.88, 0.55, soak);
     fl.wet = soak * 0.3;
   }
 } else if (op2Code == ${Flesh.under}) {
   // The skin the shirt covered: bruised and smeared, and it is skin.
-  fl.alb = mix(vec3(0.50, 0.29, 0.215), vec3(0.60, 0.375, 0.29), macro.r) * (0.9 + 0.2 * micro.a);
-  fl.alb = mix(fl.alb, vec3(0.44, 0.10, 0.09), (1.0 - smoothstep(0.0, 0.017, fv)) * 0.72);
+  fl.alb = mix(vec3(0.19, 0.070, 0.048), vec3(0.30, 0.135, 0.096), macro.r) * (0.80 + 0.4 * micro.a);
+  // Blood has run and been smeared under the shirt, thick here and rubbed thin there.
+  float smeared = smoothstep(0.30, 0.62, macro.a * 0.55 + op2TriF(vRest * vec3(6.0, 1.6, 6.0) + 0.37, tw).a * 0.45);
+  fl.alb = mix(fl.alb, fl.alb * vec3(0.45, 0.06, 0.055) + vec3(0.052, 0.0013, 0.0017), 0.35 + 0.6 * smeared);
+  fl.alb = mix(fl.alb, vec3(0.13, 0.009, 0.009), (1.0 - smoothstep(0.0, 0.020, fv)) * 0.85);
   fl.rough = 0.46; fl.h = (micro.a - 0.5) * 0.0004; fl.wet = 0.2;
-  op2Glaze(fl, 0.15 + macro.a, 0.72);
+  op2Glaze(fl, 0.35 + macro.a, 0.86);
+  // Smeared, not pooled: it does not catch a lamp in sparks.
+  fl.rough = 0.82; fl.h *= 0.3; fl.wet = 0.0;
 } else if (op2Code == ${Flesh.skin}) {
   // Under a shirt the outside of the lip is that skin; on a bare body it is the body's own.
-  vec3 own = fkind == 0 ? ownTint : mix(vec3(0.50, 0.29, 0.215), vec3(0.60, 0.375, 0.29), macro.r);
-  own = mix(own, own * vec3(0.72, 0.15, 0.13) + vec3(0.10, 0.0028, 0.0036), 0.55 + 0.42 * smoothstep(0.35, 0.65, macro.a));
+  vec3 own = fkind == 0 ? ownTint : mix(vec3(0.27, 0.125, 0.088), vec3(0.36, 0.19, 0.138), macro.r);
+  own = mix(own, own * vec3(0.42, 0.07, 0.06) + vec3(0.060, 0.0014, 0.0019), 0.55 + 0.42 * smoothstep(0.35, 0.65, macro.a));
   #ifdef OP2_HANGS
   fl = op2Section(vRest.xy, fu, fv, own, micro, macro);
   #else
@@ -97,25 +102,29 @@ if (op2Code == ${Flesh.hem}) {
     vec2 kn = vec2(kq.x + kq.z, kq.y);
     float knot = texture2D(tDetail, kn * 0.55).a * 0.6 + texture2D(tDetail, kn * 1.35 + 0.4).a * 0.4;
     float top = smoothstep(0.42, 0.62, knot), ring = 1.0 - smoothstep(0.0, 0.07, abs(knot - 0.47));
-    vec3 cutEnd = mix(vec3(0.17, 0.009, 0.010), vec3(0.50, 0.075, 0.062), top) + vec3(0.24, 0.13, 0.10) * ring * 0.55;
+    vec3 cutEnd = mix(vec3(0.050, 0.0026, 0.0030), vec3(0.21, 0.022, 0.018), top) + vec3(0.12, 0.052, 0.038) * ring * 0.55;
     fl.alb = mix(fl.alb, cutEnd, ends); fl.h = mix(fl.h, (knot - 0.5) * 0.004, ends);
   }
   // Torn ends are pulped and paler; its underside is the sheath it lay on.
   float torn = smoothstep(0.1, 0.3, fv) * (1.0 - smoothstep(0.5, 0.9, fv));
-  fl.alb = mix(fl.alb, fl.alb * 1.12 + vec3(0.055, 0.014, 0.011), torn);
+  fl.alb = mix(fl.alb, fl.alb * 1.12 + vec3(0.020, 0.0035, 0.0028), torn);
   op2Lit = 1.0 - 0.45 * smoothstep(0.6, 1.0, fv);
 } else if (op2Code == ${Flesh.web}) {
   fl = op2Muscle(vFlesh.w, fu, micro, macro);
-  fl.alb = mix(fl.alb, vec3(0.62, 0.235, 0.18), 0.26 * smoothstep(0.1, 0.4, fv));
+  fl.alb = mix(fl.alb, vec3(0.30, 0.080, 0.060), 0.22 * smoothstep(0.1, 0.4, fv));
   op2Lit = 0.9;
 } else if (op2Code == ${Flesh.bone}) {
   fl = op2Bone(fv, micro, macro);
 } else {
   // A strand: stretched fibre, pale at its thin end.
-  fl.alb = mix(vec3(0.34, 0.03, 0.026), vec3(0.62, 0.23, 0.17), fu * 0.7 + micro.r * 0.3);
+  fl.alb = mix(vec3(0.13, 0.008, 0.007), vec3(0.32, 0.085, 0.060), fu * 0.7 + micro.r * 0.3);
   fl.rough = 0.24; fl.h = 0.0; fl.wet = 0.8;
   op2Glaze(fl, macro.a, 0.4);
 }
+// How deep in him it is.
+#ifdef OP2_WORN
+op2Lit *= mix(0.17, 1.0, pow(op2Sky(vRest), 1.35));
+#endif
 float op2Char = vState.x, op2Wet = fl.wet * (1.0 - 0.8 * vState.y);
 fl.alb *= mix(vec3(1.0), vec3(0.62, 0.50, 0.49), vState.y * (op2Code == ${Flesh.bone} ? 0.35 : 1.0));
 fl.rough = mix(fl.rough, max(fl.rough, 0.6), vState.y);
@@ -127,7 +136,11 @@ diffuseColor.rgb = fl.alb;
 /** `skinned`: on a body's own skeleton, which carries how burnt and how dry he is. Otherwise two uniforms do. */
 export function createFleshMaterial(ctx: Ctx, detail: THREE.Texture, extraBase: number, skinned = true, atlas: THREE.Texture | null = null): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, side: THREE.DoubleSide });
-  if (!skinned) material.defines = { ...material.defines, OP2_HANGS: 1 };
+  if (!skinned) {
+    material.defines = { ...material.defines, OP2_HANGS: 1 };
+    // A flap lying flat on him wins over the skin it lies on, or the two would show through each other in specks.
+    material.polygonOffset = true; material.polygonOffsetFactor = -1.5; material.polygonOffsetUnits = -6;
+  }
   if (atlas) material.defines = { ...material.defines, OP2_PAINTED: 1 };
   const state = { value: new THREE.Vector2(0, 0) };
   material.userData.state = state;

@@ -119,10 +119,10 @@ ${Gore13.solid ? `float rimAt = op2FleshEdge(vBind, vRegion, vOpenNear.y > 0.5 ?
   // The inside of his skin: fat in lobes over a wet red sheet, lighter where it faces the eye.
   float sheet = clamp(vFacing / max(length(vViewAt), 1e-4), 0.0, 1.0);
   float fat = texture2D(tDetail, vec2(vBind.x + vBind.z * 0.8, vBind.y) * 5.0).a, fine = texture2D(tDetail, vec2(vBind.x * 1.1 + vBind.z, vBind.y * 0.45) * 13.0 + 0.3).a;
-  vec3 op2Lining = mix(vec3(0.085, 0.009, 0.009), vec3(0.20, 0.030, 0.024), sheet) * (0.7 + 0.6 * fine);
-  op2Lining = mix(op2Lining, vec3(0.27, 0.080, 0.052) * (0.45 + 0.6 * sheet), smoothstep(0.48, 0.74, fat * 0.7 + fine * 0.3) * 0.55);
+  vec3 op2Lining = mix(vec3(0.030, 0.0024, 0.0027), vec3(0.070, 0.0070, 0.0064), sheet) * (0.7 + 0.6 * fine);
+  op2Lining = mix(op2Lining, vec3(0.070, 0.019, 0.011) * (0.45 + 0.6 * sheet), smoothstep(0.48, 0.74, fat * 0.7 + fine * 0.3) * 0.55);
   // It has no light of its own to go by: it dims away from the hole, to a dark red and no farther.
-  op2Lining *= mix(1.0, 0.8, smoothstep(0.03, 0.2, rimAt));
+  op2Lining *= mix(0.55, 1.0, op2Sky(vBind));
   float nearest = 9.0, bladeAt = 9.0;
   for (int i = 0; i < OP2_MAX_WOUNDS; i++) {
     if (i >= int(op2Extra(OP2_INFO).x)) break;

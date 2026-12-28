@@ -625,6 +625,7 @@ if (vOpenNear > 0.0) {
 float sOpen = max(sOpn.x, sFireO);
 ${Gore13.solid ? `// Gore 13: seen through a solid opening. Each layer stops on its own edge; what is behind it is all still there.
 bool sSolid = false;
+float sDeep = 1.0, sGive = 0.4;
 if (vPart != ${Part.tear} && vPart != ${Part.shard}) {
   float skinAt = op2FleshEdge(vBind, vRegion, ${'1'});
   bool webbed = vPart == ${Part.muscle} && vSub == ${WEB_SUB};
@@ -644,7 +645,7 @@ if (vPart != ${Part.tear} && vPart != ${Part.shard}) {
   if (sSolid && sHole > 0.0) sHole = 0.0;
   #ifdef OP2_CUT_BANKS
   // Down a blade's cut it is the same flesh in the same light.
-  if (!sSolid && sSlit > 0.04 && sHole <= 0.0) sSolid = true;
+  if (!sSolid && sSlit > 0.04 && sHole <= 0.0) { sSolid = true; sDeep = 0.0; }
   #endif
 }` : ''}
 #ifdef OP2_TORN_SURFACES
@@ -666,10 +667,11 @@ if (sOpn.x > OP2_OPEN_MUSCLE && sOpn.w < 0.5 && sFireO == 0.0 && vBind.y > op2Ex
 // own line (so the lungs behind an opened chest count), or where fire has taken the skin.
 float sAir = max(smoothstep(-0.012, 0.004, sUnder), smoothstep(OP2_OPEN_SKIN - 0.12, OP2_OPEN_SKIN + 0.04, sFireO));
 ${Gore13.solid ? `if (sSolid) {
-  // Open to the air. Behind the ribs it is dimmer, on the far wall dimmer still, and red all the way down.
+  // The light that comes in at the holes in him: full at the skin, a sixth of it on the far wall.
   bool deepIn = vPart == ${Part.organ} || vPart == ${Part.gut};
+  if (deepIn) sGive = 0.75;
   sAir = 1.0;
-  sLight = (deepIn ? 0.8 : vPart == ${Part.muscle} && vSub == ${WEB_SUB} ? 0.72 : 1.0) * (gl_FrontFacing || deepIn ? 1.0 : 0.86);
+  sLight = (vPart == ${Part.muscle} && vSub == ${WEB_SUB} ? 0.85 : 1.0) * (gl_FrontFacing || deepIn ? 1.0 : 0.8) * (deepIn ? 1.0 : isBone ? 0.66 : 0.44) * mix(1.0, mix(deepIn ? 0.30 : 0.17, 1.0, pow(op2Sky(vBind), 1.35)), sDeep);
   sGore = 0.0; sChannel = 0.0;
 }` : ''}
 if ((sOpn.w > 1.5 && sOpn.x > 0.84) || sCore < 0.0 || (liningBone && sChannel <= 0.0)) discard;
@@ -1051,7 +1053,7 @@ ${Gore6.islands ? `  if (sOpn.w > 2.5) {
     float groove = smoothstep(0.29, 0.77, 0.63 * fibre.a + 0.37 * micro.r);
     float shine = smoothstep(0.58, 0.8, micro.a * 0.48 + macro.a * 0.52);
     float wall = smoothstep(0.0, 0.18, depth);
-    vec3 cut = ${Gore13.solid ? 'mix(vec3(0.44,0.060,0.052), vec3(0.20,0.014,0.017), smoothstep(0.1,0.9,depth))' : 'mix(vec3(0.18,0.004,0.008), vec3(0.014,0.0005,0.002), smoothstep(0.1,0.9,depth))'};
+    vec3 cut = ${Gore13.solid ? 'mix(vec3(0.21,0.026,0.024), vec3(0.075,0.0055,0.0068), smoothstep(0.1,0.9,depth))' : 'mix(vec3(0.18,0.004,0.008), vec3(0.014,0.0005,0.002), smoothstep(0.1,0.9,depth))'};
     cut *= ${Gore13.solid ? '0.66 + 0.48' : '0.40 + 0.68'} * groove;
     cut += vec3(0.19,0.045,0.022) * crest * (0.18 + 0.64 * shine);
     sAlb = mix(max(sAlb, vec3(0.0)), cut, wall);
@@ -1086,7 +1088,7 @@ ${Gore13.solid ? `if (sSolid && vPart != ${Part.tooth}) {
     Op2Flesh fl = op2Muscle(run.x, run.y, micro, macro);
     if (vSub == ${WEB_SUB}) {
       // Between the ribs: thin red meat outside, the wet lining of the chest inside.
-      fl.alb = gl_FrontFacing ? mix(fl.alb * 0.92, vec3(0.55, 0.19, 0.15), 0.2) : mix(vec3(0.27, 0.024, 0.024), vec3(0.43, 0.075, 0.066), macro.r * 0.6 + micro.a * 0.4);
+      fl.alb = gl_FrontFacing ? mix(fl.alb * 0.92, vec3(0.26, 0.070, 0.054), 0.18) : mix(vec3(0.080, 0.0045, 0.0052), vec3(0.17, 0.019, 0.017), macro.r * 0.6 + micro.a * 0.4);
       fl.rough = gl_FrontFacing ? fl.rough : 0.24;
     }
     sAlb = mix(fl.alb, sAlb, sChar); sRough = mix(fl.rough, sRough, sChar); sHeight = mix(fl.h, sHeight, sChar);
@@ -1094,12 +1096,16 @@ ${Gore13.solid ? `if (sSolid && vPart != ${Part.tooth}) {
     // Blood left on it in streaks along the bone and pooled at the edges of what still clings, not in spots.
     vec4 smear = op2Tri(vBind * vec3(5.0, 3.1, 5.0) + 0.41, tw), fineS = op2Tri(vBind * vec3(17.0, 9.0, 17.0) + 0.17, tw);
     float film = smoothstep(0.40, 0.70, smear.a * 0.62 + fineS.a * 0.38);
-    vec3 bone = vTint * mix(vec3(1.02, 0.97, 0.88), vec3(1.24, 1.2, 1.12), fineS.r);
-    bone = mix(bone, bone * vec3(0.66, 0.13, 0.10) + vec3(0.07, 0.002, 0.002), 0.16 + film * 0.62);
-    sAlb = mix(bone, sAlb, sChar); sRough = mix(mix(0.44, 0.2, film), sRough, sChar);
+    vec3 bone = vTint * mix(vec3(0.58, 0.50, 0.40), vec3(0.80, 0.72, 0.60), fineS.r);
+    bone = mix(bone, bone * vec3(0.34, 0.050, 0.042) + vec3(0.040, 0.0011, 0.0013), 0.34 + film * 0.60);
+    sAlb = mix(bone, sAlb, sChar); sRough = mix(mix(0.38, 0.15, film), sRough, sChar);
   } else {
     float film = smoothstep(0.35, 0.7, macro.a * 0.6 + micro.r * 0.4);
-    sAlb = mix(mix(sAlb * 1.45, sAlb * vec3(0.95, 0.25, 0.25) + vec3(0.10, 0.003, 0.004), film * 0.5), sAlb, sChar);
+    // Each organ keeps a colour of its own among the red: pink lungs, a dark heart, a brown liver, a pale stomach.
+    vec3 hue = vec3(1.0);
+    if (vPart == ${Part.organ}) hue = vSub == ${Organ.lungL} || vSub == ${Organ.lungR} ? vec3(1.10, 1.62, 1.60) : vSub == ${Organ.heart} ? vec3(0.72, 0.50, 0.58) : vSub == ${Organ.liver} ? vec3(0.80, 1.55, 1.20) : vSub == ${Organ.stomach} ? vec3(1.30, 1.75, 1.35) : hue;
+    // Blood in streaks and pools over it, not all of it.
+    sAlb = mix(mix(sAlb * hue, sAlb * vec3(0.45, 0.12, 0.12) + vec3(0.045, 0.0012, 0.0016), smoothstep(0.35, 1.0, film) * 0.60), sAlb, sChar);
   }
 }` : ''}
 // Everything near a wound has blood on it, unless it is burnt.
@@ -1230,13 +1236,15 @@ const FRAG_AO = /* glsl */ `
   if (sAir > 0.0) {
     vec3 op2Lit = (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) / max(material.diffuseColor, vec3(0.004));
     float op2Lum = min(dot(op2Lit, vec3(0.2126, 0.7152, 0.0722)), OP2_BARE_MOST);
-    reflectedLight.indirectDiffuse += material.diffuseColor * vec3(1.0, 0.8, 0.78) * (op2Lum * sAir * op2Raw * OP2_BARE_GAIN * (0.45 + op2Facing * 0.55));
+    reflectedLight.indirectDiffuse += material.diffuseColor * vec3(1.0, 0.8, 0.78) * (op2Lum * sAir * op2Raw * OP2_BARE_GAIN * ${Gore13.solid ? '(sSolid ? sGive : 1.0) * ' : ''}(0.45 + op2Facing * 0.55));
   }
   ${Gore13.solid ? `if (sSolid) {
-    // Light gets into flesh and out again: the back of a cavity is dark red, never black.
-    reflectedLight.indirectDiffuse += material.diffuseColor * vec3(1.0, 0.84, 0.80) * ((0.055 + 0.075 * op2Facing) * op2Raw * sLight);
+    // A trace of light gets into flesh and out again: the back of a cavity is the darkest red there is.
+    reflectedLight.indirectDiffuse += material.diffuseColor * vec3(1.0, 0.84, 0.80) * ((0.012 + 0.020 * op2Facing) * op2Raw * (0.45 + 0.55 * sLight));
+    vec3 blood = isBone || sGive > 0.5 ? vec3(1.0, 0.93, 0.90) : vec3(1.10, 0.80, 0.66);
+    reflectedLight.directDiffuse *= blood; reflectedLight.indirectDiffuse *= blood; reflectedLight.indirectSpecular *= vec3(1.0, 0.70, 0.64);
     float glint = max(reflectedLight.directSpecular.r, max(reflectedLight.directSpecular.g, reflectedLight.directSpecular.b));
-    reflectedLight.directSpecular *= 0.8 / (1.0 + glint * 2.4);
+    reflectedLight.directSpecular *= vec3(1.0, 0.74, 0.70) / (1.0 + glint * 0.8);
   }` : ''}
   // Burnt things are dark whatever is shone on them: what a charred pixel gives back levels off, as on the skin.
   if (sChar > 0.0) {
