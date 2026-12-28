@@ -452,7 +452,7 @@ const smash: ExecScene = {
     { t: H1, sound: 'vox_pain', at: 'head', volume: 0.7 }, { t: H1, sound: 'stomp_sub', at: 'head', volume: 0.55 }, { t: H2, sound: 'stomp_sub', at: 'head', volume: 0.7 }, { t: H2, sound: 'stomp_snap', at: 'head', volume: 0.7 }, { t: H3, sound: 'stomp_sub', at: 'head', volume: 0.85 },
     { t: H2 + 0.05, sound: 'vox_choke', at: 'head', volume: 0.7 }, { t: H3, sound: 'exec_chop_break', at: 'head', volume: 0.95 },
     { t: H3 + 0.2, sound: 'exec_spear_gurgle', at: 'head', volume: 0.7 },
-    { t: H4, sound: 'head_pop', at: 'head', volume: 0.6 }, { t: H4 + 0.01, sound: 'stomp_sub', at: 'head', volume: 1 },
+    { t: H4, sound: 'head_pop', at: 'head', volume: 0.6 }, { t: H4 + 0.01, sound: 'stomp_sub', at: 'head', volume: 1.35 },
     { t: H4 + 0.08, sound: 'exec_bleed_gush', at: 'head', volume: 0.7 },
     { t: 4.4, sound: 'gib_squelch', at: 'head', volume: 0.8 }, { t: SMASH.loose + 0.22, sound: 'exec_elite_drop', at: 'head', volume: 0.7, pitch: 0.85 },
   ],
@@ -607,8 +607,8 @@ const press: ExecScene = {
     { t: PRESS.pop, shake: 0.75 }, { t: PRESS.pop, kick: [0.1, 0.03] }, { t: PRESS.pop, fov: [7, 0.2] },
     { t: PRESS.pop + 0.1, sound: 'player_footstep', at: 'player', volume: 1 }, { t: PRESS.back, sound: 'player_footstep', at: 'player', volume: 0.9 },
     { t: PRESS.drop, call: 'letgo' }, { t: PRESS.drop + 0.4, sound: 'exec_elite_drop', at: 'player', volume: 0.4, pitch: 1.2 },
-    { t: PRESS.again, call: 'squelch' }, { t: PRESS.again, sound: 'gib_squelch', at: 'head', volume: 0.9 }, { t: PRESS.again - 0.02, sound: 'exec_elite_smash_3', at: 'head', volume: 0.8 }, { t: PRESS.again, shake: 0.4 }, { t: PRESS.again, kick: [-0.05, 0] },
-    { t: PRESS.twist + 0.02, sound: 'exec_elite_grind', at: 'player', volume: 1 },
+    { t: PRESS.again, call: 'squelch' }, { t: PRESS.again, sound: 'gib_squelch', at: 'head', volume: 0.9 }, { t: PRESS.again - 0.02, sound: 'exec_elite_smash_3', at: 'head', volume: 0.9 }, { t: PRESS.again, sound: 'stomp_sub', at: 'head', volume: 0.7 }, { t: PRESS.again, shake: 0.4 }, { t: PRESS.again, kick: [-0.05, 0] },
+    { t: PRESS.twist + 0.02, sound: 'exec_elite_grind', at: 'player', volume: 0.75 },
   ],
   kill: { type: 'melee', region: 'head', at: 'head', dir: [0, -1, 0], force: 10, over: 100 },
   hooks: {
@@ -709,7 +709,7 @@ const press: ExecScene = {
       const pull = THREE.MathUtils.smoothstep(t, PRESS.grab, PRESS.on);
       // Taut, and then in the last of it the arm itself gives.
       const late = THREE.MathUtils.smoothstep(t, PRESS.pop - 0.4, PRESS.pop);
-      const more = pull * (0.03 + 0.09 * give + 0.08 * yank + 0.16 * late);
+      const more = pull * (0.03 + 0.13 * give + 0.09 * yank + 0.16 * late);
       const straight = THREE.MathUtils.smoothstep(t, PRESS.grab + 0.1, PRESS.on + 0.3);
       if (!s.armOff) slack(api, s, more);
       if (grip > 0.5 && !s.armOff) {
@@ -735,7 +735,9 @@ const press: ExecScene = {
           const u = THREE.MathUtils.smoothstep(t, PRESS.pop, PRESS.pop + 0.16);
           const p = api.ctx.player.position;
           _b.copy(p).addScaledVector(h.F, 0.6).addScaledVector(h.R, -0.16 + strain(t, 0.004)).addScaledVector(UP, 0.72 + 0.14 * u - 0.1 * THREE.MathUtils.smoothstep(t, 4.5, 4.9));
-          s.arm.lerp(_b, dt > 0 ? 1 - Math.exp(-dt * 22) : 0);
+// First on out the way it was being pulled, with nothing at the other end of it any more; then up.
+          const fling = THREE.MathUtils.smoothstep(t, PRESS.pop + 0.05, PRESS.pop + 0.2);
+          if (dt > 0) s.arm.addScaledVector(s.pull, 1.6 * dt * (1 - fling)).lerp(_b, (1 - Math.exp(-dt * 20)) * fling);
           api.limb.bone = HB.foreArmR;
           held?.updateWorldMatrix(true, false);
           const fore = looseOf(api)?.piece?.bones?.[HB.foreArmR];
@@ -755,6 +757,8 @@ const press: ExecScene = {
       // Both fists round the forearm as on a rope, one above the other, from either side of it.
       wrist.updateWorldMatrix(true, false);
       const held = new V().setFromMatrixPosition(wrist.matrixWorld);
+      // The hands do not go back with the arm on the frame it comes off: they are where they had pulled it to.
+      if (within(t, PRESS.pop - 0.015, PRESS.pop + 0.1)) held.lerp(s.arm, 1 - THREE.MathUtils.smoothstep(t, PRESS.pop + 0.04, PRESS.pop + 0.1));
       const across = new V().crossVectors(s.pull, UP).normalize();
       if (across.dot(h.R) < 0) across.negate();
       const over = new V().crossVectors(across, s.pull);
