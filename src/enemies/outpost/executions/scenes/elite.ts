@@ -23,6 +23,7 @@ import { packPose } from '../../../../weapons/viewmodels/arms';
 import { wristFrame } from '../../../../weapons/viewmodels/execution';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import { ELITE_GROUND_IDS, type Cue, type ExecScene, type HandKey, type SceneApi } from '../scene';
+import { GRABBED_CUT } from '../voice';
 import { stripHelmet } from './backhand';
 import { looseLive, looseOf } from './headRip';
 
@@ -623,7 +624,7 @@ const press: ExecScene = {
     { t: PRESS.pop, shake: 0.75 }, { t: PRESS.pop, kick: [0.1, 0.03] }, { t: PRESS.pop, fov: [7, 0.2] },
     { t: PRESS.pop + 0.1, sound: 'player_footstep', at: 'player', volume: 1 }, { t: PRESS.back, sound: 'player_footstep', at: 'player', volume: 0.9 },
     { t: PRESS.drop, call: 'letgo' }, { t: PRESS.drop + 0.4, sound: 'exec_elite_drop', at: 'player', volume: 0.4, pitch: 1.2 },
-    { t: PRESS.again, call: 'squelch' }, { t: PRESS.again, sound: 'gib_squelch', at: 'head', volume: 0.5 }, { t: PRESS.again - 0.02, sound: 'exec_elite_stomp_1', at: 'head', volume: 0.8, pitch: 0.85 }, { t: PRESS.again, sound: 'exec_chop_break', at: 'head', volume: 0.7 }, { t: PRESS.again, sound: 'stomp_sub', at: 'head', volume: 0.7 }, { t: PRESS.again, shake: 0.4 }, { t: PRESS.again, kick: [-0.05, 0] },
+    { t: PRESS.again, call: 'squelch' }, { t: 5.78, call: 'smear' }, { t: 6.0, call: 'smear' }, { t: PRESS.again, sound: 'gib_squelch', at: 'head', volume: 0.5 }, { t: PRESS.again - 0.02, sound: 'exec_elite_stomp_1', at: 'head', volume: 0.8, pitch: 0.85 }, { t: PRESS.again, sound: 'exec_chop_break', at: 'head', volume: 0.7 }, { t: PRESS.again, sound: 'stomp_sub', at: 'head', volume: 0.7 }, { t: PRESS.again, shake: 0.7 }, { t: PRESS.again, kick: [-0.09, 0.01] }, { t: PRESS.again, fov: [6, 0.18] },
     { t: PRESS.twist + 0.02, sound: 'exec_elite_grind', at: 'player', volume: 0.75 },
   ],
   kill: { type: 'melee', region: 'head', at: 'head', dir: [0, -1, 0], force: 10, over: 100 },
@@ -675,8 +676,24 @@ const press: ExecScene = {
         burstOut(api, _at, 0.8, 5);
       } else if (name === 'letgo') dropArm(api, s);
       else if (name === 'squelch') {
+        // What is left of his head goes under the boot a second time: flatter, wider, and the rest of what was in it out.
+        gore.maulHead?.(api.char, { from: UP, source: 'execute_elitePress', eyes: 'out', crack: true, press: [...flat(1.34), { normal: new V(0, 0, 1), limit: 0.05 * h.s, soft: 0.02, spread: 3 }] });
+        _at.copy(s.at).y = h.spot.y + 0.05;
+        burstOut(api, _at, 1.9, 14);
+        brains(api, _at, h);
+        fx.bloodMist(_at, 0.7, 'headburst');
+        // Up round the boot and the shin as well as out over the floor: for the length of the splash there is only blood there.
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2 + 0.4;
+          fx.bloodJet?.(_at, _dir.set(Math.cos(a) * 0.55, 0.85, Math.sin(a) * 0.55).normalize(), 1.1 + 0.5 * Math.random());
+        }
+        gore.poolBlood?.(_at.x, h.spot.y, _at.z, 0.6);
+        h.kickBack(0.9);
+        h.jolt(HB.chest, 1.3);
+      } else if (name === 'smear') {
         _at.copy(s.at).y = h.spot.y + 0.04;
-        burstOut(api, _at, 0.7, 7);
+        for (const side of [1, -1]) fx.bloodSpray?.(_at, _dir.copy(h.R).multiplyScalar(side).addScaledVector(h.F, 0.4 * side).addScaledVector(UP, 0.12).normalize(), 0.9, true);
+        fx.bloodHit(_at, UP, 0.7);
       }
     },
     killed(api) {
@@ -795,9 +812,9 @@ const press: ExecScene = {
       const top = (s.popped ? 0.075 : 0.24 + helmet - 0.165 * sunk - 0.012 * yank) * h.s;
       soleW.copy(s.at);
       soleW.y = h.spot.y + top * (1 - standing) + y * (1 - standing) + 0.01;
-      soleW.addScaledVector(h.F, at(bootD, t) + 0.05 * (1 - standing)).addScaledVector(h.R, 0.04 + 0.1 * standing + 0.05 * give);
+      soleW.addScaledVector(h.F, at(bootD, t) + 0.05 * (1 - standing)).addScaledVector(h.R, s.popped ? 0.1 * standing : 0.04 + 0.05 * give);
       // Out goes the last of him: the heel grinds one way and back, as on an insect.
-      const bug = at([[PRESS.twist, 0], [5.84, 72], [6.08, -52], [PRESS.off, 6]], t) * RAD;
+      const bug = at([[PRESS.twist, 0], [5.88, 46], [6.12, -30], [PRESS.off, 6]], t) * RAD;
       const cocked = Math.min(1, Math.max(0, y) * 1.5) * (1 - standing);
       const out = 0.2 + bug;
       toeW.copy(h.F).multiplyScalar(Math.cos(out)).addScaledVector(h.R, Math.sin(out));
@@ -1218,7 +1235,7 @@ const slam: ExecScene = {
   left: hands(-1, SLAM.grab, SLAM.loose - 0.2, SLAM.draw, CLAW),
   right: hands(1, SLAM.grab, SLAM.loose - 0.2, SLAM.draw, CLAW),
   cues: [
-    { t: 0.04, say: 'victim' }, { t: 0.06, sound: 'gear_rustle', at: 'midChest', volume: 0.7, pitch: 1.05 },
+    { t: 0.06, sound: 'gear_rustle', at: 'midChest', volume: 0.7, pitch: 1.05 }, { t: SLAM.hit - GRABBED_CUT, say: 'grabbed' },
     { t: SLAM.grab, sound: 'gear_rustle', at: 'midChest' }, { t: SLAM.grab + 0.1, sound: 'exec_elite_stretch', at: 'midChest', volume: 0.55, pitch: 0.85 },
     { t: 1.12, sound: 'exec_elite_stomp_1', at: 'midChest', volume: 0.4, pitch: 0.8 }, { t: 1.12, shake: 0.24 }, { t: 1.64, sound: 'exec_elite_stomp_1', at: 'midChest', volume: 0.3, pitch: 0.9 }, { t: 1.64, shake: 0.2 },
     { t: 1.4, sound: 'exec_elite_winded', at: 'head', volume: 0.75, pitch: 1.05 }, { t: 0.72, sound: 'exec_elite_effort', at: 'player', volume: 0.55, pitch: 0.94 }, { t: 2.44, sound: 'exec_elite_effort', at: 'player', volume: 0.85 },

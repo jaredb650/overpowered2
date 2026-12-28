@@ -31,6 +31,15 @@ export function victimLine(o: ExecHost, s: Soldier, state: ExecState): void {
   o.comms?.say(EXEC_VICTIM, s, null, { force: true, flags: { [VICTIM_FLAG[state]]: true } });
 }
 
+/** Where in every `grabbed` clip the last word is half said, seconds: `tools/voice/elite-grabbed.py` pads each to it. */
+export const GRABBED_CUT = 2.3;
+/** An Elite off his feet in the player's arms tells him what he is. Started `GRABBED_CUT` before the blow that ends it. */
+export function grabbedLine(o: ExecHost, s: Soldier): void {
+  if (!s.elite) return;
+  o.comms?.silence(s.e);
+  o.comms?.sayElite('grabbed', s, true);
+}
+
 /** One man who saw a non-surrendered execution reacts 0.4 to 1.2 s after the kill. */
 export function witnessLine(o: ExecHost, victim: Soldier, id: ExecId): boolean {
   return o.comms?.talk?.witness.execution(victim, id) ?? false;

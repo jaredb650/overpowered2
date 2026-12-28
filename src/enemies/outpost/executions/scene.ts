@@ -170,7 +170,7 @@ export type Cue =
         withdrawAt?: number;
       };
     }                                                                                 // gore.wound: a mark, never a hit
-  | { t: number; say: 'victim' | 'witness' }                                          // executions/voice.ts
+  | { t: number; say: 'victim' | 'witness' | 'grabbed' }                              // executions/voice.ts
   | { t: number; call: string };                                                      // hooks.cue(api, name)
 
 export interface KillSpec {

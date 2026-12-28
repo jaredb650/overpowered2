@@ -300,7 +300,7 @@ export const ELITE_LINES = [
   'adaptFire', 'adaptFlash', 'adaptExplosive', 'adaptSniper', 'adaptMelee', 'adaptVertical', 'adaptCamp', 'adaptAir', 'adaptShield',
   'advisorKick', 'advisorDive', 'advisorSmoke', 'advisorLast', 'advisorTeamWiped',
   'preach', 'preacherDown', 'directorLock', 'directorMark', 'directorDown', 'gunSetup', 'gunSet', 'eyeLock', 'eyeFlush',
-  'eyeDown', 'twinsLink', 'twinFrenzy', 'twinSpent',
+  'eyeDown', 'twinsLink', 'twinFrenzy', 'twinSpent', 'grabbed',
 ] as const satisfies readonly EliteKey[];
 
 /** Seconds before the same key again, anywhere on the map (default 3). */

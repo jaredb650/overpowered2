@@ -68,7 +68,7 @@ import {
   type PickFacts, type PropId, type SceneApi, type SlicePlane, type Span, type V3, type VictimKey, type VictimPoint,
 } from './scene';
 import { BODY_OF, TAKEDOWN_PREDICT, canTakedown, execState, inReach, inTakedownReach, isTakedownRear, playerMay, playerMayTakedown, type ManFacts, type PlayerFacts } from './targets';
-import { cut, victimLine, witnessLine } from './voice';
+import { cut, grabbedLine, victimLine, witnessLine } from './voice';
 
 const glideOf = (sc: Pick<ExecScene, 'takedown' | 'air'>): number => (sc.air ? GLIDE_AIR : sc.takedown ? GLIDE_TAKEDOWN : GLIDE);
 
@@ -2007,6 +2007,7 @@ export class Executions {
       this.mark(run, c, false);
     } else if ('say' in c) {
       if (c.say === 'victim') { if (run.e.alive) victimLine(this.o, run.s, run.state); }
+      else if (c.say === 'grabbed') grabbedLine(this.o, run.s);
       else witnessLine(this.o, run.s, run.scene.id);
     } else run.scene.hooks?.cue?.(run.api, c.call);
   }
