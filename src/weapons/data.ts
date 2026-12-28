@@ -1185,6 +1185,8 @@ export const OICW_LAUNCHER: WeaponDef = {
   muzzle: 'rifle', tracer: 'heavy',
   sounds: [{ id: 'bodkin_oicw_shot', pitchJitter: 0.03 }],
   reloadFoley: [[0.08, 'reload_mag_out'], [0.55, 'reload_mag_in'], [0.84, 'reload_bolt']],
+  // With a round still up there is no handle to draw: the same time, no bolt (viewmodels/models/bodkin.ts `PART20`).
+  tacticalReload: { scale: 1, foley: [[0.08, 'reload_mag_out'], [0.62, 'reload_mag_in']] },
   recoil: 1.0, kick: 0.018, shake: 0.02, fovPunch: 1.0,
   ads: { zoom: 0.45, time: 0.18 },
 };

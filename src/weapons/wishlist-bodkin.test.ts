@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ModId } from '../core/gameplay';
-import { WEAPONS } from './data';
+import { OICW_LAUNCHER, WEAPONS } from './data';
 import { familyOfSlot } from './families';
 import { MODS, moddedDef } from './mods';
 import { makeRange, type Range } from './testkit';
@@ -402,5 +402,97 @@ describe('Bodkin viewmodel, mods, hands, and zero-roll animation', () => {
       expect(a.gunR.z, `draw d=${a.draw} roll`).toBe(0);
       expect(a.gunR.y, `draw d=${a.draw} yaw`).toBe(0);
     }
+  });
+
+  it('never lets the 20 mm box move on its own: the left hand has it whenever it is off the gun and in view (owner, 2026-12-28)', () => {
+    const def = buildBodkinViewDef();
+    const P = def.model.parts;
+    const a = new Anim();
+    a.model = def.model;
+    a.parts = P;
+    a.magSize = 5;
+    a.alt = true;
+    const home = P.oicwMag!.position.clone();
+    const bolt = P.oicwBolt!.position.z;
+    for (const mag of [0, 2]) {
+      let held = 0, racked = 0;
+      for (let step = 0; step <= 200; step++) {
+        const p = step / 200;
+        def.model.resetParts();
+        a.mag = mag;
+        a.reloadFromEmpty = mag === 0;
+        a.reload = p;
+        a.gunP.set(0, 0, 0);
+        a.gunR.set(0, 0, 0);
+        a.left.begin(def.left);
+        a.right.begin(def.right);
+        def.animate(a);
+        expect(a.gunR.z, `roll at ${p}`).toBe(0);
+        expect(a.gunR.y, `yaw at ${p}`).toBe(0);
+        racked = Math.max(racked, P.oicwBolt!.position.z - bolt);
+        const box = P.oicwMag!;
+        // Off the gun, on the screen: the last thing the hand was told is the box, all the way.
+        if (box.visible && box.position.distanceTo(home) > 0.001 && home.y - box.position.y < 0.24) {
+          held++;
+          const last = a.left.steps - 1;
+          expect(a.left.names[last], `mag ${mag}, ${p}`).toBe('oicwMagHold');
+          expect(a.left.weights[last], `mag ${mag}, ${p}`).toBeGreaterThan(0.99);
+        }
+      }
+      expect(held).toBeGreaterThan(20);
+      // The handle is drawn only on a dry launcher.
+      if (mag === 0) expect(racked).toBeGreaterThan(0.05);
+      else expect(racked).toBe(0);
+      expect(P.oicwMag!.position.distanceTo(home)).toBeLessThan(1e-6);
+    }
+    expect(OICW_LAUNCHER.reloadFoley.map(c => c[1])).toContain('reload_bolt');
+    expect(OICW_LAUNCHER.tacticalReload!.foley.map(c => c[1])).toEqual(['reload_mag_out', 'reload_mag_in']);
+    expect(OICW_LAUNCHER.tacticalReload!.scale).toBe(1);
+  });
+
+  it('counts the 20 mm rounds down in their box and leaves the darts as they were while the launcher is up', () => {
+    const def = buildBodkinViewDef();
+    const P = def.model.parts;
+    const a = new Anim();
+    a.model = def.model;
+    a.parts = P;
+    const show = (alt: boolean, mag: number, size: number): { darts: number; rounds: number } => {
+      def.model.resetParts();
+      a.alt = alt;
+      a.mag = mag;
+      a.magSize = size;
+      def.animate(a);
+      const count = (name: string, n: number): number => Array.from({ length: n }, (_, i) => P[`${name}${i}`]!.visible).filter(Boolean).length;
+      return { darts: count('dartStd', 8), rounds: count('nade', 5) };
+    };
+    expect(show(false, 12, 24)).toEqual({ darts: 4, rounds: 5 });
+    expect(show(true, 3, 5)).toEqual({ darts: 4, rounds: 3 });
+    expect(show(false, 12, 24)).toEqual({ darts: 4, rounds: 3 });
+  });
+
+  it('opens the scope up when aimed, moves the long barrel only for a 20 mm shot, and plays its own shot', () => {
+    const def = buildBodkinViewDef();
+    const P = def.model.parts;
+    const a = new Anim();
+    a.model = def.model;
+    a.parts = P;
+    a.magSize = 24;
+    a.mag = 24;
+    def.model.resetParts();
+    def.animate(a);
+    expect(P.scopeFront!.visible).toBe(true);
+    a.aim = 1;
+    def.animate(a);
+    expect(P.scopeFront!.visible).toBe(false);
+    const rest = P.oicwBarrel!.position.z;
+    a.sinceFire = 0.035;
+    def.model.resetParts();
+    def.animate(a);
+    expect(P.oicwBarrel!.position.z).toBe(rest);
+    a.alt = true;
+    def.model.resetParts();
+    def.animate(a);
+    expect(P.oicwBarrel!.position.z).toBeGreaterThan(rest + 0.015);
+    expect(WEAPONS.bodkin.sounds.map(l => l.id)).toEqual(['bodkin_dart_shot']);
   });
 });
