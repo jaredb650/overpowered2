@@ -471,15 +471,15 @@ export const grenade: AttackDef = {
 };
 
 /** It rolls free of his hand. Everyone near has about two seconds, him included. */
-export function dropGrenade(e: Enemy, w: AiWorld): void {
+export function dropGrenade(e: Enemy, w: AiWorld, left = LAST_FUSE): void {
   randomUnit(_rand);
   _muzzle.copy(e.center);
   _vel.set(_rand.x * LAST_ROLL, 1, _rand.z * LAST_ROLL);
   // Dropped on purpose: his own death by it is no joke, but a friend's is still on him. Its tag rides it to the blast.
   const s = soldierOf(e);
-  const tag = s ? s.squad.outpost.comms.talk.thrown(s, _muzzle, LAST_FUSE, false, true) : 0;
+  const tag = s ? s.squad.outpost.comms.talk.thrown(s, _muzzle, left, false, true) : 0;
   w.ctx.combat.spawnProjectile({
-    origin: _muzzle, velocity: _vel, kind: 'grenade', team: 'enemy', damage: 0, source: 'frag', gravity: -GRAVITY, fuse: LAST_FUSE, lifetime: LAST_FUSE + 1, trail: 'none', shooter: e, thrower: e.uid,
+    origin: _muzzle, velocity: _vel, kind: 'grenade', team: 'enemy', damage: 0, source: 'frag', gravity: -GRAVITY, fuse: left, lifetime: left + 1, trail: 'none', shooter: e, thrower: e.uid,
     explosion: { radius: FRAG_RADIUS, damage: FRAG_DAMAGE * e.damageMul, kind: 'grenade', selfDamage: 1, throwTag: tag || undefined },
   });
   w.ctx.audio.play('grenade_pin', { position: e.center, volume: 0.8 });

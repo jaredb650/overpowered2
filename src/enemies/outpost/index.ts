@@ -83,6 +83,7 @@ import { STEALTH_TUNING, StealthDirector, type PatrolPoint, type PatrolRoute, ty
 import { SpotterDrones } from './spotter';
 import { Suppression, soldierDaze } from './suppression';
 import { dropGrenade, soldierAttacks } from './weapons';
+import { Desperate } from './desperate';
 import { OutpostWaves } from './waves';
 import { WoundSystem } from '../wounds';
 import { ARMOUR, endlessPlateCount, INFANTRY_KIT } from '../wounds/armour';
@@ -277,6 +278,8 @@ export class Outpost {
   readonly nerve = new Nerve(this);
   /** How a wave ends (lastMen.ts). */
   readonly lastMen = new LastMen(this);
+  /** The man who runs at you with the pin out, and the fake surrenders counted out for each round (desperate.ts). */
+  readonly desperate = new Desperate(this);
   /** What one man does on his own account: ducking your aim, throwing a table over, taking up a dead man's gun (moments.ts). */
   readonly moments = new Moments(this);
   /** Two men on one corner, the cap on a rifle, a door left open, the blood you leave (scenes.ts). */
@@ -748,6 +751,7 @@ export class Outpost {
     this.fireDrill.reset();
     this.nerve.reset();
     this.lastMen.reset();
+    this.desperate.reset();
     this.moments.reset();
     this.scenes.reset();
     this.vaults.reset();
@@ -1195,6 +1199,7 @@ export class Outpost {
     if (this.lively()) {
       this.nerve.update(now);
       this.lastMen.update(now);
+      this.desperate.update(now);
       this.moments.update(now);
       this.scenes.update(now);
       this.vaults.update(now);
@@ -2368,7 +2373,7 @@ export class Outpost {
     if (s.elite && (!s.elite.abandoned || fate !== 'surrender')) return;
     // Not while he has a man under his hands: afterwards, perhaps.
     if (s.role === 'medic' && s.patient) return;
-    if (!s.fighting || s.holdout || this.moraleOfficers?.isProtected(s)) return;
+    if (!s.fighting || s.holdout || this.moraleOfficers?.isProtected(s) || this.desperate?.takes(s)) return;
     const { w } = this;
     const e = s.e;
     if (e.attack) finishAttack(e, w, true);
@@ -2386,6 +2391,7 @@ export class Outpost {
     e.attacks = [];
     e.shield = false;
     s.fate = fate;
+    if (fate === 'surrender') this.desperate?.fakesIt(s, w.now);
     // Force the change now: a man mid-burst should not finish his think tick first.
     e.thinkAt = 0;
     e.behaviourUntil = 0;

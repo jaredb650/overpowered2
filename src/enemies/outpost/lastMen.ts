@@ -332,7 +332,7 @@ export class LastMen {
     const { o } = this;
     const w = o.w;
     const now = w.now;
-    const close = s.role === 'shotgun' || s.role === 'shield' ? 1.9 : CHARGE_STOP;
+    const close = s.role === 'shotgun' || s.role === 'shield' ? 1.9 : o.desperate?.busy(s) ? 0.8 : CHARGE_STOP;
     const seen = e.hasLos;
     if (now >= this.shoutAt) {
       this.shoutAt = now + rand(SHOUT_EVERY[0], SHOUT_EVERY[1]);

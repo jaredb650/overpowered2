@@ -119,6 +119,8 @@ it.skipIf(!on)('plays a round', async () => {
   let unseen = 0;
   let last = '';
   let tellAt = 0;
+  const broken: Record<string, number> = {};
+  ctx.events.on('enemy:broken', (b: any) => { broken[b.fate] = (broken[b.fate] ?? 0) + 1; });
   const stages = new Set<string>();
   const ambush = new Set<string>();
   const began = ctx.time.elapsed;
@@ -197,7 +199,7 @@ it.skipIf(!on)('plays a round', async () => {
   const out = {
     map, bot, wave, seed, seconds: +(ctx.time.elapsed - began).toFixed(1), describe: c.describe(), firstTrap: +firstTrap.toFixed(1), jammedFor: +jam.toFixed(1),
     cloaked: +cloaked.toFixed(1), still: +still.toFixed(1), unseen: +unseen.toFixed(1), stages: [...stages], ambush: [...ambush], rooms: c.ambush.rooms?.map(r => `${r.doors.length} doors ${r.area} m2 at ${r.doors.map(d => `${d.x.toFixed(1)},${d.y},${d.z.toFixed(1)}`).join(' / ')}`) ?? null,
-    thrown: thrown.filter(t => t.trail === 'marker').length, blasts, nan, phase: waves.phase, log,
+    desperate: { ...outpost.desperate.stats }, thrown: thrown.filter(t => t.trail === 'marker').length, blasts, nan, phase: waves.phase, takes: (globalThis as any).TAKES ?? [], broken, log,
   };
   mkdirSync('tools/out/commander-sim', { recursive: true });
   writeFileSync(`tools/out/commander-sim/${env.CMD_NAME ?? `${map}-${bot}-${wave}`}.json`, JSON.stringify(out, null, 1));

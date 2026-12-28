@@ -423,7 +423,7 @@ export class Hud implements HudSystem {
       const isAlly = e.kind === 'ally' || e.ally === true;
       // A once-ever gag this profile has heard is not shown or played again, whoever picked it (a co-op host who never heard it).
       // The Outpost's scripted channel owns both the captions and the audio. Keep hazard warnings below.
-      const fresh = MISSION_ID !== 'outpost' && (isAlly || presentable(e.row)) && this.voices.canSpeak(e);
+      const fresh = MISSION_ID !== 'outpost' && (isAlly || presentable(e.row)) && this.voices.canSpeak(e) && this.voices.near(e);
       const chatter = isAlly ? 0 : this.settings.chatter;
       let shown = false;
       if (fresh && chatter !== CHATTER_OFF) {

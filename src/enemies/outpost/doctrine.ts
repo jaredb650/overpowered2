@@ -146,7 +146,7 @@ export interface Doctrine {
   stacks: boolean;
   /** Metres a rifleman backs away from the player at. 0 lets him stand. */
   keepOut: number;
-  /** Orders and sightings stay off the air. Screams do not. */
+  /** The radios are off: nothing reaches the player's set, and only somebody close by hears what a man says (comms.ts `offAir`). */
   radioSilence: boolean;
 }
 

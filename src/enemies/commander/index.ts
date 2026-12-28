@@ -230,7 +230,7 @@ export class Commander {
       if (this.cause) this.tracker.trapped(this.cause, d.amount);
       else if (d.from && this.fromSniper(d.from)) this.tracker.trapped('sniper', d.amount);
     });
-    events.on('comms:line', l => this.onHeard(l.position, l.speaker !== null));
+    events.on('comms:line', l => this.onHeard(l.position, l.speaker !== null && !l.offAir));
     events.on('commander:skipped', () => {
       // Co-op: the break is the team's to end, by its ready vote (net/teamBreak.ts). Pressing through his briefing is this
       // player's vote: it says "I am ready", as it does alone, and never ends the break for anyone by itself.
