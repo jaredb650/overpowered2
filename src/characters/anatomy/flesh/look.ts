@@ -142,6 +142,7 @@ export function createFleshMaterial(ctx: Ctx, detail: THREE.Texture, extraBase: 
 attribute vec4 aFlesh;
 attribute vec4 aTint;
 attribute vec3 aPaint;
+${skinned ? 'attribute vec4 aOut;' : ''}
 varying vec3 vPaint;
 varying vec4 vFlesh;
 varying vec4 vFleshTint;
@@ -176,7 +177,7 @@ ${skinned ? `{
   vState = vec2(max(burnt, smoothstep(OP2_OPEN_SKIN - 0.15, OP2_OPEN_SKIN + 0.1, op2FireOpen(position, 0.5))), op2Extra(${EXTRA_FIRE + 1}).w);
   // Being vaporized there is nothing solid left of him.
   if (ex.z > 1.02) transformed = vec3(0.0);
-  ${moves ? 'vec3 tilt = vec3(0.0);\n  transformed += op2Cavity(position, normal, 0.0, tilt);' : ''}
+  ${moves ? 'vec3 tilt = vec3(0.0);\n  if (aOut.w > 0.5) transformed += op2Cavity(position, normalize(aOut.xyz), 0.0, tilt);' : ''}
 }` : 'vState = uState;'}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${skinned ? `#define OP2_WORN\nflat varying float vHead;\nuniform highp sampler2D boneTexture;\nuniform int uExtraBase;\n${WOUND_COMMON}\n${OPEN_COMMON}` : ''}\n${FRAG_PARS}`)

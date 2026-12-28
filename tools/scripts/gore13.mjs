@@ -89,17 +89,16 @@ export default async function run(page, h) {
     for (let i = 0; i < 59; i++) step();
     const e = lab.spawner.place(o.arch, new V(0, 0, 5.9), 'off');
     e.yaw = 0;
-    // The Range's own bright lamps are cold and dim. Neutral light shows the body, not the map.
+    // The Range is lit by the moon, which the map sets again every frame. Other light is added beside it, from lamps of our own.
     if (o.light !== 'night') {
-      const L = [];
-      scene.traverse(x => { if (x.isHemisphereLight || x.isAmbientLight || x.isDirectionalLight) L.push(x); });
-      const set = { neutral: [1.6, 2.2, [2, 3, 4]], day: [2.2, 4.5, [3, 5, 2]], side: [0.4, 4, [5, 1, 0.4]], indoor: [1.0, 0.8, [-1, 4, 2]] }[o.light];
-      const M = o.lights = L.map(l => [l.type, l.intensity]);
-      const hemi = L.find(l => l.isHemisphereLight || l.isAmbientLight), sun = L.find(l => l.isDirectionalLight);
-      const base = hemi?.clone(); void M;
-      if (hemi) { hemi.color.setRGB(1, 0.98, 0.95); hemi.groundColor?.setRGB(0.55, 0.52, 0.5); hemi.intensity = set[0]; }
-      if (sun) { sun.color.setRGB(1, 0.97, 0.92); sun.intensity = set[1]; }
-      void base;
+      let moon;
+      scene.traverse(x => { if (x.isDirectionalLight) moon ??= x; });
+      const lamp = (at, power, rgb) => { const l = new moon.constructor(); l.color.setRGB(...rgb); l.intensity = power; l.position.set(at[0], at[1], 5.9 + at[2]); l.target.position.set(0, 1.2, 5.9); l.castShadow = false; scene.add(l, l.target); };
+      const white = [1, 0.97, 0.93];
+      ({ neutral: () => { lamp([2, 3, 4], 1.5, white); lamp([-3, 1.5, 3], 0.9, white); lamp([0, 2, -4], 0.6, white); },
+        day: () => { lamp([3, 6, 3], 4.2, [1, 0.95, 0.84]); lamp([-3, 2, 3], 1.1, [0.75, 0.86, 1]); lamp([0, 2, -4], 0.9, [0.8, 0.88, 1]); },
+        side: () => { lamp([6, 0.8, 0.4], 5, white); },
+        indoor: () => { lamp([0.5, 5, 1.2], 1.6, [1, 0.86, 0.66]); lamp([-2, 1, 3], 0.4, [1, 0.86, 0.66]); } })[o.light]();
     }
     for (let i = 0; i < 30; i++) step();
     if (o.immortal) e.health = e.maxHealth = 1e7;
@@ -201,7 +200,7 @@ export default async function run(page, h) {
       if (n % 20 === 0) await new Promise(f => setTimeout(f));
     }
     const wear = []; char.root.traverse(x => { if (x.isMesh) wear.push([x.name, x.parent?.name, x.visible, x.geometry.index?.count ?? 0]); });
-    return { wear, shots, frames, events, dead: !e.alive, lights: o.lights, cells: char.woundCells?.length };
+    return { wear, shots, frames, events, dead: !e.alive, cells: char.woundCells?.length };
   }, o);
   for (const [n, name, raw] of shots) writeFileSync(join(h.outDir, `${String(n).padStart(3, '0')}-${name}.png`), Buffer.from(raw, 'base64'));
   for (const [n, raw] of frames) writeFileSync(join(h.outDir, `f${String(n - o.from).padStart(4, '0')}.jpg`), Buffer.from(raw, 'base64'));

@@ -49,6 +49,10 @@ export class FleshBuilder {
   readonly flesh: number[] = [];
   readonly tint: number[] = [];
   readonly paint: number[] = [];
+  /** Which way his skin faces there: how it all swells with him round a hit, whatever way each fibre lies. */
+  readonly out: number[] = [];
+  /** Whether what is being added swells round a hit: his skin and clothes do, what lies under them does not. */
+  swells = true;
   readonly index: number[] = [];
   /** The lines each layer was cut along, for whatever hangs from them (gore/flaps.ts). */
   readonly loops: { layer: number; loop: CutLoop }[] = [];
@@ -60,6 +64,7 @@ export class FleshBuilder {
     this.bones.push(...p.bones);
     this.weights.push(...p.weights);
     this.paint.push(p.uvx, p.uvy, p.atlas);
+    this.out.push(Math.round(p.nx * 127), Math.round(p.ny * 127), Math.round(p.nz * 127), this.swells ? 127 : 0);
     if (code === Flesh.muscle || code === Flesh.web) {
       // Its grain is that of the muscle it was: the fibres run on through the torn face, and end in it where it was torn across.
       const bx = p.ny * p.fz - p.nz * p.fy, by = p.nz * p.fx - p.nx * p.fz, bz = p.nx * p.fy - p.ny * p.fx, deep = (x - p.x) * p.nx + (y - p.y) * p.ny + (z - p.z) * p.nz;
@@ -101,6 +106,7 @@ export class FleshBuilder {
     g.setAttribute('skinWeight', new THREE.BufferAttribute(new Float32Array(this.weights), 4));
     g.setAttribute('aFlesh', new THREE.BufferAttribute(new Float32Array(this.flesh), 4));
     g.setAttribute('aTint', new THREE.BufferAttribute(new Uint8Array(this.tint), 4));
+    g.setAttribute('aOut', new THREE.BufferAttribute(new Int8Array(this.out), 4, true));
     g.setAttribute('aPaint', new THREE.BufferAttribute(new Float32Array(this.paint), 3));
     g.setIndex(new THREE.BufferAttribute(index, 1));
     return g;
@@ -269,6 +275,7 @@ export function* wallStages(b: FleshBuilder, skinG: THREE.BufferGeometry, inner:
   }
   if (!inner?.index) return;
   yield;
+  b.swells = false;
   const part = inner.attributes.aTint!, under = gather(inner, field);
   const is = (code: number) => (v: number) => part.getW(v) === code;
   for (const loop of traceEdge(inner, under, field, { hidden, fine, only: is(Part.muscle), layer: () => Layer.muscle }, step(1.1))) {

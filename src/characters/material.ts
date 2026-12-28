@@ -919,7 +919,9 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       float past = op2SlotEnds(along, OP2_SKIN_ABOVE, op2SkinBelow(t1.w));
       if (past > t0.w) continue;
       ${RESPONSE_FIND}
+      ${Gore13.solid ? '// The weapon\'s own print is for a mark on the surface. A solid edge has torn that surface away.\n      if (!op2IsFlesh(code, t1.w + float(code >> OP2_TEAR_SHIFT) * OP2_TEAR_STEP)) {' : ''}
       ${IMPRINT_FIND}
+      ${Gore13.solid ? '}' : ''}
       // Fire and the energy blade seal what they burn: no blood stain round a sear or burn.
       if (kind != OP2_DENT && kind != OP2_BURN && kind != OP2_SEAR) {
         // Below the wound it runs in rivulets on fallback bodies without a dynamic UV blood map.

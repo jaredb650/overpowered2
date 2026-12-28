@@ -34,7 +34,7 @@ import { HEAT_LAYER, HEAT_VERTEX, heatEnabled } from './heat';
 import { DevFlags } from '../../core/devflags';
 import { Gore13 } from '../../core/gore13';
 import { FLESH_LOOK } from './flesh/lookGlsl';
-import { WEB_SUB } from './flesh/fieldGlsl';
+import { FLESH_SIGHT, WEB_SUB } from './flesh/fieldGlsl';
 
 /** Burnt away (stage 3a, `?burnaway=0`): burnt bone is sootier and keeps charred meat stuck to it. Read once at load. */
 const BURN_AWAY = DevFlags.burnAway;
@@ -100,6 +100,7 @@ varying vec2 vFire;
 flat varying int vPart;
 flat varying int vSub;
 flat varying int vRegion;
+flat varying float vRun;
 `;
 
 const VERT_SKIN_PARS = /* glsl */ `
@@ -154,6 +155,7 @@ const VERT_MAIN = /* glsl */ `
   vBindN = normal;
   vTint = aTint.rgb / 255.0;
   vFibre = aFibre;
+  vRun = aFibre.y > 50.0 ? aFibre.y - 100.0 : 0.0;
   vSk0 = skinMatrix[0].xyz; vSk1 = skinMatrix[1].xyz; vSk2 = skinMatrix[2].xyz;
   vRegion = op2Region();
   vWoundNear = -1.0;
@@ -339,6 +341,7 @@ varying vec2 vFire;
 flat varying int vPart;
 flat varying int vSub;
 flat varying int vRegion;
+flat varying float vRun;
 uniform mat3 normalMatrix;
 uniform sampler2D tDetail;
 #ifdef OP2_TEAR_HEAT
@@ -352,7 +355,7 @@ ${OPEN_COMMON}
 ${OPEN_PATCHES}
 ${CLING}
 ${SHREDS}
-${Gore13.solid ? FLESH_LOOK : ''}
+${Gore13.solid ? FLESH_LOOK + FLESH_SIGHT : ''}
 vec4 op2Tri(vec3 p, vec3 w) {
   return texture2D(tDetail, p.zy) * w.x + texture2D(tDetail, p.xz) * w.y + texture2D(tDetail, p.xy) * w.z;
 }
@@ -629,12 +632,13 @@ if (vPart != ${Part.tear} && vPart != ${Part.shard}) {
   bool inner = webbed || isBone || vPart == ${Part.organ} || vPart == ${Part.gut};
   // Muscle fills the skin so closely that it could come through it: only near the opening. What is inside the cage cannot.
   if (inner && vRegion == 1) {
-    // Through the hole the far side of him is seen from within. What stands on the near side, clear of the hole, has his
-    // skin over it: a thin man's collar bones would come out through it.
+    // Behind a hole he is seen into, to the far wall. What the line of sight does not come to through a hole has his skin
+    // over it: a thin man's collar bones, or his ribs as he bends, would come out through it.
     vec3 toEye = normalize((vViewPosition * normalMatrix) * mat3(vSk0, vSk1, vSk2));
-    vec2 outward = normalize(vBind.xz + vec2(1e-5, 0.0));
-    float near = dot(toEye.xz, outward);
-    sSolid = skinAt < 0.012 || (skinAt < 0.42 && near < -0.08) || (skinAt < 0.13 && near < 0.12);
+    float sight = skinAt < 0.42 ? op2Through(vBind, toEye) : 1.0;
+    // The outer half of a rib lies right under his skin: that is only seen where the skin over it has gone.
+    bool outer = isBone && dot(sN.xz, normalize(vBind.xz + vec2(1e-5, 0.0))) > -0.1;
+    sSolid = outer ? skinAt < 0.003 || (sight < -0.045 && skinAt < 0.03) : skinAt < 0.012 || sight < 0.02;
   } else sSolid = skinAt < (inner ? 0.05 : 0.03);
   if (sSolid && vPart != ${Part.organ} && vPart != ${Part.gut} && op2FleshEdge(vBind, vRegion, own) < 0.0) discard;
   if (sSolid && sHole > 0.0) sHole = 0.0;
@@ -1075,7 +1079,7 @@ ${Gore13.solid ? `if (sSolid && vPart != ${Part.tooth}) {
     vec2 run;
     if (abs(vFibre.x - 0.5) > 1e-4) run = vec2(vFibre.x * 0.3, vFibre.y);
     else {
-      float ang = vFibre.y > 50.0 ? vFibre.y - 100.0 : 0.0;
+      float ang = vRun;
       vec2 at = vec2(abs(sN.x) > 0.75 ? vBind.z * sign(sN.x) : vBind.x * sign(sN.z + 1e-4), vBind.y);
       run = vec2(at.x * cos(ang) + at.y * sin(ang), -at.x * sin(ang) + at.y * cos(ang));
     }

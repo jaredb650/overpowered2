@@ -131,3 +131,44 @@ float op2FleshEdge(vec3 p, int region, int layer) {
 }
 `;
 
+/**
+ * Whether a place inside him is seen through one of his openings: back along the line of sight to where that crosses the
+ * hole. Under 0 it is. `toEye` is unit, bind space. Goes after `FLESH_FIELD`.
+ */
+export const FLESH_SIGHT = /* glsl */ `
+float op2Through(vec3 p, vec3 toEye) {
+  float best = 1.0;
+  int n = int(op2Extra(OP2_INFO).x);
+  for (int i = 0; i < OP2_MAX_WOUNDS; i++) {
+    if (i >= n) break;
+    int base = OP2_WOUND_BASE + i * OP2_WOUND_TEXELS;
+    vec4 t0 = op2Extra(base), t1 = op2Extra(base + 1), t2 = op2Extra(base + 2);
+    int code = int(t2.w);
+    float r = t1.w + float(code >> OP2_TEAR_SHIFT) * OP2_TEAR_STEP;
+    if (!op2IsFlesh(code, r)) continue;
+    vec3 axis = t2.xyz / max(length(t2.xyz), 1e-4), d = p - t0.xyz;
+    float out_ = -dot(toEye, axis), along = dot(d, axis);
+    if (out_ < 0.06) continue;
+    // His chest is round: a wide hole in it is met before its flat middle is.
+    vec3 q = d + toEye * (max(along - r * 0.25, 0.0) / out_);
+    best = min(best, length(q - axis * dot(q, axis)) - r * 1.12);
+  }
+  n = int(op2Extra(OP2_OPEN).x);
+  for (int i = 0; i < OP2_MAX_OPENS; i++) {
+    if (i >= n) break;
+    int base = OP2_OPEN + ${OPEN_HEAD_TEXELS} + i * ${OPEN_TEXELS};
+    vec4 t0 = op2Extra(base), t1 = op2Extra(base + 1), t2 = op2Extra(base + 2);
+    int shape = int(t2.w) >> 5;
+    if (shape == ${OpenShape.band} || shape > ${OpenShape.bore} || t2.x <= ${g(OpenDepth.skin + 0.001)}) continue;
+    float hl = max(length(t1.xyz), 1e-4);
+    vec3 axis = t1.xyz / hl, d = p - t0.xyz;
+    float out_ = -dot(toEye, axis);
+    if (shape == ${OpenShape.bore} && out_ < 0.0) { axis = -axis; out_ = -out_; }
+    if (out_ < 0.06) continue;
+    float rim = shape == ${OpenShape.bore} ? -hl + 0.14 : 0.0;
+    vec3 q = d + toEye * (max(dot(d, axis) - rim - t1.w * 0.25, 0.0) / out_);
+    best = min(best, length(q - axis * dot(q, axis)) - t1.w * 1.12);
+  }
+  return best;
+}
+`;

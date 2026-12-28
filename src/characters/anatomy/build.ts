@@ -475,7 +475,7 @@ function addMasses(g: Builder, slices: readonly Slice[], y0: number, y1: number,
     const take = (h: number, angle: number) => { if (h > up) { up = h; run = angle; } };
     if (front) {
       const py = (y - pecY) / (0.088 * H);
-      take(0.0185 * dome(((k - 0.47) / 0.44) ** 2 + py * py) ** 0.75, s * (0.12 - py * 0.42));
+      take(0.0185 * dome(((k - 0.47) / 0.44) ** 2 + py * py) ** 0.75, s * 0.16);
       if (y < chest[1] + 0.01 * H) {
         const column = dome(((k - 0.19) / 0.18) ** 2), block = Math.abs(Math.sin((y - beltY) / (0.064 * H) * Math.PI)) ** 0.45;
         take(0.0115 * column * (0.3 + 0.7 * block) * smooth(low, beltY + 0.02 * H, y), Math.PI / 2);
