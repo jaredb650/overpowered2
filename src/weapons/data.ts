@@ -573,7 +573,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     interval: 0.05, damage: 38, severMult: 0, canSever: false, force: 15, headshotMult: 2,
     penetration: 1.6, bodyCost: 0.35, armorPiercing: true, load: 'flechette',
     muzzle: 'carbine', tracer: 'flechette', casing: 'rifle',
-    sounds: [{ id: 'bodkin_shot', pitchJitter: 0.03 }],
+    sounds: [{ id: 'bodkin_dart_shot', pitchJitter: 0.03 }],
     tacticalReload: { scale: 0.78, foley: [[0.06, 'reload_mag_out'], [0.62, 'reload_mag_in']] },
     recoil: 0.55, kick: 0.0022, shake: 0.0045, fovPunch: 0.15, impactScale: 0.5,
     ads: { zoom: 0.45, time: 0.18 },

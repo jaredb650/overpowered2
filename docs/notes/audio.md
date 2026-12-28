@@ -989,9 +989,17 @@ The hydraulic push (`howitzer_ram`) plays while the hatch is still open. The lat
 105 mm siege cannon, the AC-130's 105 mm gun (`g105` and `wp`), and the shoulder-fired Howitzer. 44.1 kHz stereo MP3, 2.0 s, measured
 loudness 0.378, on `gunHeavy` at 0.48 on the ladder (`send` 0.32, `near` 20 m, `far` 260 m, `pitchJitter` 0.03).
 
-**The Bodkin's shot** (2026-11-27, `guns/bodkin_shot.mp3`): `bodkin_shot` is a locally generated Stable Audio 3 Medium multiband
-hybrid (phase-aligned heavy bullpup low/mid punch + high-end supersonic flechette whip shine, with a light Earshot `hall` tail).
-44.1 kHz mono MP3 at 160 kbit/s, 1.050 s, peak at -1.18 dB (0 clipped), measured loudness 0.310, on the `gun` mix at 0.22 on the ladder (`send` 0.2).
+**The Bodkin's shot** (`bodkin_dart_shot`, `guns/bodkin_dart_shot.mp3`, 2026-12-28): made from Astra's Sound recordings, no outside
+audio, layered as the Shear's was and tuned for three rounds 50 ms apart: a close front, a punch 27 ms in, a bass drop from about 188 to
+70 Hz in 140 ms (shorter than the Gimlet's, so a burst keeps three beats), gas, a dry whip of air for the dart, a little outdoors, and a
+crack on top that puts 9.9 % of the first 40 ms above 2 kHz (the Gimlet has 10.1 %). Version "A" of three, up a semitone; heard blind as
+bursts and at the full 1,200 a minute, it had the clearest beats of the six and tired the ear least. 80 to 230 ms sits 5.1 dB under the
+first 80 ms (the shot it replaces: 9). Mono 48 kHz, 160 kbit/s, 0.78 s, starts 1.5 ms in, measured loudness 0.2158, at the old shot's 0.36
+on the `gun` mix (`send` 0.2), so the gun is as loud among the others as before.
+
+**The Bodkin's first shot** (`bodkin_shot`, 2026-11-27, `guns/bodkin_shot.mp3`) stays in the catalogue for one user: the crack under the
+Tacker's shredder needles. A locally generated Stable Audio 3 Medium multiband hybrid with a light Earshot `hall` tail, 44.1 kHz mono MP3
+at 160 kbit/s, 1.050 s, peak at -1.18 dB (0 clipped), measured loudness 0.310, 0.36 on the `gun` mix (`send` 0.2).
 
 **The Pump Shotgun's suppressed shot** (2026-11-23, `guns/pump_shotgun_suppressed_shot.mp3`, the owner's `suppressorPump.mp3`):
 `pump_shotgun_suppressed_shot` plays when `shotgunCan` is fitted on the pump shotgun (full barrel, choke, or sawn-off). Source was a

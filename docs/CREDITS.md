@@ -497,6 +497,11 @@ Approved and supplied by the owner from their own library. On 2026-11-07 the own
 `shear_shot.mp3`, `shear_action_1.mp3`, `shear_action_2.mp3`, `shear_action_3.mp3` and `shear_settle.mp3` in `public/audio/sfx/guns` (2026-12-27) are layered from recordings generated with OpenAI Sound through the owner's
 ChatGPT plan. The shot, chosen by the owner, replaces his own `ShearShot.wav`. No third-party audio is in them.
 
+## The Bodkin's shot (AI-generated)
+
+`bodkin_dart_shot.mp3` in `public/audio/sfx/guns` (2026-12-28) is layered from recordings generated with OpenAI Sound through the owner's
+ChatGPT plan. No third-party audio is in it.
+
 ## Burn sounds (owner-supplied, 2026-12-02)
 
 Fire loops and the voices of burning men for gore overhaul 2 (stages 3d and 3e), supplied by the owner from their own library as

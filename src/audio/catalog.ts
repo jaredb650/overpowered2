@@ -1029,7 +1029,9 @@ const gunShots: SoundDef[] = [
   },
   // The same parts coming to rest once the last round is gone, 8 dB under that.
   { ...shot('shear_settle', 'guns/shear_settle.mp3', 'foley', 0.0305, 0.1185, { priority: 5, maxVoices: 2, pitchJitter: 0.04 }), keepStart: true },
-  // The Bodkin flechette rifle (2026-11-27, local SA3 Medium hybrid + subtle hall tail): beefy bullpup punch + supersonic flechette whip shine.
+  // The Bodkin's dart shot (2026-12-28, Astra's layers built toward the Gimlet: "A", up a semitone), at the old shot's place on the ladder.
+  shot('bodkin_dart_shot', 'guns/bodkin_dart_shot.mp3', 'gun', 0.36, 0.2158, { send: 0.2 }),
+  // The Bodkin's first shot (2026-11-27): now only the crack under the Tacker's shredder needles (weapons/mods.ts `tackerNeedle`).
   shot('bodkin_shot', 'guns/bodkin_shot.mp3', 'gun', 0.36, 0.310, { send: 0.2 }),
   // The Bodkin OICW 20 mm smart launcher (owner, 2026-11-27, bodkinGrenadeLaunc.mp3): snappy high-velocity 20 mm launch report over
   // Gimlet's 40 mm tube. Raised with every other gun shot from 0.2 (2026-12-02), still between launcher_thump and mgl_shot.
