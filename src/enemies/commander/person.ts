@@ -78,7 +78,6 @@ export class Person {
   private pilotUid = -1;
   private shoutAt = 0;
   private readonly said = new Set<string>();
-  private lastAttack = '';
   /** A mission's mark for him. Null drops him from the sky. */
   private stagedAt: THREE.Vector3 | null = null;
   private fallTo: THREE.Vector3 | null = null;
@@ -110,7 +109,6 @@ export class Person {
     this.pilotUid = -1;
     this.shoutAt = 0;
     this.said.clear();
-    this.lastAttack = '';
   }
 
   /** Called as the last wave starts. Outpost Defense and Rooftop have no Commander final wave, so he never comes down there. */
@@ -227,12 +225,10 @@ export class Person {
       const left = BEGGING.filter(k => !this.said.has(`cmd.beg.${k}`));
       if (near && chance(0.5)) this.shout('cmd.beg.them');
       else if (left.length > 0) this.shout(`cmd.beg.${pick(left)}`);
-    } else if (attack !== this.lastAttack) {
+    } else if (now >= this.shoutAt) {
       if (attack === 'shockwave_stomp') this.shout('cmd.boss.step');
       else if (attack === 'minigun_burst') this.shout(this.said.has('cmd.boss.minigun') || this.said.has('cmd.boss.minigunTwo') ? 'cmd.boss.language' : MINIGUNS.has(this.c.w.ctx.weapons.current) ? 'cmd.boss.minigunTwo' : 'cmd.boss.minigun');
     }
-    this.lastAttack = attack;
-    void now;
   }
 
   /** Thrown clear of it: the man himself, on his knees, for whoever wants him. False while there is no room for one more body. */

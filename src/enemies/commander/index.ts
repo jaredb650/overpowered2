@@ -368,6 +368,25 @@ export class Commander {
     this.units.onSquadFormed(index);
   }
 
+  /** One of his teams, now, through the gate, whatever round it is: the dev panel. Returns what came. */
+  send(id: AdaptationId): string {
+    if (this.disabled) return 'no Commander on this contract';
+    this.adopt(id);
+    if (!adaptationDef(id).team) return `${id} in force`;
+    if (!this.teams.includes(id)) this.teams.push(id);
+    this.came.set(id, { wave: this.wave, times: (this.came.get(id)?.times ?? 0) + 1 });
+    if (id === 'sappers') this.sappers.orders(Math.max(this.wave, 7));
+    if (id === 'mortars') this.mortars.chooseSite();
+    if (id === 'cloakers') this.ambush.prepare();
+    for (const p of plansFor([id])) {
+      this.units.setPlans([p]);
+      this.o.formSquad(p.members.length, undefined, p.members);
+      this.units.onSquadFormed(0);
+      for (const m of p.members) this.o.sendIn(m);
+    }
+    return id;
+  }
+
   /** Called with the wave open, once the banner is up. */
   onWaveStart(): void {
     if (this.disabled) return;

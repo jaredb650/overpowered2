@@ -70,8 +70,8 @@ export class RadioOrders {
 
   update(now: number): void {
     const { o } = this.c;
-    // Off the air, or down here in the suit with other things on his mind.
-    if (MISSION_ID || o.doctrine.radioSilence || this.c.person?.fighting) return;
+    // Off the air, down here in the suit with other things on his mind, or dead (and nobody has taken his place yet).
+    if (MISSION_ID || o.doctrine.radioSilence || this.c.person?.fighting || (this.c.person?.dead && !this.theatre)) return;
     this.watch(now);
     if (now < this.nextAt) return;
     const q = this.pickSquad();

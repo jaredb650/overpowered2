@@ -161,6 +161,24 @@ export class Desperate {
     o.w.telegraphs.glint(e.center, 0xff2010, 0.6, PIN_AT);
   }
 
+  /** The nearest man who can, now, or the nearest who gives up and does not mean it: the dev panel. */
+  now(what: 'runner' | 'fake'): boolean {
+    const men = this.o.soldiers.filter(s => s.fighting && !s.elite && !s.squad.directed && s.e.maim.legs === 2 && s.e.maim.arms > 0).sort((a, b) => a.e.dist - b.e.dist);
+    const s = men[0];
+    if (!s || (what === 'runner' && this.rush)) return false;
+    s.grenades = Math.max(1, s.grenades);
+    if (what === 'runner') {
+      this.runners = Math.max(1, this.runners);
+      this.start(s);
+      return true;
+    }
+    this.fakes = Math.max(1, this.fakes);
+    this.feigns = true;
+    this.o.collapse(s, 'surrender');
+    this.feigns = false;
+    return true;
+  }
+
   /** A man giving himself up: does this one keep his grenade? */
   fakesIt(s: Soldier, now: number): boolean {
     if (!this.here || this.fakes <= 0 || !!s.fake || s.grenades <= 0 || s.injuries.mute || s.elite || !(this.feigns || chance(0.6))) return false;
