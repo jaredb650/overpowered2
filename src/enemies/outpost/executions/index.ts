@@ -68,7 +68,7 @@ import {
   type PickFacts, type PropId, type SceneApi, type SlicePlane, type Span, type V3, type VictimKey, type VictimPoint,
 } from './scene';
 import { BODY_OF, TAKEDOWN_PREDICT, canTakedown, execState, inReach, inTakedownReach, isTakedownRear, playerMay, playerMayTakedown, type ManFacts, type PlayerFacts } from './targets';
-import { cut, grabbedLine, victimLine, witnessLine } from './voice';
+import { cut, grabbedLine, plated, victimLine, witnessLine } from './voice';
 
 const glideOf = (sc: Pick<ExecScene, 'takedown' | 'air'>): number => (sc.air ? GLIDE_AIR : sc.takedown ? GLIDE_TAKEDOWN : GLIDE);
 
@@ -1984,6 +1984,7 @@ export class Executions {
   private cue(run: Run, c: Cue): void {
     const { ctx } = this.w;
     if ('sound' in c) {
+      if (c.on && ((c.on.plate && !plated(run.char, c.on.plate)) || (c.on.bare && plated(run.char, c.on.bare)))) return;
       // Player foley stays in the foreground as the camera moves past the victim.
       const position = c.at === 'player' ? undefined : victimPoint(run.char, c.at ?? 'sternum', undefined, _c);
       const opts = { position, volume: c.volume, pitch: c.pitch };

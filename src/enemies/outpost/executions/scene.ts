@@ -148,7 +148,8 @@ export interface VictimKey {
 
 export type Cue =
   /** Sound at the sternum by default. A cutAt cue plays dry and stops before other cues at that scene time. */
-  | { t: number; sound: string; at?: VictimPoint | 'player'; volume?: number; pitch?: number; cutAt?: number }
+  /** `plate`: heard only while he still wears armour there (`plate`) or only once it is off him (`bare`). */
+  | { t: number; sound: string; at?: VictimPoint | 'player'; volume?: number; pitch?: number; cutAt?: number; on?: { plate?: 'head' | 'chest'; bare?: 'head' | 'chest' } }
   | { t: number; shake: number } | { t: number; kick: readonly [number, number] } | { t: number; fov: readonly [number, number] }
   | { t: number; blood: VictimPoint; amount: number; dir?: V3 }                       // fx only
   | {
