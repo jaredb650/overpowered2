@@ -165,27 +165,28 @@ class Hold {
     return g;
   }
   /**
-   * His right arm out straight along `dir` from the shoulder, elbow locked, the inside of it up: `reach` from shoulder to
-   * wrist. Both halves are turned as well as pulled, or it only folds against whatever it is lying on.
+   * His right arm out straight along `dir` from the shoulder, elbow locked: `reach` from shoulder to
+   * wrist. Both halves are turned as well as pulled.
    */
   armOut(dir: THREE.Vector3, reach: number, hold: number): THREE.Vector3 {
     const { bones, rig } = this.api.char;
     const q = this.armQ;
+    // The shortest way there from how it hangs off his chest: rolled any other way the shoulder fights it and the elbow bends.
+    bones[HB.chest]!.getWorldQuaternion(_q);
     _x.fromArray(rig.bones[HB.foreArmR]!.offset).normalize();
-    _z.set(0, 0, 1);
-    _y.crossVectors(_z, _x).normalize();
-    q.setFromRotationMatrix(_m.makeBasis(_x, _y, _z.crossVectors(_x, _y))).invert();
-    _x.copy(dir);
-    _z.copy(UP).addScaledVector(dir, -dir.y).normalize();
-    _y.crossVectors(_z, _x);
-    q.premultiply(_q.setFromRotationMatrix(_m.makeBasis(_x, _y, _z)));
-    const root = this.root.setFromMatrixPosition(bones[HB.upperArmR]!.matrixWorld);
-    const upper = this.goal(HB.upperArmR);
-    Object.assign(upper, { hold, rate: 32, max: 7 });
-    upper.at.copy(root);
-    upper.turn = upper.q.copy(q);
-    const fore = this.put(HB.foreArmR, _a.copy(root).addScaledVector(dir, reach * 0.54), hold, 32, 9);
-    fore.turn = fore.q.copy(q);
+    _y.copy(dir).applyQuaternion(q.copy(_q).invert());
+    q.setFromUnitVectors(_x, _y).premultiply(_q);
+    const root = this.root.fromArray(rig.bones[HB.upperArmR]!.offset).applyMatrix4(bones[HB.chest]!.matrixWorld);
+    for (const [bone, along] of [[HB.upperArmR, 0], [HB.foreArmR, _x.fromArray(rig.bones[HB.foreArmR]!.offset).length()]] as const) {
+      const g = this.put(bone, _a.copy(root).addScaledVector(dir, along), hold, 24, 8);
+      g.turn = g.q.copy(q);
+    }
+    // A ragdoll's elbow bends about the axis it happened to have when he fell, and by the look of it hardly ever comes
+    // straight. What is drawn does: his real pose, straightened over it.
+    const upper = bones[HB.upperArmR]!, k = THREE.MathUtils.clamp((hold - 0.35) / 0.65, 0, 1);
+    upper.quaternion.slerp(q.premultiply(bones[HB.chest]!.getWorldQuaternion(_q).invert()), k);
+    bones[HB.foreArmR]!.quaternion.slerp(_q.identity(), k);
+    upper.updateMatrixWorld(true);
     return this.wristAt.copy(root).addScaledVector(dir, reach);
   }
   private readonly armQ = new THREE.Quaternion();
@@ -446,9 +447,9 @@ const smash: ExecScene = {
     ...SMASH.hits.flatMap((t, i): Cue[] => [
       { t: t - 0.3, sound: 'gear_rustle', at: 'head', volume: 0.7 + 0.1 * i, pitch: 0.9 },
       { t, call: `hit${i + 1}` }, { t, shake: 0.42 + 0.12 * i }, { t, kick: [-0.05 - 0.012 * i, 0.012 * (i % 2 ? 1 : -1)] }, { t, fov: [4 + i, 0.16] },
-      { t: t - 0.02, sound: `exec_elite_smash_${i + 1}`, at: 'head', volume: [1.1, 1.1, 1.35, 1.2][i]! },
+      { t: t - 0.02, sound: `exec_elite_smash_${i + 1}`, at: 'head', volume: [1.1, 1.1, 1.2, 1.25][i]! },
     ]),
-    { t: H1, sound: 'vox_pain', at: 'head', volume: 0.7 }, { t: H1, sound: 'stomp_sub', at: 'head', volume: 0.55 }, { t: H2, sound: 'stomp_sub', at: 'head', volume: 0.7 }, { t: H2, sound: 'stomp_snap', at: 'head', volume: 0.7 }, { t: H3, sound: 'stomp_sub', at: 'head', volume: 1 },
+    { t: H1, sound: 'vox_pain', at: 'head', volume: 0.7 }, { t: H1, sound: 'stomp_sub', at: 'head', volume: 0.55 }, { t: H2, sound: 'stomp_sub', at: 'head', volume: 0.7 }, { t: H2, sound: 'stomp_snap', at: 'head', volume: 0.7 }, { t: H3, sound: 'stomp_sub', at: 'head', volume: 0.85 },
     { t: H2 + 0.05, sound: 'vox_choke', at: 'head', volume: 0.7 }, { t: H3, sound: 'exec_chop_break', at: 'head', volume: 0.95 },
     { t: H3 + 0.2, sound: 'exec_spear_gurgle', at: 'head', volume: 0.7 },
     { t: H4, sound: 'head_pop', at: 'head', volume: 0.6 }, { t: H4 + 0.01, sound: 'stomp_sub', at: 'head', volume: 1 },
@@ -587,7 +588,7 @@ const press: ExecScene = {
   right: hands(1, PRESS.grab, PRESS.drop - 0.12, PRESS.draw, HANDS.grip),
   cues: [
     { t: 0.04, say: 'victim' }, { t: 0.08, sound: 'exec_elite_drag', at: 'midChest', volume: 0.7 },
-    { t: PRESS.s1, call: 'first' }, { t: PRESS.s1, shake: 0.34 }, { t: PRESS.s1, kick: [-0.05, 0] }, { t: PRESS.s1 - 0.02, sound: 'exec_elite_stomp_1', at: 'head', volume: 0.85 }, { t: PRESS.s1, sound: 'stomp_sub', at: 'head', volume: 0.35 },
+    { t: PRESS.s1, call: 'first' }, { t: PRESS.s1, shake: 0.34 }, { t: PRESS.s1, kick: [-0.05, 0] }, { t: PRESS.s1 - 0.02, sound: 'exec_elite_stomp_1', at: 'head', volume: 0.66 }, { t: PRESS.s1, sound: 'stomp_sub', at: 'head', volume: 0.22 },
     { t: PRESS.s1 + 0.05, sound: 'vox_pain', at: 'head', volume: 0.5, pitch: 0.9 },
     { t: 1.1, sound: 'gear_rustle', at: 'player', volume: 0.8, pitch: 0.85 }, { t: PRESS.s2 - 0.16, sound: 'katana_dash', at: 'player', volume: 0.45, pitch: 0.6 },
     { t: PRESS.s2, call: 'second' }, { t: PRESS.s2, shake: 0.85 }, { t: PRESS.s2, kick: [-0.11, 0.02] }, { t: PRESS.s2, fov: [7, 0.2] },
@@ -714,7 +715,7 @@ const press: ExecScene = {
       if (grip > 0.5 && !s.armOff) {
         const root = new V().setFromMatrixPosition(api.char.bones[HB.upperArmR]!.matrixWorld);
         h.free(HB.handR);
-        h.world(0.42 - 0.07 * give, -0.48 - 0.1 * give + strain(t, 0.006 + 0.012 * give), 0.8 + 0.06 * yank, s.arm).sub(root).normalize();
+        h.world(0.32 - 0.05 * give, -0.4 - 0.08 * give + strain(t, 0.006 + 0.012 * give), 0.8 + 0.06 * yank, s.arm).sub(root).normalize();
         s.pull.copy(s.arm);
         s.arm.copy(h.armOut(s.pull, s.reach * (0.82 + 0.18 * straight + more), 0.35 + 0.65 * straight));
       } else {
@@ -767,12 +768,12 @@ const press: ExecScene = {
       const helmet = t < PRESS.s2 ? 0.03 : 0;
       const y = at(bootY, t);
       const standing = within(t, PRESS.pop + 0.13, 5.36) ? THREE.MathUtils.smoothstep(t, PRESS.pop + 0.13, PRESS.back) * (1 - THREE.MathUtils.smoothstep(t, 4.98, 5.2)) : 0;
-      const top = (s.popped ? 0.075 : 0.215 + helmet - 0.115 * give - 0.012 * yank) * h.s;
+      const top = (s.popped ? 0.075 : 0.225 + helmet - 0.145 * give - 0.012 * yank) * h.s;
       soleW.copy(s.at);
       soleW.y = h.spot.y + top * (1 - standing) + y * (1 - standing) + 0.01;
       soleW.addScaledVector(h.F, at(bootD, t) + 0.05 * (1 - standing)).addScaledVector(h.R, 0.04 + 0.1 * standing);
       // Out goes the last of him: the heel grinds one way and back, as on an insect.
-      const bug = at([[PRESS.twist, 0], [5.86, 54], [6.1, -40], [PRESS.off, 6]], t) * RAD;
+      const bug = at([[PRESS.twist, 0], [5.84, 72], [6.08, -52], [PRESS.off, 6]], t) * RAD;
       const cocked = Math.min(1, Math.max(0, y) * 1.5) * (1 - standing);
       const out = 0.2 + bug;
       toeW.copy(h.F).multiplyScalar(Math.cos(out)).addScaledVector(h.R, Math.sin(out));
@@ -783,7 +784,7 @@ const press: ExecScene = {
       // The knee goes where the toes go.
       // Leaning out to the side of it to haul: the eye goes, the hip over the boot does not.
       const lean = THREE.MathUtils.smoothstep(t, PRESS.grab, PRESS.on) * (1 - THREE.MathUtils.smoothstep(t, PRESS.pop, PRESS.back));
-      h.leg('R', h.hip(1, hipW, -0.13).addScaledVector(h.R, 0.08 + 0.08 * lean), soleW, -0.15 + 0.3 * bug, toeW, topW);
+      h.leg('R', h.hip(1, hipW, -0.13).addScaledVector(h.R, 0.08 + 0.08 * lean), soleW, -0.15 + 0.5 * bug, toeW, topW);
     },
     end(api) {
       const s = presses.get(api);
@@ -946,7 +947,7 @@ const rip: ExecScene = {
     { t: 0 }, { t: RIP.wind + 0.05, drop: -0.22, pitch: 0.08 }, { t: RIP.stomp, drop: 0.14, pitch: -0.08 }, { t: RIP.stomp + 0.12, drop: 0.2, pitch: -0.05 },
     { t: RIP.open, drop: 0.2, pitch: 0.02 }, { t: RIP.smack, drop: 0.3 }, { t: RIP.fwd, drop: 0.36, pitch: -0.05 }, { t: RIP.back, drop: 0.12, pitch: 0.12 }, { t: RIP.back + 0.14, drop: 0.16, pitch: 0.06 },
     ...HEAVES.flatMap((c, i) => [{ t: c + 0.1, drop: 0.12 - 0.03 * i, pitch: 0.08 + 0.02 * i, yaw: i % 2 ? 0.05 : -0.05 }, { t: c + 0.32, drop: 0.2 - 0.03 * i, pitch: 0.04 + 0.02 * i, yaw: i % 2 ? 0.02 : -0.02 }]).filter(k => k.t < RIP.out),
-    { t: RIP.out - 0.02, drop: 0.06, pitch: 0.2 }, { t: RIP.out + 0.15, drop: -0.18, pitch: 0.98, yaw: -0.04 }, { t: RIP.out + 0.24, drop: -0.1, pitch: 0.94, yaw: 0.04 }, { t: RIP.out + 0.42, drop: 0.12, pitch: 0.6 }, { t: RIP.bring, drop: -0.04, pitch: 0.54 }, { t: RIP.dip, drop: 0, pitch: 0.5 },
+    { t: RIP.out - 0.06, drop: 0.06, pitch: 0.22 }, { t: RIP.out + 0.14, drop: -0.2, pitch: 1.07, yaw: -0.04 }, { t: RIP.out + 0.24, drop: -0.12, pitch: 1.0, yaw: 0.04 }, { t: RIP.out + 0.42, drop: 0.12, pitch: 0.6 }, { t: RIP.bring, drop: -0.04, pitch: 0.54 }, { t: RIP.dip, drop: 0, pitch: 0.5 },
     { t: RIP.up + 0.28, drop: -0.08, pitch: 0.86 }, { t: RIP.caught, drop: 0, pitch: 0.58 }, { t: RIP.look, drop: -0.04, pitch: 0.6 },
     { t: RIP.wind2, drop: -0.04, pitch: 0.56, yaw: 0.06 }, { t: RIP.toss, drop: -0.08, pitch: 0.52, yaw: -0.16 }, { t: RIP.length, drop: -0.34, pitch: 0.1 },
   ],
@@ -1157,15 +1158,15 @@ function letGo(api: SceneApi, s: RipState): void {
 const SLAM = { grab: 0.62, up: 2.34, sink: 2.52, over: 3.0, top: 3.08, hit: 3.48, loose: 3.9, draw: 4.58, length: 4.84 } as const;
 // Twice he does not come: off the floor and back, further and half back. Then to the chest, a dip under him, and up overhead at
 // the end of both arms with the player bent back beneath him; and from there one long arc down in front.
-const slamPitch: Track = [[0, 0], [SLAM.grab, 4], [0.98, 28], [1.12, 8, 'in'], [1.5, 56], [1.64, 34, 'in'], [2.12, 78], [SLAM.up, 88], [SLAM.sink, 84], [SLAM.over, 142], [SLAM.top, 152]];
-const slamHipsY: Track = [[0, 0.14], [SLAM.grab, 0.2], [0.98, 0.42, 'out'], [1.12, 0.2, 'in'], [1.22, 0.2], [1.5, 0.7, 'out'], [1.64, 0.47, 'in'], [1.74, 0.47], [2.12, 0.96, 'io'], [SLAM.up, 1.08], [SLAM.sink, 0.98], [SLAM.over, 2.12, 'io'], [SLAM.top, 2.2, 'out']];
+const slamPitch: Track = [[0, 0], [SLAM.grab, 4], [0.98, 28], [1.12, 8, 'in'], [1.5, 56], [1.64, 28, 'in'], [1.76, 28], [2.12, 78], [SLAM.up, 88], [SLAM.sink, 84], [SLAM.over, 142], [SLAM.top, 152]];
+const slamHipsY: Track = [[0, 0.14], [SLAM.grab, 0.2], [0.98, 0.42, 'out'], [1.12, 0.2, 'in'], [1.22, 0.2], [1.5, 0.7, 'out'], [1.64, 0.36, 'in'], [1.76, 0.36], [2.12, 0.96, 'io'], [SLAM.up, 1.08], [SLAM.sink, 0.98], [SLAM.over, 2.12, 'io'], [SLAM.top, 2.2, 'out']];
 const slamHipsD: Track = [[0, 0.42], [SLAM.grab, 0.42], [SLAM.up, 0.5], [SLAM.sink, 0.48], [SLAM.over, 0.16], [SLAM.top, 0.06]];
 /** The throw: his hips on a circle round the player's shoulders, `u` 0..1 of the way over and down, and his body whipping after them. */
 const THROW = { d: -0.02, y: 1.3 } as const;
 /** Rocked from side to side on the way up: he is worked loose, not lifted. */
 const slamSide: Track = [[SLAM.grab, 0], [0.98, -0.04], [1.18, 0], [1.5, 0.11], [1.72, 0.04], [2.12, -0.05], [SLAM.sink, 0]];
 const throwAt = (u: number): { d: number; y: number; pitch: number } => {
-  const a = THREE.MathUtils.lerp(85, -58, u) * RAD, r = 0.9 + 0.5 * u * u;
+  const a = THREE.MathUtils.lerp(85, -58, u) * RAD, r = 0.76 + 0.64 * u * u;
   return { d: THROW.d + Math.cos(a) * r + 0.2 * u, y: Math.max(0.1, THROW.y + Math.sin(a) * r), pitch: THREE.MathUtils.lerp(152, -8, Math.min(1, u * u * 0.55 + u * 0.45)) };
 };
 interface SlamState { hold: Hold; room: number }
@@ -1177,10 +1178,11 @@ const slam: ExecScene = {
   aimAfter: true,
   framing: framed(0.7, 'hips', 0.5),
   camera: [
-    { t: 0 }, { t: SLAM.grab, drop: 0.24 }, { t: 0.98, drop: 0.08, pitch: -0.03, yaw: 0.03 }, { t: 1.13, drop: 0.18, pitch: 0.1 }, { t: 1.24, drop: 0.2, pitch: 0.05 }, { t: 1.5, drop: 0.02, pitch: -0.02, yaw: -0.09 }, { t: 1.65, drop: 0.13, pitch: 0.14, yaw: -0.03 }, { t: 1.77, drop: 0.16, pitch: 0.06 },
+    { t: 0 }, { t: SLAM.grab, drop: 0.24 }, { t: 0.98, drop: 0.08, pitch: -0.03, yaw: 0.03 }, { t: 1.13, drop: 0.09, pitch: 0.17 }, { t: 1.24, drop: 0.12, pitch: 0.12 }, { t: 1.5, drop: 0.02, pitch: -0.02, yaw: -0.09 }, { t: 1.65, drop: 0.05, pitch: 0.24, yaw: -0.03 }, { t: 1.77, drop: 0.09, pitch: 0.18 },
     { t: 2.12, drop: -0.06, pitch: 0.12, yaw: 0.04 }, { t: SLAM.up, drop: -0.12, pitch: 0.14 }, { t: SLAM.sink, drop: 0.12, pitch: 0.06 },
     { t: SLAM.over, drop: -0.34, pitch: 0.06 }, { t: SLAM.top, drop: -0.28, pitch: 0.14, yaw: 0.02 },
-    { t: SLAM.top + 0.12, drop: -0.2, pitch: 0 }, { t: SLAM.hit, drop: 0.5, pitch: -0.05 }, { t: SLAM.hit + 0.1, drop: 0.6, pitch: -0.08 }, { t: SLAM.loose, drop: 0.36, pitch: 0.06 }, { t: 4.3, drop: 0 }, { t: SLAM.length, drop: -0.5 },
+    // The look is late on the throw: he goes down through the picture, and it has to catch him up.
+    { t: SLAM.top + 0.1, drop: -0.24, pitch: 0.14 }, { t: SLAM.top + 0.24, drop: -0.08, pitch: 0.4 }, { t: SLAM.hit - 0.05, drop: 0.32, pitch: 0.22 }, { t: SLAM.hit, drop: 0.5, pitch: -0.05 }, { t: SLAM.hit + 0.1, drop: 0.6, pitch: -0.08 }, { t: SLAM.loose, drop: 0.36, pitch: 0.06 }, { t: 4.3, drop: 0 }, { t: SLAM.length, drop: -0.5 },
   ],
   steps: [
     { t: 0, fwd: 0, right: 0 }, { t: SLAM.grab, fwd: 0.04, right: 0 }, { t: SLAM.sink, fwd: 0, right: 0 }, { t: SLAM.over, fwd: -0.24, right: 0 }, { t: SLAM.top, fwd: -0.32, right: 0, hold: true },

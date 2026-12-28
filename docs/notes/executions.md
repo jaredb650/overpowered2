@@ -2831,7 +2831,7 @@ Third draft, from the owner's notes on the second:
 | Scene | Length, kill | What happens |
 |---|---|---|
 | `eliteSmash` | 5.6 s, 4.0 | Face driven into the floor four times (1.12, 1.98, 2.86, 4.0), each leaving less of it: gear and teeth, jaw off one hinge, eyes out, skull open. Lifted once more at 4.64 and dropped. He lies straight out on his belly, legs away from the player |
-| `elitePress` | 6.72 s, 4.4 | Knee up, held, and driven out: a stomp that does nothing (0.74), one wound right up that cracks the helmet (1.76). His arm hauled straight and stretched up to a quarter past its length in eight heaves as the boot sinks. At 4.4 the head pops and the arm comes off; a stumble back, a last stomp (5.6) and a twist on the ball of the foot |
+| `elitePress` | 6.72 s, 4.4 | Knee up, held, and driven out: a stomp that does nothing (0.74), one wound right up that cracks the helmet (1.76). His arm hauled dead straight (drawn so over the ragdoll, whose elbow will not) and stretched up to a quarter past its length in eight heaves as the boot sinks. At 4.4 the head pops and the arm comes off; a stumble back, a last stomp (5.6) and a twist on the ball of the foot |
 | `eliteHeadRip` | 6.64 s, 2.8 | Stomp (0.7), hands clapped to his head (1.22), forward (1.46), back (1.66), six heaves, the neck opening at 2.8. At 4.0 it lets go: hands, head and look fly up and the player goes back 0.44 m. Down again, tossed up spinning (4.92), caught (5.5), thrown aside (6.12) |
 | `eliteSlam` | 4.84 s, 3.48 | Bear hug, two lifts that fail (0.98, 1.5), to the chest, a dip, overhead on both arms with the player bent back (hips at 2.2 m, lower under a roof), and an arc down in front over 0.4 s. Keeps its ready-made head |
 
