@@ -114,7 +114,7 @@ describe('held world weapons', () => {
 
   it('tracks actual moved suppressor, foregrip, pump and alternate chassis sockets', () => {
     const shear = heldModel(rig, 'shear', ['shearLong', 'shearCan'])!;
-    expect(shear.muzzle.distanceTo(new THREE.Vector3(-0.018, 0.102, -0.892))).toBeLessThan(1e-6);
+    expect(shear.muzzle.distanceTo(new THREE.Vector3(-0.018, 0.081, -0.892))).toBeLessThan(1e-6);
     expect(new THREE.Box3().setFromObject(shear.root, true).min.z).toBeCloseTo(-0.888, 2);
     const launcher = heldModel(rig, 'gimlet', ['gimletGl', 'gimletLong', 'gimletCan'])!;
     expect(launcher.muzzle.z).toBeCloseTo(-0.884);

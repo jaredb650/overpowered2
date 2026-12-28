@@ -492,6 +492,11 @@ Approved and supplied by the owner from their own library. On 2026-11-07 the own
 | `knee_slowmo_undo.mp3` | slowmoUndo.wav (2026-12-06), mixed down to mono 44.1 kHz 160 kbit/s, levelled below clipping, start kept | The owner's own | The owner's own sound |
 | `ninja_teleport.mp3` | ninja_teleport.mp3 (2026-12-07), owner-supplied mono 44.1 kHz 160 kbit/s MP3 (2.38 s), trimmed 0.66 s from the original with a 5 ms fade-in so the hit lands at 0.10 s (`keepStart: true`), levelled by the game's loudness meter (`KNEE_BEAT_LEVEL.blink = 0.85`) | The owner's own | The owner's own sound |
 
+## The Shear's shot (AI-generated)
+
+`shear_shot.mp3`, `shear_action_1.mp3`, `shear_action_2.mp3`, `shear_action_3.mp3` and `shear_settle.mp3` in `public/audio/sfx/guns` (2026-12-27) are layered from recordings generated with OpenAI Sound through the owner's
+ChatGPT plan. The shot, chosen by the owner, replaces his own `ShearShot.wav`. No third-party audio is in them.
+
 ## Burn sounds (owner-supplied, 2026-12-02)
 
 Fire loops and the voices of burning men for gore overhaul 2 (stages 3d and 3e), supplied by the owner from their own library as
