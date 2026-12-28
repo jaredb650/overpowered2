@@ -6,7 +6,7 @@ in the game is `docs/notes/commander.md`, brought up to date as each part lands.
 
 Marks: **[O]** the owner asked for it. **[A]** proposed by the agent, and the owner said go. **[D]** a detail the builder decided; change it freely.
 
-**Built 2026-12-27** on branch `commander-2`; how it is built is `docs/notes/commander.md`. Not yet played by the owner.
+**Built and pushed 2026-12-27**; how it is built is `docs/notes/commander.md`. Not yet played by the owner.
 
 ## 1. Why
 

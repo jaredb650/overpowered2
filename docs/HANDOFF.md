@@ -5,7 +5,7 @@ Update this file when the state below changes.
 
 ## Live vs local
 
-- **The Commander, version 2 (2026-12-27): built on branch `commander-2` (worktree `op2-wt/commander-2`, off `f396d42d2`), not pushed, not played by the owner.** Endless
+- **The Commander, version 2 (2026-12-27): pushed on the 27th, not yet played by the owner.** Endless
   Humans rounds 1 to 10. New words in his own recorded voice, one line and a short overheard order between rounds; red smoke thrown by a man, a sapper
   squad that sets every trap and pays when you defuse one, a man with a jammer box, cloaked ambushers, a door ambush on the Office, suicide runners, whole-radio
   silence, and the green exosuit from mission 1 on round 10. Claymores, trip cables, foil, dead men's switches, playing dead and false calls are gone.
