@@ -171,6 +171,33 @@ describe('SHEAR firing range behaviour', () => {
     expect(r.record.sounds).toContain('shear_shot');
   });
 
+  it('is heard working under the shots: one stroke for the opening pair, one for each round after, one settle at the end', () => {
+    drawShear();
+    r.enemies.add(0, -14, 5000);
+    const count = (id: string) => r.record.sounds.filter(s => s === id).length;
+    r.tap('fire');
+    r.run(0.1, 240);
+    expect([count('shear_shot'), count('shear_action'), count('shear_settle')]).toEqual([2, 1, 0]);
+    r.run(0.3, 240);
+    expect([count('shear_action'), count('shear_settle')]).toEqual([1, 1]);
+
+    // Held, at a frame rate that brings rounds late: a stroke a round after the pair, and no settle between them.
+    r.record.sounds.length = 0;
+    r.input.simulate('fire', true);
+    r.run(0.9, 40);
+    expect(count('shear_settle')).toBe(0);
+    r.input.simulate('fire', false);
+    r.run(0.5, 40);
+    expect(count('shear_shot')).toBeGreaterThan(7);
+    expect(count('shear_action')).toBe(count('shear_shot') - 1);
+    expect(count('shear_settle')).toBe(1);
+  });
+
+  it('still works its action through the suppressor, and nothing else has one', () => {
+    expect(moddedDef('shear', new Set<ModId>(['shearCan'])).action).toEqual(WEAPONS.shear.action);
+    expect(Object.values(WEAPONS).filter(w => w.action).map(w => w.id)).toEqual(['shear']);
+  });
+
   it('re-arms the zero-climb hyperburst cleanly after releasing and re-pulling the trigger', () => {
     drawShear();
     const target = r.enemies.add(0, -14, 5000);

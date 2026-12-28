@@ -1020,6 +1020,15 @@ const gunShots: SoundDef[] = [
   // The Shear (the owner's pick, 2026-12-27): B Strike with a crack laid on top, up a semitone. Between the Gimlet and the Harrow,
   // where the shot it replaces (his ShearShot.wav) sat; only the file's own loudness changed.
   shot('shear_shot', 'guns/shear_shot.mp3', 'gun', 0.325, 0.2242, { send: 0.2, perFrame: 2 }),
+  // Its action, under every shot (2026-12-27): the sliding barrel hits its buffer at 49 ms and is home at 88. Three takes, matched at
+  // load, each starting on the shot's first sample, so its lead is timing and stays. 12 dB under the shot's first 100 ms:
+  // at 15 it was lost in held fire, at 9 it sat on top.
+  {
+    ...MIX.foley, id: 'shear_action', kind: 'sample', loop: false, keepStart: true, volume: 0.1035 / 0.3, priority: 6, maxVoices: 3, send: 0.05, pitchJitter: 0.02,
+    fallback: 'casing_brass', files: [1, 2, 3].map(i => `guns/shear_action_${i}.mp3`),
+  },
+  // The same parts coming to rest once the last round is gone, 8 dB under that.
+  { ...shot('shear_settle', 'guns/shear_settle.mp3', 'foley', 0.0305, 0.1185, { priority: 5, maxVoices: 2, pitchJitter: 0.04 }), keepStart: true },
   // The Bodkin flechette rifle (2026-11-27, local SA3 Medium hybrid + subtle hall tail): beefy bullpup punch + supersonic flechette whip shine.
   shot('bodkin_shot', 'guns/bodkin_shot.mp3', 'gun', 0.36, 0.310, { send: 0.2 }),
   // The Bodkin OICW 20 mm smart launcher (owner, 2026-11-27, bodkinGrenadeLaunc.mp3): snappy high-velocity 20 mm launch report over

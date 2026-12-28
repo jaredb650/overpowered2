@@ -379,6 +379,12 @@ export interface WeaponDef {
     /** Sounds over the `interrupt` delay (fractions of it) when fire cuts a reload short that did not begin empty. */
     readonly interruptCues?: readonly ReloadCue[];
   };
+  /**
+   * The working of the gun, heard under its report (and still there through a suppressor): `cycle` starts with the shot, once for a
+   * hyperburst (on its last round), and was made for `interval` seconds a round: a faster fit plays it a little faster. `settle` is
+   * the parts coming to rest, `after` seconds past the last round when no other has followed. The Shear's.
+   */
+  action?: { readonly cycle: string; readonly interval: number; readonly settle: string; readonly after: number };
   /** Sounds after each shot, at seconds after it, for a gun that is cycled by hand between shots. */
   cycleFoley?: readonly ReloadCue[];
   cycleTime?: number;
@@ -550,6 +556,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     falloff: { from: 75, to: 160, floor: 0.8 },
     muzzle: 'rifle', muzzlePattern: 'brake', tracer: 'carbine', casing: 'rifle',
     sounds: [{ id: 'shear_shot', pitchJitter: 0.03 }],
+    action: { cycle: 'shear_action', interval: 0.1, settle: 'shear_settle', after: 0.13 },
     reloadFoley: [[0.05, 'harrow_mag_out'], [0.5, 'harrow_mag_in'], [0.76, 'harrow_rack_bolt']],
     tacticalReload: { scale: 0.78, foley: [[0.06, 'harrow_mag_out'], [0.62, 'harrow_mag_in']] },
     recoil: 0.85, kick: 0.003, shake: 0.007, fovPunch: 0.28, impactScale: 1.15,

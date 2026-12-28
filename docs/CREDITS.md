@@ -494,8 +494,8 @@ Approved and supplied by the owner from their own library. On 2026-11-07 the own
 
 ## The Shear's shot (AI-generated)
 
-`shear_shot.mp3` in `public/audio/sfx/guns` (2026-12-27) is layered from recordings generated with OpenAI Sound through the owner's
-ChatGPT plan, chosen by the owner. It replaces the owner's own `ShearShot.wav`. No third-party audio is in it.
+`shear_shot.mp3`, `shear_action_1.mp3`, `shear_action_2.mp3`, `shear_action_3.mp3` and `shear_settle.mp3` in `public/audio/sfx/guns` (2026-12-27) are layered from recordings generated with OpenAI Sound through the owner's
+ChatGPT plan. The shot, chosen by the owner, replaces his own `ShearShot.wav`. No third-party audio is in them.
 
 ## Burn sounds (owner-supplied, 2026-12-02)
 

@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import { CG, type CharacterInstance, type Ctx, type LoopHandle, type PlayOptions, type SlashKind } from '../core/contracts';
 import type { EnemyInstance, FireKind, FireNote, MeleeFx, ModId, ProjectileSpec, ShotSpec, WeaponId, WeaponModifiers } from '../core/gameplay';
 import { lookup } from '../audio/catalog';
-import { SeededRandom, randomInConeExact, randomInSpread } from '../core/math';
+import { SeededRandom, clamp, randomInConeExact, randomInSpread } from '../core/math';
 import type { Combat } from './Combat';
 import { BELLOWS, LAUNCHER, OICW_LAUNCHER, SLOT8_OLD, TUNING, WEAPONS, shellReloadPlan, type SoundLayer, type WeaponDef } from './data';
 import { FRIEND_EVERY } from './Flames';
@@ -494,6 +494,8 @@ export class Watcher {
   /** True while this teammate has their Headlamp brain chip switched on (overrides/widens `torch` from the brow). */
   headlamp = false;
   /** A hand-cycled gun's shell, still in the chamber: seconds until the pump throws it, and its kind. */
+  /** When their gun's action was last heard (`def.action`). */
+  private actionAt = -1;
   private casingIn = 0;
   private casingKind: NonNullable<WeaponDef['casing']> = 'shotgun';
   /** The energy blade's hum while it is in their hand, and seconds to its next glint of light. */
@@ -667,6 +669,14 @@ export class Watcher {
     WATCHED.flashes++;
     if (sear) this.searLayers(def, sear);
     else this.layers(def.sounds);
+    if (def.action) {
+      // The gun's working, one stroke for a hyperburst: near enough to hear it, that is (catalog.ts, the foley mix's reach).
+      const now = this.ctx.time.realElapsed;
+      if (now - this.actionAt > 0.05) {
+        this.actionAt = now;
+        this.say(def.action.cycle, REPORT, clamp(def.action.interval / def.interval, 1, 1.3), 0, 0.02);
+      }
+    }
     if (def.spall) {
       this.say(AUGER.clank.id, REPORT, AUGER.clank.pitch, AUGER.clank.delay, 0.03);
       this.say(AUGER.shellEject.id, REPORT, AUGER.shellEject.pitch, AUGER.shellEject.delay, 0.04);
