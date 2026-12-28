@@ -2,6 +2,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inMatch, kit, lateGuest, live, resetNet, startParty, teleport } from './coop-kit.mjs';
+import { bringHimToHisKnees } from './lib/commander-exo.mjs';
 
 const CASE = process.env.COOP_OT_CASE ?? 'choice';
 
@@ -44,8 +45,7 @@ async function seeOffer(party, check, out) {
   });
   await jump(host, 10);
   await round(host, 10);
-  await host.evaluate(() => window.__op2.ctx.enemies.outpost.commander.person.summon());
-  await wait(host, () => window.__op2.ctx.enemies.outpost.commander.person.body?.alive === true);
+  await bringHimToHisKnees(host, party.sleep);
   await host.evaluate(() => {
     const { ctx } = window.__op2;
     ctx.waves.cursor = ctx.waves.queue.length;

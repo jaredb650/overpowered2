@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import type { Barricades, Doorway } from '../../enemies/commander/barricades';
+import { cloakClock } from '../../enemies/commander/cloakLook';
 import type { Device, DeviceKind, Devices, Walker } from '../../enemies/commander/devices';
 import type { Smoke } from '../../enemies/commander/smoke';
 import type { WorldContext, WorldModule } from './context';
@@ -136,7 +137,8 @@ export class VillainProps implements WorldModule {
       return;
     }
     // A guest's Commander never runs: his props are animated from here.
-    const dt = this.w.ctx.time.dt;
+    const { dt, elapsed } = this.w.ctx.time;
+    cloakClock(elapsed);
     parts.devices.animate();
     parts.barricades.update(dt);
     parts.smoke.update(dt);

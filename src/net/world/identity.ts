@@ -6,6 +6,7 @@
  */
 import type { Commander } from '../../enemies/commander';
 import type { Enemy } from '../../enemies/Enemy';
+import { GEAR_END } from '../../enemies/commander/props';
 import { NAME_LIST } from '../../enemies/outpost/chatter/names';
 import { ELITE_RANK } from '../../enemies/outpost/elite/plan';
 import { RANKS, RANK_ORDER } from '../../enemies/outpost/rank';
@@ -84,7 +85,7 @@ export class Identity implements WorldModule {
     for (const row of value.list.slice(0, 64)) {
       if (!Array.isArray(row) || row.length !== 10 || !row.slice(0, 8).every(n => Number.isInteger(n)) || typeof row[8] !== 'string') continue;
       const [uid, name, desig, nick, rank, seat, voice, bits, squad] = row;
-      const gear = Number.isInteger(row[9]) && row[9] >= 0 && row[9] < 1 << 13 ? row[9] : 0;
+      const gear = Number.isInteger(row[9]) && row[9] >= 0 && row[9] < GEAR_END ? row[9] : 0;
       if (uid <= 0 || [name, desig, nick].some(id => id < -1 || id >= NAME_LIST.length) || !RANK_ORDER[rank] || seat < 0 || seat > 99 || voice < -1 || voice > 255) continue;
       const squadName = squad.replace(/[^\w .'-]/g, '').slice(0, 24);
       // He may not be drawn here yet: his first state is on the unreliable lane, this is not.

@@ -19,6 +19,8 @@ export const GEAR_HEAVY = 1 << 12;
 /** His cloak is up (cloakLook.ts), and he is standing still in it. */
 export const GEAR_CLOAK = 1 << 13;
 export const GEAR_CLOAK_STILL = 1 << 14;
+/** One past the biggest gear number there is: a guest drops anything from here up. Moves with the last bit above. */
+export const GEAR_END = GEAR_CLOAK_STILL << 1;
 
 const STEEL = 0x3a4048;
 const DARK = 0x14171c;
