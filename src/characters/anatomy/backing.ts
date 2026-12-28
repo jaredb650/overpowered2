@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { DevFlags } from '../../core/devflags';
 import { Gore13 } from '../../core/gore13';
+import { FLESH_SIGHT } from './flesh/fieldGlsl';
 import { BURN_SHRINK_VERTEX, CAVITY_VERTEX, EXTRA_PARAMS, OPEN_COMMON, OPEN_PATCHES, OPEN_PINCH_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './glsl';
 
 /** The far wall shrinks with the skin of a burnt body (material.ts, the charred look), or it would stand out round it. */
@@ -30,6 +31,7 @@ varying float vWoundNear;
 varying float vFacing;
 flat varying int vRegion;
 ${OPENS ? 'varying vec2 vOpenNear;\nvarying vec3 vViewAt;' : ''}
+${Gore13.solid ? 'varying vec4 vToEye;' : ''}
 `;
 
 const VERT_SKIN_PARS = /* glsl */ `
@@ -60,6 +62,12 @@ if (vOpenNear.x > 0.0) transformed += op2SkinPinch(position, vRegion, aMat.g, 0.
 const VERT_FACING = /* glsl */ `
 vFacing = dot(normalize(transformedNormal), -mvPosition.xyz);
 ${OPENS ? 'vViewAt = mvPosition.xyz;' : ''}
+${Gore13.solid ? `#ifdef USE_SKINNING
+// The way to the eye in his own rest pose; w: cloth and plate, which hang off him in folds.
+vToEye = vec4(-mvPosition.xyz * mat3(modelViewMatrix) * mat3(skinMatrix), mod(floor(aMat.a * 255.0 + 0.5), 4.0) < 0.5 ? 0.0 : 1.0);
+#else
+vToEye = vec4(0.0);
+#endif` : ''}
 `;
 
 const FRAG_PARS = /* glsl */ `
@@ -72,9 +80,11 @@ uniform int uExtraBase;
 ${WOUND_COMMON}
 ${OPENS ? `varying vec2 vOpenNear;
 varying vec3 vViewAt;
+${Gore13.solid ? 'varying vec4 vToEye;' : ''}
 uniform sampler2D tDetail;
 ${OPEN_COMMON}
-${OPEN_PATCHES}` : ''}
+${OPEN_PATCHES}
+${Gore13.solid ? FLESH_SIGHT : ''}` : ''}
 `;
 
 const FRAG_MAIN = /* glsl */ `
@@ -113,11 +123,15 @@ ${Gore13.solid ? `float rimAt = op2FleshEdge(vBind, vRegion, vOpenNear.y > 0.5 ?
   op2Lining = mix(op2Lining, vec3(0.27, 0.080, 0.052) * (0.45 + 0.6 * sheet), smoothstep(0.48, 0.74, fat * 0.7 + fine * 0.3) * 0.55);
   // It has no light of its own to go by: it dims away from the hole, to a dark red and no farther.
   op2Lining *= mix(1.0, 0.8, smoothstep(0.03, 0.2, rimAt));
-  float nearest = 9.0;
+  float nearest = 9.0, bladeAt = 9.0;
   for (int i = 0; i < OP2_MAX_WOUNDS; i++) {
     if (i >= int(op2Extra(OP2_INFO).x)) break;
     vec4 at = op2Extra(OP2_WOUND_BASE + i * OP2_WOUND_TEXELS);
-    nearest = min(nearest, distance(vBind, at.xyz) - op2Extra(OP2_WOUND_BASE + i * OP2_WOUND_TEXELS + 1).w * 2.0);
+    vec4 size = op2Extra(OP2_WOUND_BASE + i * OP2_WOUND_TEXELS + 1);
+    int kindOf = int(op2Extra(OP2_WOUND_BASE + i * OP2_WOUND_TEXELS + 2).w);
+    float off = distance(vBind, at.xyz) - size.w * 2.0;
+    nearest = min(nearest, off);
+    if (!op2IsFlesh(kindOf, size.w + float(kindOf >> OP2_TEAR_SHIFT) * OP2_TEAR_STEP) && op2Run(vBind - at.xyz) < at.w * 1.1) bladeAt = 0.0;
   }
   for (int i = 0; i < OP2_MAX_OPENS; i++) {
     if (i >= int(op2Extra(OP2_OPEN).x)) break;
@@ -126,6 +140,8 @@ ${Gore13.solid ? `float rimAt = op2FleshEdge(vBind, vRegion, vOpenNear.y > 0.5 ?
   }
   // Well away from any wound this is only the inside of a coat, seen up under its hem.
   op2Deep = 1.0 - smoothstep(0.2, 0.36, nearest);
+  // His collar and the skirts of his coat show their insides with no wound at all: there it is a hole he is seen through, or it is cloth.
+  if (vToEye.w > 0.5 && op2Deep > 0.0 && rimAt > 0.02) op2Deep *= max(1.0 - smoothstep(0.0, 0.05, op2Through(vBind, normalize(vToEye.xyz))), 1.0 - smoothstep(0.0, 0.05, bladeAt));
   op2Lining = mix(vec3(0.013, 0.012, 0.014), op2Lining, op2Deep);
   if (!isOrthographic) diffuseColor.rgb = mix(op2Lining, vec3(0.006, 0.005, 0.005), smoothstep(0.0, 0.9, op2Extra(${EXTRA_PARAMS}).z));` : ''}
 ${OPENS ? `if (vOpenNear.x > 0.0) {

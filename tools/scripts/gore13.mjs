@@ -66,7 +66,7 @@ export default async function run(page, h) {
   const c = { ...CASES[process.env.CASE ?? 'chest'] };
   const env = process.env;
   const o = { ...c, arch: env.ARCH ?? c.arch ?? 'trooper', light: env.LIGHT ?? 'neutral', dry: !!env.DRY, seed: +(env.SEED ?? 27), shake: +(env.SHAKE ?? 0),
-    ticks: env.TICKS ? env.TICKS.split(',').map(Number) : c.ticks, views: (env.VIEWS ?? 'front,left,graze').split(','), film: env.FILM ?? '', orbit: +(env.ORBIT ?? 0), fixed: +(env.FIXED ?? 0), noao: !!env.NOAO, hide: env.HIDE ?? '', tilt: +(env.TILT ?? 0.08), spin: env.SPIN ? env.SPIN.split(',').map(Number) : [],
+    ticks: env.TICKS ? env.TICKS.split(',').map(Number) : c.ticks, views: (env.VIEWS ?? 'front,left,graze').split(','), film: env.FILM ?? '', orbit: +(env.ORBIT ?? 0), fixed: +(env.FIXED ?? 0), noao: !!env.NOAO, hide: env.HIDE ?? '', bake: env.BAKE ? env.BAKE.split(',').map(Number) : [], tilt: +(env.TILT ?? 0.08), spin: env.SPIN ? env.SPIN.split(',').map(Number) : [],
     from: +(env.FROM ?? 0), until: +(env.UNTIL ?? 0), fov: +(env.FOV ?? 40), up: +(env.UP ?? (c.bone === HEAD ? 0.08 : 0.12)), table: VIEWS, mode: env.MODE ?? '' };
   await page.waitForFunction(() => window.__op2?.game.state === 'playing' && !!window.__lab, null, { timeout: 125000 });
   const { shots, frames, ...report } = await page.evaluate(async o => {
@@ -208,6 +208,9 @@ export default async function run(page, h) {
       if (o.orbit && n > o.orbit) { o.table[o.film] = [(n - o.orbit) / (o.until - o.orbit) * Math.PI * 2, o.tilt, o.table[o.film][2]]; view(o.film, ...args); }
       else step();
       if (o.film && n >= o.from && n <= o.until) frames.push([n, canvas.toDataURL('image/jpeg', 0.93).split(',')[1]]);
+      // BAKE=300,330: his corpse goes into the far batch at the one tick and is stood up again at the other (use with FIXED=1).
+      if (n === o.bake[0]) { const g = ctx.gore, b = g.bodies.find(x => x.char === char); b.holdUntil = 0; events.push(['bake', b.rag?.active, g.bake(b), g.farBodies.length, g.farBodies[0]?.flaps?.length ?? null]); }
+      if (n === o.bake[1]) { const g = ctx.gore, b = g.standUp(g.farBodies[0]); events.push(['stand', !!b]); }
       if (o.ticks.includes(n)) for (const name of o.views.filter(v => v !== 'eye')) {
         view(name, ...args);
         // A second draw lets the temporal passes settle on the new camera.
