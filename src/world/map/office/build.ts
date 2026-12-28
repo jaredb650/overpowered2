@@ -255,7 +255,7 @@ export class Builder {
     else this.g.box(w.at, y0 + 0.012, h.at, d + 0.1, 0.012, h.w / 2, FACE.py);
     this.g.tint(1);
     // The chart is one picture of the street and the first floor.
-    if (y0 < LV.roof - 0.01) this.plan.doors.push({ x: alongX ? h.at : w.at, z: alongX ? w.at : h.at, dx: alongX ? 0 : 1, dz: alongX ? 1 : 0, w: h.w });
+    if (y0 < LV.roof - 0.01) this.plan.doors.push({ x: alongX ? h.at : w.at, z: alongX ? w.at : h.at, dx: alongX ? 0 : 1, dz: alongX ? 1 : 0, w: h.w, y: y0, h: y1 - y0 });
     if (out && y0 === 0) {
       // A bulkhead lamp over an outside door, so the ways in read from the street.
       const g = this.g, off = w.at + out * (t + 0.07);

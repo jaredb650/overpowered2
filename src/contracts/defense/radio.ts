@@ -75,7 +75,7 @@ export const airtime = (text: string): number => text.length / TYPE_RATE + HOLD;
 
 const textOf = (id: string, vars?: Readonly<Record<string, string>>): string => {
   const line = lineById(id);
-  return line ? spoken(line, vars ?? {}, null).text : '';
+  return line ? spoken(line, vars ?? {}).text : '';
 };
 
 // -------------------------------------------------------------------------------------------------

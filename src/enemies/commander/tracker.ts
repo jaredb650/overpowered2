@@ -7,6 +7,7 @@
  */
 import { clamp } from '../../core/math';
 import type { HabitId } from './adaptations';
+import { PRISONERS_SHOT } from './prisonersShot';
 
 /** Metres from where the player stopped that still counts as standing there. */
 const STILL_RADIUS = 2.5;
@@ -51,13 +52,28 @@ export interface Tally {
   kills: number;
   headshots: number;
   limbs: number;
+  /** Prisoners shot: men with their hands up, never a man killed in a fight. */
   executions: number;
   meleeKills: number;
+  katanaKills: number;
+  greatswordKills: number;
+  kickKills: number;
+  sideKicks: number;
   explosiveKills: number;
   damageTaken: number;
   pings: number;
   pickups: number;
+  /** Health picked up. */
+  medkits: number;
   callIns: number;
+  /** Of those, aircraft. */
+  planes: number;
+  /** Prisoners the player took and kept. */
+  captured: number;
+  /** Things of his the player broke or got out of. */
+  jammersBroken: number;
+  sappersShot: number;
+  ambushes: number;
   /** Men shot while going to help someone. */
   rescuersKilled: number;
   /** Times the player walked to where a voice on the radio said something was. */
@@ -71,6 +87,7 @@ export interface Tally {
 
 const blank = (): Tally => ({
   seconds: 0, fightSeconds: 0, stillSeconds: 0, highSeconds: 0, fastSeconds: 0, shots: 0, kills: 0, headshots: 0, limbs: 0, executions: 0, meleeKills: 0,
+  katanaKills: 0, greatswordKills: 0, kickKills: 0, sideKicks: 0, medkits: 0, planes: 0, captured: 0, jammersBroken: 0, sappersShot: 0, ambushes: 0,
   explosiveKills: 0, damageTaken: 0, pings: 0, pickups: 0, callIns: 0, rescuersKilled: 0, chatterFollowed: 0, gifts: 0, killMetres: 0, longestKill: 0, doorCrossings: 0,
 });
 
@@ -79,19 +96,21 @@ export interface RoundReport extends Tally {
   wave: number;
   favouriteWeapon: string;
   favouriteShots: number;
-  /** Most shots fired from within reach of one door. */
-  doorShots: number;
   /** The room the player spent longest in. */
   room: string;
   roomShare: number;
   /** What hit the player that the Commander put there, worst first. */
   trapHits: readonly { cause: string; hits: number; damage: number }[];
-  /** Named men who died this round. */
-  fallen: readonly string[];
+  /** Prisoners shot in the whole run. */
+  prisonersShot: number;
+  /** The map it was played on. */
+  map: string;
 }
 
 const EXPLOSIVE = /^(rocket|grenade|autocannon)/;
-const MELEE = /^(sword|melee|fists|knife|crowbar|shovel|baton)/;
+const MELEE = /^(sword|greatsword|melee|fists|knife|crowbar|shovel|baton)/;
+const KICK = /^(kick|sideKick|flyingKnee|diveKick|roundhouse|tornado|wallKick|legSweep|slideTackle|stomp)/;
+const SIDE_KICK = /^(sideKick|kickSide)$/;
 
 export class StyleTracker {
   round: Tally = blank();
@@ -103,7 +122,6 @@ export class StyleTracker {
   private doors: readonly DoorMark[] = [];
   private doorSide = new Int8Array(0);
   private doorHits = new Float32Array(0);
-  private doorFire = new Float32Array(0);
   private readonly cells = new Map<number, Cell>();
   private cellKey = NaN;
   private stillX = NaN;
@@ -119,14 +137,14 @@ export class StyleTracker {
   private readonly killsBy = new Map<string, number>();
   private readonly rooms = new Map<string, number>();
   private readonly traps = new Map<string, { cause: string; hits: number; damage: number }>();
-  private fallen: string[] = [];
+  /** Prisoners shot since the run began. It never fades: he answers four of them, not one (owner, 2026-12-27). */
+  executed = 0;
 
   /** The map's doors. Kept across runs, because a door does not move. */
   setDoors(doors: readonly DoorMark[]): void {
     this.doors = doors;
     this.doorSide = new Int8Array(doors.length);
     this.doorHits = new Float32Array(doors.length);
-    this.doorFire = new Float32Array(doors.length);
   }
 
   reset(): void {
@@ -135,7 +153,7 @@ export class StyleTracker {
     this.waves = 0;
     this.doorSide.fill(0);
     this.doorHits.fill(0);
-    this.doorFire.fill(0);
+    this.executed = 0;
     this.cells.clear();
     this.cellKey = NaN;
     this.stillX = this.stillZ = this.campX = this.campZ = NaN;
@@ -149,8 +167,6 @@ export class StyleTracker {
     this.killsBy.clear();
     this.rooms.clear();
     this.traps.clear();
-    this.fallen = [];
-    this.doorFire.fill(0);
   }
 
   /** One look at the player, every `dt` seconds. */
@@ -207,13 +223,9 @@ export class StyleTracker {
     this.cells.set(key, { x, y, z, visits: 1 });
   }
 
-  shot(weapon: string, x: number, z: number): void {
+  shot(weapon: string): void {
     this.round.shots++;
     this.shotsBy.set(weapon, (this.shotsBy.get(weapon) ?? 0) + 1);
-    for (let i = 0; i < this.doors.length; i++) {
-      const d = this.doors[i]!;
-      if (Math.hypot(x - d.x, z - d.z) < DOOR_REACH) this.doorFire[i]!++;
-    }
   }
 
   kill(source: string, distance: number, headshot: boolean): void {
@@ -224,8 +236,17 @@ export class StyleTracker {
     if (headshot) r.headshots++;
     if (MELEE.test(source)) r.meleeKills++;
     if (EXPLOSIVE.test(source)) r.explosiveKills++;
+    if (source.startsWith('greatsword')) r.greatswordKills++;
+    else if (source.startsWith('sword')) r.katanaKills++;
+    if (KICK.test(source)) r.kickKills++;
+    if (SIDE_KICK.test(source)) r.sideKicks++;
     const name = source.startsWith('sword') ? 'sword' : source;
     this.killsBy.set(name, (this.killsBy.get(name) ?? 0) + 1);
+  }
+
+  pickup(kind: string): void {
+    this.round.pickups++;
+    if (kind === 'health' || kind === 'megaHealth') this.round.medkits++;
   }
 
   /** The player was hurt by something the Commander put there. */
@@ -237,8 +258,10 @@ export class StyleTracker {
     } else this.traps.set(cause, { cause, hits: 1, damage });
   }
 
-  named(name: string): void {
-    this.fallen.push(name);
+  /** A man with his hands up was shot. */
+  shotPrisoner(): void {
+    this.round.executions++;
+    this.executed++;
   }
 
   /** Times the player has gone through door `i` this run (`setDoors`'s index). */
@@ -268,7 +291,7 @@ export class StyleTracker {
   }
 
   /** Closes the wave's books and hands back what happened in it. */
-  closeRound(wave: number): RoundReport {
+  closeRound(wave: number, map = ''): RoundReport {
     const r = this.round;
     let favouriteWeapon = '';
     let favouriteShots = 0;
@@ -278,8 +301,6 @@ export class StyleTracker {
         favouriteWeapon = weapon;
       }
     }
-    let doorShots = 0;
-    for (let i = 0; i < this.doorFire.length; i++) doorShots = Math.max(doorShots, this.doorFire[i]!);
     let room = '';
     let roomTime = 0;
     let allTime = 0;
@@ -291,9 +312,10 @@ export class StyleTracker {
       }
     }
     const report: RoundReport = {
-      ...r, wave, favouriteWeapon, favouriteShots, doorShots, room, roomShare: allTime > 0 ? roomTime / allTime : 0,
+      ...r, wave, favouriteWeapon, favouriteShots, room, roomShare: allTime > 0 ? roomTime / allTime : 0,
       trapHits: [...this.traps.values()].sort((a, b) => b.damage - a.damage),
-      fallen: this.fallen,
+      prisonersShot: this.executed,
+      map,
     };
     const h = this.habit;
     for (const key of Object.keys(h) as (keyof Tally)[]) h[key] = h[key] * HABIT_FADE + r[key];
@@ -311,33 +333,21 @@ export class StyleTracker {
     const minutes = Math.max(sum('seconds') / 60, 0.5);
     const fight = Math.max(sum('fightSeconds'), 1);
     const kills = Math.max(sum('kills'), 1);
-    const crossings = sum('doorCrossings');
-    const hot = this.hotDoors(2);
-    let onHot = 0;
-    for (const i of hot) onHot += this.doorHits[i]!;
-    const repeat = crossings > 0 ? onHot / Math.max(this.totalDoorHits(), 1) : 0;
     const meanRange = sum('killMetres') / kills;
     return {
       camping: clamp(sum('stillSeconds') / fight / 0.45),
       sonar: clamp(sum('pings') / minutes / 4),
-      routes: clamp(repeat * clamp(crossings / 8)),
       pickups: clamp(sum('pickups') / minutes / 3),
       explosives: clamp(sum('explosiveKills') / kills / 0.5),
-      melee: clamp(sum('meleeKills') / kills / 0.4),
+      // A blade: his order says "he's got a sword", and a man who kicks has not.
+      melee: clamp((sum('katanaKills') + sum('greatswordKills')) / kills / 0.4),
       speed: clamp(sum('fastSeconds') / fight / 0.4),
       highGround: clamp(sum('highSeconds') / fight / 0.4),
       callIns: clamp(sum('callIns') / Math.max(this.waves, 1) / 0.75),
       headshots: clamp(sum('headshots') / kills / 0.4),
-      executions: clamp(sum('executions') / 2),
-      baiting: clamp(sum('rescuersKilled') / 3),
+      executions: this.executed >= PRISONERS_SHOT ? 1 : 0,
       chatter: clamp(sum('chatterFollowed') / 3),
       range: clamp((meanRange - LONG_RANGE * 0.6) / LONG_RANGE),
     };
-  }
-
-  private totalDoorHits(): number {
-    let n = 0;
-    for (let i = 0; i < this.doorHits.length; i++) n += this.doorHits[i]!;
-    return n;
   }
 }

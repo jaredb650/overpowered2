@@ -153,11 +153,11 @@ describe('every player, for the enemy side', () => {
 
   it('the jammer\'s word reaches every guest, and nothing malformed is passed on', () => {
     const g = game(2);
-    g.host.outpost.crowd!.jam({ on: true, ops: [3], cold: [7, 8], floor: [4] });
+    g.host.outpost.crowd!.jam({ on: true, ops: [3], cold: [7, 8] });
     g.relay.flush();
-    for (const guest of g.guests) expect(guest.jams).toEqual([{ on: true, ops: [3], cold: [7, 8], floor: [4] }]);
+    for (const guest of g.guests) expect(guest.jams).toEqual([{ on: true, ops: [3], cold: [7, 8] }]);
     expect(g.host.jams).toHaveLength(0);
-    (g.host.seat.world as unknown as { w: { send(event: unknown): void } }).w.send({ t: 'jam', on: true, ops: ['x'], cold: [], floor: [] });
+    (g.host.seat.world as unknown as { w: { send(event: unknown): void } }).w.send({ t: 'jam', on: true, ops: ['x'], cold: [] });
     g.relay.flush();
     for (const guest of g.guests) expect(guest.jams).toHaveLength(1);
     // Late joiner catchUp replays the active jam state only to that guest.
@@ -165,7 +165,7 @@ describe('every player, for the enemy side', () => {
     late.jams.length = 0;
     (g.host.seat.world as unknown as { crowd: { catchUp(id: string): void } }).crowd.catchUp(late.lobby.you);
     g.relay.flush();
-    expect(late.jams).toEqual([{ on: true, ops: [3], cold: [7, 8], floor: [4] }]);
+    expect(late.jams).toEqual([{ on: true, ops: [3], cold: [7, 8] }]);
     expect(g.guests[0]!.jams).toHaveLength(1);
   });
 });

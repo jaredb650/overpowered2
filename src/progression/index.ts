@@ -43,6 +43,8 @@ import { ScoreKeeper } from './score';
 import { Stims } from './stims';
 import { StreaksV2Runtime } from './streaksV2';
 
+/** Credits for a trap or the jammer dealt with. A captured prisoner pays about 300. */
+const DEFUSE_PAY = 120;
 const COMBO_PITCH_STEP = 0.015;
 const COMBO_BREAK_MIN = 5;
 /** Damage that counts as the player taking a limb off by hand, for Butcher. */
@@ -162,6 +164,14 @@ class Progression implements ProgressionSystem {
     // Co-op: a teammate's execution or wound is theirs; the host's world sends them the reward (net/world/credit.ts `award`).
     events.on('enemy:executed', e => {
       if (DevFlags.progression && !ASSIST_SOURCES.test(e.kill.damage.source) && !ctx.coop?.world?.notMine(e.kill.enemy)) this.onExecuted(e.kill);
+    });
+    // A trap dealt with from a distance: score, and money where there is any. A co-op guest's is paid by their own game (`by`).
+    events.on('commander:defused', e => {
+      if (!DevFlags.progression || e.by !== null) return;
+      const { bonus, label } = STYLE_ROWS.defused;
+      this.scoreKeeper.add(bonus, label, e.position);
+      ctx.contracts?.wallet?.earn(DEFUSE_PAY);
+      ctx.hud.feed(`${label} +${DEFUSE_PAY} CREDITS`, STYLE_COLOR);
     });
     // An execution's style row (enemies/outpost/executions), after the kill has scored as any kill.
     events.on('execution:kill', e => {

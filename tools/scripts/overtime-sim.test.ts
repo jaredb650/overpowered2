@@ -3,7 +3,7 @@
 // Proves piece 1B's finish line: men at once, men in, bodies alive, ways in, nobody from thin air, clear time, gaps, drills.
 //
 //   OT_SIM=1 OT_ROUNDS=11,14,20,26,30 OT_SEED=7 OT_MAP=killhouse nice -n 19 npx vitest run tools/scripts/overtime-sim.test.ts --testTimeout=3600000
-//   OT_SCENARIO=retire: fields every Commander answer and trick on round 10, lays them, hands over, and checks none is left
+//   OT_SCENARIO=retire: fields every Commander answer on round 10, lays some traps, hands over, and checks none is left
 // A Vitest file (skipped without OT_SIM) because the chatter loads its tables with Vite's `import.meta.glob`, which tsx lacks.
 //
 // The bot stands in the middle and shoots whoever it can see (as outpost-sim's "spree"); if nobody has fallen for 12 s it finds
@@ -34,7 +34,7 @@ async function simulate(rounds: readonly number[], seed: number, map: string, sc
   const { soldierOf } = await import('../../src/enemies/outpost');
   const { overtimeRound } = await import('../../src/enemies/outpost/overtime/plan');
   const { retiredLeft } = await import('../../src/enemies/outpost/overtime/retire');
-  const { ADAPTATIONS, TRICKS } = await import('../../src/enemies/commander/adaptations');
+  const { ADAPTATIONS } = await import('../../src/enemies/commander/adaptations');
 
   function fakeCharacter(id: string): unknown {
     const root = new THREE.Group();
@@ -54,7 +54,7 @@ async function simulate(rounds: readonly number[], seed: number, map: string, sc
   const game = await createHeadlessGame(() => {});
   const ctx = game.ctx as unknown as Record<string, any>;
   ctx.render.scene = new THREE.Scene();
-  ctx.render.materials = { patch: (m: unknown) => m };
+  ctx.render.materials = { patch: (m: unknown) => m, world: () => new THREE.MeshBasicMaterial() };
   ctx.render.decals = noop('decals');
   ctx.characters = { spawn: fakeCharacter };
   ctx.hud = noop('hud');
@@ -218,16 +218,16 @@ async function simulate(rounds: readonly number[], seed: number, map: string, sc
   const out: Line[] = [];
 
   if (scenario === 'retire') {
-    // Round 10, every answer and trick fielded, everything laid that can be laid between waves.
+    // Round 10, every answer fielded, and a few of his things on the floor.
     const c = outpost.commander;
     waves.jumpTo(10);
     step();
-    // Everything but `noSurrender`, so his ordered false surrender is what turned surrender off, and the handover turns it back on.
+    // Everything but `noSurrender`, which stays.
     for (const a of ADAPTATIONS) if (a.id !== 'noSurrender') c.adopt(a.id);
     const surrenderBefore = outpost.doctrine.surrender;
-    for (const t of TRICKS) (c as any).tricks.add(t.id);
-    c.traps.layout(3);
-    c.barricades.drop(2);
+    c.devices.mine(centre.clone().setX(centre.x + 9));
+    c.devices.jammer(centre.clone().setX(centre.x - 9), 0);
+    c.barricades.seal(outpost.doors.slice(0, 2), 0);
     c.mortars.chooseSite();
     for (let i = 0; i < 120; i++) step();
     const before = retiredLeft(c);

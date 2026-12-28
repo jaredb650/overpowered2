@@ -11,7 +11,7 @@
 // Recordings go in public/audio/voice/<file>.mp3, and their names go in public/audio/voice/manifest.json. Playback does the rest.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { OUTPOST_LINES } from '../../src/campaign/missions/outpost.lines';
-import { COUNT_BANDS, DIR_WORDS, LINES, NAMES, ROOM_WORDS, SIDE_WORDS, slotsOf, SQUAD_WORDS, textOnly, topicOf, WEAPON_WORDS, type Line, type Speaker } from '../../src/enemies/commander/lines';
+import { DIR_WORDS, LINES, ROOM_WORDS, SIDE_WORDS, slotsOf, SQUAD_WORDS, textOnly, type Line, type Speaker } from '../../src/enemies/commander/lines';
 
 const VOICE: Record<Speaker, string> = { commander: 'the void', intercept: 'the void', council: 'shodan', radio: 'radio crew', harbourmaster: 'the harbourmaster', governor: 'the governor', quist: 'the salt king', tiamat: 'tiamat', darrow: 'colonel darrow', halvorsen: 'general halvorsen', mercer: 'captain mercer', viper: 'viper flight', carrier: 'cvn-91 actual', faultman: 'ram_faultman', orion: 'orion_ai', ledger: 'sump_ledger', remainder: 'sump_remainder', angel: 'seraphim', clone_haywire: 'sump_clone' };
 
@@ -33,16 +33,11 @@ function takes(line: Line): Take[] {
     return said[0]!.toUpperCase() + said.slice(1);
   };
   const key = (k: string): string => `${line.id}~${k.replace(/,? /g, '_')}`;
-  if (slot === 'weapon') return Object.keys(WEAPON_WORDS).map(id => ({ file: key(id), line, spoken: fill(WEAPON_WORDS[id]!) }));
   if (slot === 'room') return ROOM_WORDS.map(r => ({ file: key(r), line, spoken: fill(r) }));
-  if (slot === 'name') return NAMES.map(n => ({ file: key(n), line, spoken: fill(n) }));
   if (slot === 'squad') return SQUAD_WORDS.map(n => ({ file: key(n), line, spoken: fill(n) }));
   // Only reinforcements name several sides at once (contracts/defense/radio.ts); every other `{dir}` is one side.
   if (slot === 'dir') return (line.id.startsWith('council.def.reinforce.') ? DIR_WORDS : SIDE_WORDS).map(d => ({ file: key(d), line, spoken: fill(d) }));
-  const topic = topicOf(line.id);
-  const bands = topic ? COUNT_BANDS[topic] : undefined;
-  if (!bands) throw new Error(`${line.id} has a number and no bands`);
-  return bands.map(([n, word]) => ({ file: key(String(n)), line, spoken: fill(word) }));
+  throw new Error(`${line.id}: nobody has said what {${slot}} can be`);
 }
 
 const csv = (s: string): string => `"${s.replace(/"/g, '""')}"`;

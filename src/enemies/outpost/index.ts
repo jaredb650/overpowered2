@@ -2368,7 +2368,7 @@ export class Outpost {
     if (s.elite && (!s.elite.abandoned || fate !== 'surrender')) return;
     // Not while he has a man under his hands: afterwards, perhaps.
     if (s.role === 'medic' && s.patient) return;
-    if (!s.fighting || s.holdout || this.moraleOfficers?.isProtected(s) || (!this.commanderDisabled && !s.elite && this.commander.feign(s))) return;
+    if (!s.fighting || s.holdout || this.moraleOfficers?.isProtected(s)) return;
     const { w } = this;
     const e = s.e;
     if (e.attack) finishAttack(e, w, true);

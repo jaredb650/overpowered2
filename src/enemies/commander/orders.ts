@@ -43,6 +43,8 @@ export class RadioOrders {
   private squad: OutpostSquad | null = null;
   private drill: OrderDrill = 'flank';
   private givenAt = 0;
+  /** He told the player "we are coming from your left" (said.ts `FEINT`): the first order of the round is a flank round the right. */
+  feint = false;
   /** Overtime: General Whitcombe's voice for the orders, in place of the Commander's box. */
   private theatre: TheatreOrders | null = null;
 
@@ -52,6 +54,7 @@ export class RadioOrders {
     this.issued = this.obeyed = 0;
     this.nextAt = FIRST_AFTER;
     this.squad = null;
+    this.feint = false;
     this.theatre = null;
   }
 
@@ -79,6 +82,13 @@ export class RadioOrders {
     // Co-op: what he wants of a squad goes by what the player it is fighting is doing (camping, running).
     this.c.focus(o.quarryOf(q));
     try {
+      if (this.feint && q.obey('flank', STANDS_FOR)) {
+        this.feint = false;
+        // To the right of a player who faces them. -1 is the player's right: the squad's own left (squad.ts `sideWords`).
+        q.flankSideOrdered = -1;
+        this.give(q, 'flank', now);
+        return;
+      }
       const wanted = this.wanted(q, now);
       for (const drill of wanted) {
         if (!q.obey(drill, STANDS_FOR)) continue;

@@ -6,12 +6,12 @@
  * second heavy). Each squad is given a way in by quota, so the shares over a round are the table's within one squad's rounding.
  *
  * What the Commander's men learned and keeps (plan.ts `AFTER_ROUND_10`): shotgun pairs, and his directed teams that are not
- * retired (the anti-air team, snipers, the crossfire lane, hiders). Those teams take their posts by walking, so they come in by
+ * retired (the anti-air team, snipers). Those teams take their posts by walking, so they come in by
  * gate, and they are counted inside the round's men. No burner: the Flame Trooper is the Overtime flamer.
  */
 import { arrange, isSniperPair } from '../variants/roster';
 import type { EnemyId } from '../../../core/gameplay';
-import type { AdaptationId, TrickId } from '../../commander/adaptations';
+import type { AdaptationId } from '../../commander/adaptations';
 import { plansFor, SNIPER, type SquadPlan } from '../../commander/director';
 import type { EliteArrival } from '../elite/arrival';
 import type { EliteTeamId } from '../elite/plan';
@@ -60,7 +60,7 @@ const ROLE_CAP: Partial<Record<EnemyId, number>> = { brute: 2, rocketeer: 2, war
 /** How often a round whose Commander never sent for snipers still brings one team (a sniper and his Spotter). */
 const SNIPERS_ANYWAY = 0.7;
 /** Kept directed teams, best first: when the gate quota is short, the first ones stay. */
-const TEAM_ORDER: readonly AdaptationId[] = ['manpads', 'snipers', 'smoke', 'crossfire', 'hiders'];
+const TEAM_ORDER: readonly AdaptationId[] = ['manpads', 'snipers', 'smoke'];
 
 const pickWeighted = <T>(rows: readonly (readonly [T, number])[], roll: () => number): T => {
   let total = 0;
@@ -162,8 +162,8 @@ export function wayQuota(n: number, shares: Readonly<Record<Way, number>>): Reco
 }
 
 /** Commander's answers still standing after the handover: what he fielded, minus what retired with him. */
-export function keptOf<T extends AdaptationId | TrickId>(ids: Iterable<T>): Set<T> {
-  const out = new Set<T>();
+export function keptOf(ids: Iterable<AdaptationId>): Set<AdaptationId> {
+  const out = new Set<AdaptationId>();
   for (const id of ids) if (AFTER_ROUND_10[id] === 'keep') out.add(id);
   return out;
 }
@@ -172,7 +172,6 @@ export interface ComposeOptions {
   roll?: () => number;
   /** The Commander's fielded answers (only the kept ones are used). */
   have?: ReadonlySet<AdaptationId>;
-  tricks?: ReadonlySet<TrickId>;
   /** Picks a troop seat for a squad of this way, or null. The loop's ledger (troops.ts); none means ordinary men. */
   seat?: (squad: OtSquad) => TroopId | null;
   /** This wave's Item 9 chance, if not the table's (the loop adds the pity and zeroes it while he is out). */
@@ -185,13 +184,12 @@ export interface ComposeOptions {
 export function composeOvertimeRound(r: OvertimeRound, opts: ComposeOptions = {}): OtWave {
   const roll = opts.roll ?? Math.random;
   const have = keptOf(opts.have ?? []);
-  const tricks = keptOf(opts.tricks ?? []);
 
   // His kept teams first, in his order of importance; at most the gate's share of squads, since they walk to their posts.
   const sizes = squadSizes(r.men, r.biggestSquad, roll);
   const quota = wayQuota(sizes.length, r.shares);
   const plans: SquadPlan[] = [];
-  const all = plansFor(r.round, have, tricks);
+  const all = plansFor(have);
   const used = all.map(() => false);
   for (const id of TEAM_ORDER) {
     if (!have.has(id)) continue;
@@ -276,8 +274,6 @@ function teamFor(p: SquadPlan): AdaptationId | null {
   switch (p.jobs[0]) {
     case 'manpads': return 'manpads';
     case 'sniper': return 'snipers';
-    case 'lane': return 'crossfire';
-    case 'hider': return 'hiders';
     default: return null;
   }
 }

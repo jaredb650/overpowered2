@@ -1,14 +1,12 @@
 /**
- * Decides what gets said between waves. No DOM here, so a test can feed it a round and read the script. The rules are few: gloat if a
- * trap landed, otherwise quote the most striking thing the player did, then announce the next answer, then let the Council file it.
+ * Decides what gets said between rounds. No DOM here, so a test can feed it a round and read the script. The owner's rule (2026-12-27):
+ * one line about what the player did, which never hints at what is coming, and then his order to his men, overheard, very short, with
+ * their answer. That second page is what says what is coming.
  */
-import { TONE_OF, type AdaptationId, type Tone } from '../../enemies/commander/adaptations';
+import { FINAL_WAVE, TONE_OF, type Tone } from '../../enemies/commander/adaptations';
 import type { Briefing } from '../../enemies/commander/events';
-import {
-  answer, bandFor, councilFor, councilOn, COUNT_BANDS, gloat, LAST, lineById, reactions, textOnly, trickSay, UNVOICED_WEAPONS,
-  weaponWord,
-  type Line, type Speaker, type Topic, type TrapCause,
-} from '../../enemies/commander/lines';
+import { councilOn, lineById, textOnly, type Line, type Speaker } from '../../enemies/commander/lines';
+import { OVERHEARD, SAID, type OrderKey, type Said, type SaidTopic } from '../../enemies/commander/said';
 import type { RoundReport } from '../../enemies/commander/tracker';
 
 /** One line, ready to show and to play. */
@@ -32,188 +30,134 @@ export interface Page {
 
 interface Filled {
   n?: number;
-  weapon?: string;
   room?: string;
-  name?: string;
   squad?: string;
   dir?: string;
 }
 
-/** Under this a topic is not worth bringing up, and the Commander fills the silence instead. */
-const WORTH_SAYING = 0.3;
-/** How often the Council bothers, when it has nothing specific to file. */
-const COUNCIL_CHANCE = 0.6;
-const TOPIC_CHANCE = 0.5;
-/** Each time a topic comes up it is worth this share of what it was. */
-const STALE = 0.55;
-const QUICK_ROUND = 45;
-const SLOW_ROUND = 150;
+/** Each time a subject comes up it is worth this share of what it was, and the one he spoke of last round is worth this. */
+const STALE = 0.5;
+const JUST_SAID = 0.35;
+/** The long ones, in a whole run. */
+export const RANTS = 2;
+/** How often the Council files something about a round it has something to file about. */
+const COUNCIL_CHANCE = 0.3;
 
-const CAUSES: readonly string[] = ['mortar', 'mine', 'tripwire', 'claymore', 'snare', 'rigged', 'deadman', 'sniper', 'falseSurrender', 'manpads'];
+const ramp = (from: number, n: number, over: number, most: number): number => Math.min(from + n / over, most);
 
-/** Each row is one thing a Commander might notice, how striking it is from 0 to 1, and what it quotes. */
-const RULES: readonly { topic: Topic; score(r: RoundReport): number; fill?(r: RoundReport): Filled }[] = [
-  { topic: 'gift', score: r => (r.gifts > 0 ? 0.92 : 0), fill: r => ({ n: r.gifts }) },
-  { topic: 'executions', score: r => (r.executions > 0 ? 0.88 : 0), fill: r => ({ n: r.executions }) },
-  { topic: 'door', score: r => (r.doorShots >= 40 ? Math.min(0.3 + r.doorShots / 200, 0.95) : 0), fill: r => ({ n: Math.round(r.doorShots) }) },
-  { topic: 'camp', score: r => (r.stillSeconds >= 12 ? Math.min(0.3 + r.stillSeconds / 80, 0.9) : 0), fill: r => ({ n: Math.round(r.stillSeconds) }) },
-  { topic: 'fallen', score: r => (r.fallen.length > 0 ? 0.6 : 0), fill: r => ({ name: r.fallen[r.fallen.length - 1]! }) },
-  { topic: 'untouched', score: r => (r.damageTaken < 6 && r.kills >= 4 ? 0.78 : 0) },
-  { topic: 'hurt', score: r => (r.damageTaken >= 70 ? Math.min(0.3 + r.damageTaken / 300, 0.8) : 0), fill: r => ({ n: Math.round(r.damageTaken) }) },
-  { topic: 'headshots', score: r => (r.headshots >= 3 ? Math.min(0.25 + r.headshots / 20, 0.8) : 0), fill: r => ({ n: r.headshots }) },
-  { topic: 'limbs', score: r => (r.limbs >= 3 ? Math.min(0.3 + r.limbs / 20, 0.8) : 0), fill: r => ({ n: r.limbs }) },
-  { topic: 'melee', score: r => (r.meleeKills >= 3 ? Math.min(0.35 + r.meleeKills / 16, 0.85) : 0), fill: r => ({ n: r.meleeKills }) },
-  { topic: 'callIns', score: r => (r.callIns >= 1 ? 0.55 + Math.min(r.callIns * 0.1, 0.3) : 0), fill: r => ({ n: r.callIns }) },
-  { topic: 'sonar', score: r => (r.pings >= 4 ? Math.min(0.3 + r.pings / 16, 0.8) : 0), fill: r => ({ n: r.pings }) },
-  { topic: 'pickups', score: r => (r.pickups >= 4 ? Math.min(0.25 + r.pickups / 16, 0.7) : 0), fill: r => ({ n: r.pickups }) },
-  { topic: 'weapon', score: r => (r.favouriteShots >= 30 && r.favouriteShots / Math.max(r.shots, 1) > 0.7 ? 0.5 : 0), fill: r => ({ weapon: r.favouriteWeapon }) },
-  { topic: 'highGround', score: r => (r.highSeconds >= 15 ? Math.min(0.3 + r.highSeconds / 90, 0.75) : 0) },
-  { topic: 'speed', score: r => (r.fastSeconds >= 15 ? Math.min(0.3 + r.fastSeconds / 90, 0.7) : 0) },
-  { topic: 'room', score: r => (r.room && r.roomShare > 0.6 ? 0.42 : 0), fill: r => ({ room: r.room }) },
-  { topic: 'accuracy', score: r => (r.shots >= 120 && r.kills / r.shots < 0.05 ? 0.5 : 0), fill: r => ({ n: r.shots }) },
-  { topic: 'range', score: r => (r.longestKill >= 30 ? Math.min(r.longestKill / 80, 0.65) : 0), fill: r => ({ n: Math.round(r.longestKill) }) },
-  { topic: 'quick', score: r => (r.seconds < QUICK_ROUND && r.kills > 0 ? 0.48 : 0), fill: r => ({ n: Math.round(r.seconds) }) },
-  { topic: 'slow', score: r => (r.seconds > SLOW_ROUND ? 0.4 : 0), fill: r => ({ n: Math.round(r.seconds) }) },
-];
+/** How striking each thing the player did was, from 0 (not worth bringing up) to 1. */
+export const NOTICED: Readonly<Record<SaidTopic, (r: RoundReport) => number>> = {
+  doors: r => (r.ambushes > 0 ? 1 : 0),
+  sappers: r => (r.sappersShot >= 3 ? 0.97 : 0),
+  jammer: r => (r.jammersBroken > 0 ? 0.95 : 0),
+  // One prisoner shot by accident is never brought up (owner).
+  prisoners: r => (r.executions >= 2 || (r.executions > 0 && r.prisonersShot >= 4) ? 0.9 : 0),
+  sword: r => (r.katanaKills + r.greatswordKills >= 3 ? ramp(0.5, r.katanaKills + r.greatswordKills, 25, 0.9) : 0),
+  kick: r => (r.kickKills >= 2 ? ramp(0.5, r.kickKills, 12, 0.88) : 0),
+  camp: r => (r.stillSeconds >= 12 ? ramp(0.35, r.stillSeconds, 80, 0.9) : 0),
+  air: r => (r.planes >= 1 ? ramp(0.6, r.planes, 10, 0.88) : 0),
+  sonar: r => (r.pings >= 4 ? ramp(0.35, r.pings, 16, 0.86) : 0),
+  boom: r => (r.explosiveKills >= 3 ? ramp(0.35, r.explosiveKills, 16, 0.82) : 0),
+  untouched: r => (r.damageTaken < 6 && r.kills >= 4 ? 0.78 : 0),
+  captured: r => (r.captured >= 1 ? 0.72 : 0),
+  bait: r => (r.rescuersKilled >= 1 ? 0.7 : 0),
+  listen: r => (r.chatterFollowed >= 2 ? 0.74 : 0),
+  heads: r => (r.headshots >= 3 ? ramp(0.3, r.headshots, 20, 0.78) : 0),
+  high: r => (r.highSeconds >= 15 ? ramp(0.35, r.highSeconds, 90, 0.78) : 0),
+  run: r => (r.fastSeconds >= 12 ? ramp(0.35, r.fastSeconds, 80, 0.78) : 0),
+  pickups: r => (r.pickups >= 4 ? ramp(0.3, r.pickups, 16, 0.7) : 0),
+  range: r => (r.kills >= 3 && r.killMetres / r.kills >= 24 ? 0.68 : 0),
+  hurt: r => (r.damageTaken >= 60 ? ramp(0.3, r.damageTaken, 300, 0.75) : 0),
+  gun: r => (r.favouriteShots >= 60 && r.favouriteShots / Math.max(r.shots, 1) > 0.9 ? 0.45 : 0),
+  late: () => 0.5,
+  losses: () => 0.4,
+};
 
 export class Script {
   private readonly said = new Set<string>();
-  private readonly topics = new Map<Topic, number>();
-  private first = true;
+  private readonly topics = new Map<SaidTopic, number>();
+  private last: SaidTopic | null = null;
+  private rants = 0;
 
   constructor(private readonly roll: () => number = Math.random) {}
 
   reset(): void {
     this.said.clear();
     this.topics.clear();
-    this.first = true;
+    this.last = null;
+    this.rants = 0;
   }
 
-  /** The next thing from `list` nobody has heard this run. Once they all have, anything but the last. */
-  private fresh(list: readonly Line[]): Line | null {
-    if (list.length === 0) return null;
-    const unsaid = list.filter(l => !this.said.has(l.id));
-    const from = unsaid.length > 0 ? unsaid : list;
-    const line = from[Math.floor(this.roll() * from.length)]!;
+  /** One of the round's subjects, the most striking first, that there is still a true and unheard line for. */
+  private react(r: RoundReport): Said | null {
+    let topic: SaidTopic | null = null;
+    let best = 0;
+    for (const t of Object.keys(NOTICED) as SaidTopic[]) {
+      const score = NOTICED[t](r) * STALE ** (this.topics.get(t) ?? 0) * (t === this.last ? JUST_SAID : 1);
+      if (score <= best || this.fits(t, r).length === 0) continue;
+      best = score;
+      topic = t;
+    }
+    if (!topic) return null;
+    const fits = this.fits(topic, r);
+    const line = fits[Math.floor(this.roll() * fits.length)]!;
     this.said.add(line.id);
+    this.topics.set(topic, (this.topics.get(topic) ?? 0) + 1);
+    this.last = topic;
+    if (line.rant) this.rants++;
     return line;
   }
 
-  private strongest(r: RoundReport): { topic: Topic; fill: Filled } | null {
-    let best: (typeof RULES)[number] | null = null;
-    let bestScore = WORTH_SAYING;
-    for (const rule of RULES) {
-      const score = rule.score(r) * STALE ** (this.topics.get(rule.topic) ?? 0);
-      if (score > bestScore) {
-        bestScore = score;
-        best = rule;
-      }
-    }
-    return best ? { topic: best.topic, fill: best.fill?.(r) ?? {} } : null;
+  private fits(topic: SaidTopic, r: RoundReport): Said[] {
+    return SAID.filter(l => l.topic === topic && r.wave >= l.from && r.wave <= l.to && !this.said.has(l.id) && (!l.rant || this.rants < RANTS) && (!l.when || l.when(r)));
   }
 
-  private react(b: Briefing, tone: Tone): { part: Spoken | null; topic: Topic | null } {
-    const r = b.report;
-    for (const hit of r.trapHits) {
-      if (!CAUSES.includes(hit.cause)) continue;
-      const line = gloat(hit.cause as TrapCause, tone);
-      if (line && !this.said.has(line.id)) {
-        this.said.add(line.id);
-        return { part: spoken(line, {}, null), topic: null };
-      }
-    }
-    const found = this.strongest(r);
-    if (found) {
-      this.topics.set(found.topic, (this.topics.get(found.topic) ?? 0) + 1);
-      const line = this.fresh(reactions(found.topic, tone));
-      if (line) return { part: spoken(line, found.fill, found.topic), topic: found.topic };
-    }
-    const line = this.fresh(reactions('generic', tone));
-    return { part: line ? spoken(line, {}, null) : null, topic: null };
-  }
-
-  /** The pages for one break between waves: one concise Commander box, then an optional Council response. */
+  /** The pages for one break: him, now and then the Council, then the order. */
   compose(b: Briefing): Page[] {
     const tone = TONE_OF[b.phase];
-    const late = tone === 'rattled' || tone === 'cracked';
-    const hasTricks = b.tricks.length > 0;
-    const isFinal = b.next >= 10;
-    const skipReaction = (hasTricks || isFinal) && b.adaptation !== null;
-
-    let reaction: Spoken | null = null;
-    let topic: Topic | null = null;
-    if (skipReaction) {
-      topic = this.strongest(b.report)?.topic ?? null;
-    } else {
-      const r = this.react(b, tone);
-      reaction = r.part;
-      topic = r.topic;
-    }
-
-    const parts: Spoken[] = [];
-    if (reaction) parts.push(reaction);
-    if (b.adaptation) parts.push(spoken(announce(b.adaptation, late, reaction ? topic : null), {}, null));
-    for (const t of b.tricks) parts.push(spoken(trickSay(t), {}, null));
-    if (isFinal) {
-      const last = this.fresh(LAST);
-      if (last) parts.push(spoken(last, {}, null));
-    }
-
     const pages: Page[] = [];
-    if (parts.length > 0) pages.push({ speaker: 'commander', tone, parts });
-
-    const council = this.council(tone, topic);
-    if (council) pages.push({ speaker: 'council', tone, parts: [spoken(council, {}, null)] });
-
-    this.first = false;
-    return pages;
-  }
-
-  private council(tone: Tone, topic: Topic | null): Line | null {
-    if (this.first) return lineById('council.smug.casenumber') ?? null;
-    if (topic && this.roll() < TOPIC_CHANCE) {
-      const filed = councilOn(topic);
-      if (filed && !this.said.has(filed.id)) {
-        this.said.add(filed.id);
-        return filed;
+    let topic: SaidTopic | null = null;
+    let rant = false;
+    if (b.next >= FINAL_WAVE) pages.push({ speaker: 'commander', tone, parts: [spoken(lineById('cmd.boss.thieves')!)] });
+    else {
+      const line = this.react(b.report);
+      if (line) {
+        topic = line.topic;
+        rant = line.rant === true;
+        pages.push({ speaker: 'commander', tone, parts: [spoken(lineById(line.id)!)] });
       }
     }
-    return this.roll() < COUNCIL_CHANCE ? this.fresh(councilFor(tone)) : null;
+    const filed = topic && !rant && this.roll() < COUNCIL_CHANCE ? councilOn(topic) : undefined;
+    if (filed && !this.said.has(filed.id)) {
+      this.said.add(filed.id);
+      pages.push({ speaker: 'council', tone, parts: [spoken(filed)] });
+    }
+    if (b.order) pages.push({ speaker: 'intercept', tone, parts: overheard(b.order) });
+    return pages;
   }
 }
 
-/** A door round ends on the owner's line, if the answer is mines: it only makes sense straight after the door has been mentioned. */
-function announce(id: AdaptationId, late: boolean, topic: Topic | null): Line {
-  if (id === 'mines' && topic === 'door') return lineById('cmd.answer.mines.door')!;
-  return answer(id, late);
+/** His order, the answer, and the last word if he has one. */
+export function overheard(key: OrderKey): Spoken[] {
+  const ids = [`intercept.${key}`, `intercept.${key}.re`];
+  if (OVERHEARD[key].length > 2) ids.push(`intercept.${key}.last`);
+  return ids.map(id => spoken(lineById(id)!));
 }
 
 /** Characters a second the box types at. The defense radio times its lines by it too. */
 export const TYPE_RATE = 70;
 
-const WORD = /\{(n|weapon|room|name|squad|dir)\}/g;
+const WORD = /\{(n|room|squad|dir)\}/g;
 
-/** Fills the slots. The text keeps the true number; the clip name carries the band a recording was made at. */
-export function spoken(line: Line, fill: Filled, topic: Topic | null): Spoken {
+/** Fills the slots. A line with one slot has a take for each word it can hold. */
+export function spoken(line: Line, fill: Filled = {}): Spoken {
   let key = '';
-  let unvoiced = false;
   const text = line.text.replace(WORD, (_, slot: string) => {
-    if (slot === 'n') {
-      const n = fill.n ?? 0;
-      const bands = topic ? COUNT_BANDS[topic] : undefined;
-      if (bands) key = String(bandFor(bands, n)[0]);
-      return String(n);
-    }
-    if (slot === 'weapon') {
-      key = fill.weapon ?? '';
-      if (UNVOICED_WEAPONS.has(key)) unvoiced = true;
-      return weaponWord(key);
-    }
-    const word = slot === 'room' ? fill.room : slot === 'squad' ? fill.squad : slot === 'dir' ? fill.dir : fill.name;
+    const word = slot === 'n' ? String(fill.n ?? 0) : slot === 'room' ? fill.room : slot === 'squad' ? fill.squad : fill.dir;
     key = word ?? '';
     return word ?? '';
   });
-  return { id: line.id, text, clip: textOnly(line) || unvoiced ? null : key ? `${line.id}~${key.replace(/,? /g, '_')}` : line.id };
+  return { id: line.id, text, clip: textOnly(line) ? null : key ? `${line.id}~${key.replace(/,? /g, '_')}` : line.id };
 }
 
 /** Seconds a page stays up if there is no recording to time it by. */
@@ -221,4 +165,11 @@ export function readingSeconds(page: Page): number {
   let chars = 0;
   for (const p of page.parts) chars += p.text.length;
   return Math.min(Math.max(1.4 + chars * 0.034, 2.4), 6.5);
+}
+
+/** About how long a page takes to be said, for the break to wait on. He gets through twelve characters or so a second. */
+export function sayingSeconds(page: Page): number {
+  let seconds = 0.7;
+  for (const p of page.parts) seconds += p.clip ? 0.7 + p.text.length / 12 : 0;
+  return Math.max(seconds, readingSeconds(page));
 }

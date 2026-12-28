@@ -25,7 +25,7 @@ describe('alone: the one notebook, as it always was', () => {
     for (const t of [books.own, plain]) {
       camp(t, 30);
       cross(t, 1, 30);
-      for (let i = 0; i < 40; i++) t.shot('smg', 20, 1);
+      for (let i = 0; i < 40; i++) t.shot('smg');
       t.kill('smg', 30, true);
     }
     expect(books.shared).toBe(false);
@@ -92,8 +92,8 @@ describe('co-op: a habit is one player\'s', () => {
   it('the box quotes one player\'s round, never a blend', () => {
     const books = new Books();
     books.setDoors(doors);
-    for (let i = 0; i < 30; i++) books.own.shot('smg', 0, 1);
-    for (let i = 0; i < 90; i++) books.of('guest').shot('shotgun', 20, 1);
+    for (let i = 0; i < 30; i++) books.own.shot('smg');
+    for (let i = 0; i < 90; i++) books.of('guest').shot('shotgun');
     books.of('guest').kill('shotgun', 4, false);
     const own = books.closeRound(4);
     expect(own.shots).toBe(30);

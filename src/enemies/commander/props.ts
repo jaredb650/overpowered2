@@ -11,11 +11,14 @@ import type { CharacterInstance, Ctx } from '../../core/contracts';
 import { BREAKAWAY_VISOR } from '../../gore/surface';
 import { ModelBuilder, ModelMaterials } from '../../progression/modelkit';
 
-export type PropKind = 'whip' | 'mast' | 'designator' | 'visor' | 'foil' | 'grenade' | 'vest' | 'detonator' | 'cap';
+export type PropKind = 'whip' | 'mast' | 'designator' | 'visor' | 'foil' | 'grenade' | 'vest' | 'detonator' | 'cap' | 'satchel' | 'jamBox';
 /** By bit, for co-op: the host tells its guests what each man wears (`mask`, `dress`). Add at the end only. */
-export const PROP_KINDS: readonly PropKind[] = ['whip', 'mast', 'designator', 'visor', 'foil', 'grenade', 'vest', 'detonator', 'cap'];
+export const PROP_KINDS: readonly PropKind[] = ['whip', 'mast', 'designator', 'visor', 'foil', 'grenade', 'vest', 'detonator', 'cap', 'satchel', 'jamBox'];
 /** In a man's gear bits (`Commander.gearOf`): his helmet is the heavy one. Above every bit of `PROP_KINDS`. */
 export const GEAR_HEAVY = 1 << 12;
+/** His cloak is up (cloakLook.ts), and he is standing still in it. */
+export const GEAR_CLOAK = 1 << 13;
+export const GEAR_CLOAK_STILL = 1 << 14;
 
 const STEEL = 0x3a4048;
 const DARK = 0x14171c;
@@ -66,6 +69,18 @@ const FITS: Record<PropKind, Fit> = {
   detonator: {
     bone: B.handR, at: [0, 0.08, 0.02],
     build: b => b.box(0.05, 0.11, 0.05, 0xb79c3a).glow(new THREE.SphereGeometry(0.024, 8, 6), RED, 7, { at: [0, 0.07, 0] }),
+  },
+  // A sapper's: a bulging pack with a coil of wire on it and two blocks strapped underneath.
+  satchel: {
+    bone: B.chest, at: [0, 0.06, -0.2],
+    build: b => b.box(0.36, 0.44, 0.2, 0x5b4f35).box(0.3, 0.1, 0.14, 0x3e3826, { at: [0, 0.2, -0.08] })
+      .cyl(0.09, 0.09, 0.05, 12, 0xb23a22, { at: [0.12, 0.02, -0.13], rot: [Math.PI / 2, 0, 0] }).cyl(0.045, 0.045, 0.06, 10, DARK, { at: [0.12, 0.02, -0.13], rot: [Math.PI / 2, 0, 0] })
+      .box(0.13, 0.07, 0.17, 0x63583e, { at: [-0.09, -0.26, 0] }).box(0.13, 0.07, 0.17, 0x63583e, { at: [0.09, -0.26, 0] }),
+  },
+  // The jammer itself, on its strap at his hip while he carries it.
+  jamBox: {
+    bone: B.hips, at: [0.24, -0.04, 0.02], rot: [0, 0.2, 0],
+    build: b => b.box(0.2, 0.3, 0.36, 0x2c3a40).box(0.21, 0.03, 0.37, STEEL, { at: [0, 0.1, 0] }).cyl(0.012, 0.012, 0.4, 6, STEEL, { at: [0.05, 0.34, 0.1] }).glow(new THREE.BoxGeometry(0.02, 0.05, 0.12), CYAN, 3, { at: [0.105, 0, 0] }),
   },
   // Only the suit wears this, and the suit's head is twice a man's. It sits high and large or the helmet swallows it.
   cap: {

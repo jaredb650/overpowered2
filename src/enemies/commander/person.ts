@@ -7,19 +7,18 @@
 import * as THREE from 'three';
 import { MISSION_ID } from '../../campaign/select';
 import { ACTIVE } from '../../contracts/select';
-import { pick } from '../../core/math';
 import type { Behaviour } from '../brain';
 import { JUGGERNAUT_ATTACKS, JUGGERNAUT_BEHAVIOURS, type Juggernaut } from '../bosses';
 import { ENEMIES } from '../data';
 import type { Enemy } from '../Enemy';
 import type { Commander } from './index';
 import { ACCEPT_BREAK_SECONDS } from '../outpost/overtime/plan';
-import { IN_PERSON } from './lines';
 
 /** Seconds into the last wave. The men go first, which is the kind of commander he is. */
 const ENTRY_DELAY = 26;
 /** Share of health at which he has something new to say. */
 const BARK_AT = [0.8, 0.6, 0.4, 0.2];
+const HURT = ['cmd.boss.stores', 'cmd.boss.language', 'cmd.beg.officer', 'cmd.beg.surrender'];
 const SHELL_EVERY = 16;
 const SHELLS = 5;
 /** Men left standing when he stops waiting. */
@@ -137,7 +136,7 @@ export class Person {
     }
     const share = e.health / e.maxHealth;
     if (this.barks < BARK_AT.length && share < BARK_AT[this.barks]!) {
-      c.bark(IN_PERSON[Math.min(this.barks + 1, IN_PERSON.length - 1)]!.id);
+      c.bark(HURT[this.barks]!);
       this.barks++;
     }
     if (now >= this.shellAt) {
@@ -147,7 +146,7 @@ export class Person {
       // Co-op: on the player he is fighting.
       c.focus(e.quarry);
       const clear = !staged || !w.ctx.physics.raycast(w.player.eye, UP, OPEN_SKY);
-      if (clear && c.mortars.call(w.player.position, 'mortar', SHELLS, !staged)) c.bark(pick(IN_PERSON.slice(1)).id);
+      if (clear && c.mortars.call(w.player.position, 'mortar', SHELLS, !staged)) c.bark('cmd.boss.step');
       c.focus(null);
     }
   }
@@ -175,7 +174,7 @@ export class Person {
     this.shellAt = this.stagedAt ? Infinity : w.now + SHELL_EVERY;
     w.ctx.audio.play('boss_alarm');
     w.ctx.events.emit('commander:person', { arrived: true });
-    c.bark(IN_PERSON[0]!.id);
+    c.bark('cmd.boss.suit');
   }
 
   /**

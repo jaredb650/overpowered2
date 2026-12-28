@@ -893,7 +893,7 @@ export interface ExplosionSpec {
  * Dotted smoke, Hellfire smoke, the heavy strike smoke, prominent aircraft missile contrail smoke, 30mm rings, a plasma
  * spark line, a missile's thin quick smoke, or the wake of the Lance's plasma ball: sparks with a ring pulse every few metres.
  */
-export type ProjectileTrail = 'none' | 'smoke' | 'big' | 'hellfire' | 'rings' | 'howitzer' | 'sparks' | 'swarm' | 'plasma' | 'missile' | 'acid';
+export type ProjectileTrail = 'none' | 'smoke' | 'big' | 'hellfire' | 'rings' | 'howitzer' | 'sparks' | 'swarm' | 'plasma' | 'missile' | 'acid' | 'marker';
 
 export interface ProjectileSpec {
   origin: THREE.Vector3;
@@ -1014,6 +1014,8 @@ export interface CombatSystem extends GameSystem {
   /** Instant hit. Resolves enemies, corpses, world, FX, sound and damage. */
   fireRay(origin: THREE.Vector3, dir: THREE.Vector3, spec: ShotSpec): ShotResult;
   spawnProjectile(spec: ProjectileSpec): void;
+  /** Whose blast is being worked out this moment, for whoever hears it through `physics.radialListeners`. */
+  readonly blasting?: 'player' | 'enemy' | null;
   /** Data-driven explosion: damage, impulses, FX, sound and shake, scaled by distance to the player. */
   explode(position: THREE.Vector3, spec: ExplosionSpec): void;
   /**

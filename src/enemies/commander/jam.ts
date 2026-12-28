@@ -1,6 +1,6 @@
 /**
- * What the sonar and the minimap are allowed to say. Three things lie to them: a jammer scrambles everything past a short range, a
- * decoy beacon shows a man who is not there, and a hider under a foil blanket does not show until the ping is close.
+ * What the sonar and the minimap are allowed to say. Three things lie to them: a jammer at work scrambles everything past a short range
+ * and invents blips, a decoy beacon shows a man who is not there, and a cloaker who stands still does not show at all.
  *
  * `render.highlight` is the one door the sonar's picture goes through, so this wraps it for the life of the contract, the way the lab
  * wraps `hud.pause`: `src/contracts/sonar.ts` was out of bounds for this work, and a one-line filter there would be cleaner.
@@ -20,8 +20,6 @@ import { unitOf } from './units';
 
 /** Metres the sonar still sees under a jammer. */
 const JAM_CLEAR = 13;
-/** Inside this a ping finds a man under foil. */
-const HIDER_CLEAR = 10;
 const REFRESH = 0.25;
 /** Blips a jammer invents. */
 const STATIC_BLIPS = 5;
@@ -54,13 +52,12 @@ export class SonarJam {
   private shareAt = 0;
   /**
    * Co-op guest: what the host says its sonar may show (`JamState`). The villain's men are the host's, so a guest is told
-   * who is working a jammer, who is under foil and who is playing dead, and lies to its own sonar and minimap from where its
+   * who is working a jammer and who is standing cloaked, and lies to its own sonar and minimap from where its
    * own player stands, exactly as the host's does.
    */
   private told = false;
   private readonly ops = new Set<number>();
   private readonly cold = new Set<number>();
-  private readonly floor = new Set<number>();
 
   constructor(private readonly c: Commander) {}
 
@@ -91,7 +88,6 @@ export class SonarJam {
     this.told = false;
     this.ops.clear();
     this.cold.clear();
-    this.floor.clear();
   }
 
   /** Co-op guest: the host's word on what the sonar may say. */
@@ -104,7 +100,6 @@ export class SonarJam {
     };
     fill(this.ops, state.ops);
     fill(this.cold, state.cold);
-    fill(this.floor, state.floor);
     this.refreshAt = 0;
   }
 
@@ -121,7 +116,7 @@ export class SonarJam {
       for (let i = 0; i < alive.length; i++) {
         const e = alive[i]!;
         const d = e.position.distanceTo(p);
-        const cold = this.cold.has(e.uid) && d > HIDER_CLEAR;
+        const cold = this.cold.has(e.uid);
         // Only his men are scrambled, as on the host: a soldier's kind is one with a role.
         const scrambled = this.jammed && d > JAM_CLEAR && !this.ops.has(e.uid) && ROLE_OF[e.id] !== undefined;
         if (cold || scrambled) this.hidden.add(e.char.mesh);
@@ -150,14 +145,13 @@ export class SonarJam {
 
   /** Co-op host: tells the guests when who is jamming, hiding or lying still has changed, and every two seconds besides. */
   private share(now: number, jam: boolean): void {
-    const state: JamState = { on: jam, ops: [], cold: [], floor: [] };
+    const state: JamState = { on: jam, ops: [], cold: [] };
     for (const u of this.c.units.list) {
       const uid = u.s.e.uid;
       if ((u.kind === 'jammer' || u.kind === 'radio') && u.s.fighting) state.ops.push(uid);
-      else if (u.kind === 'hider' && u.step > 0) state.cold.push(uid);
-      else if (u.kind === 'possum' || u.kind === 'casualty') state.floor.push(uid);
     }
-    const key = `${jam ? 1 : 0}|${state.ops.join()}|${state.cold.join()}|${state.floor.join()}`;
+    for (const k of this.c.cloakers.cloaks) if (k.on && k.still) state.cold.push(k.s.e.uid);
+    const key = `${jam ? 1 : 0}|${state.ops.join()}|${state.cold.join()}`;
     if (key === this.sharedKey && now < this.shareAt) return;
     this.sharedKey = key;
     this.shareAt = now + 2;
@@ -188,7 +182,7 @@ export class SonarJam {
     const { w, units, o } = this.c;
     this.refreshAt = now + REFRESH;
     this.hidden.clear();
-    const jam = units.count('jammer') > 0;
+    const jam = this.c.jammer.working;
     if (jam !== this.jammed) {
       this.jammed = jam;
       this.c.status('jammed', jam);
@@ -197,7 +191,7 @@ export class SonarJam {
     for (const s of o.soldiers) {
       const u = unitOf(s);
       const d = s.e.position.distanceTo(p);
-      const cold = u?.kind === 'hider' && u.step > 0 && d > HIDER_CLEAR;
+      const cold = this.c.cloakers.unseen(s);
       const scrambled = jam && d > JAM_CLEAR && u?.kind !== 'jammer' && u?.kind !== 'radio';
       if (cold || scrambled) this.hidden.add(s.e.char.mesh);
     }
@@ -220,23 +214,18 @@ export class SonarJam {
     const { w, devices } = this.c;
     const out = this.radarList;
     out.length = 0;
-    const p = w.player.position;
     const pinged = w.ctx.contracts.sonar.live > 0;
     if (this.told) {
       // Co-op guest: the same rules, from what the host has said of its men.
       for (const e of real) {
         if (this.hidden.has(e.char.mesh) && !this.ops.has(e.uid)) continue;
-        if (this.floor.has(e.uid) && !pinged) continue;
-        if (this.cold.has(e.uid) && e.position.distanceTo(p) > HIDER_CLEAR) continue;
+        if (this.cold.has(e.uid)) continue;
         out.push(e);
       }
     } else for (const e of real) {
       if (this.hidden.has(e.char.mesh) && !this.isOperator(e)) continue;
       const s = soldierOf(e);
-      const u = s && unitOf(s);
-      // A man on the floor looks like a man on the floor, until the ping says otherwise.
-      if ((u?.kind === 'possum' || u?.kind === 'casualty') && !pinged) continue;
-      if (u?.kind === 'hider' && u.step > 0 && e.position.distanceTo(p) > HIDER_CLEAR) continue;
+      if (s && this.c.cloakers.unseen(s)) continue;
       out.push(e);
     }
     if (this.jammed) for (const b of this.noise) out.push(b);

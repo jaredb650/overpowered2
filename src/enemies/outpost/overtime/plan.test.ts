@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FINAL_WAVE, ADAPTATIONS, TRICKS } from '../../commander/adaptations';
+import { FINAL_WAVE, ADAPTATIONS } from '../../commander/adaptations';
 import { MAX_ALIVE } from '../../waves';
 import { MAX_HOSTILE, MAX_SQUAD, waveStrength } from '../doctrine';
 import {
@@ -377,15 +377,11 @@ describe('smarter squads, marks', () => {
 });
 
 describe("the Commander's things after round 10", () => {
-  it('sorts every answer and trick: the plan\'s nine stay, the other 21 retire', () => {
-    const all = [...ADAPTATIONS.map(a => a.id), ...TRICKS.map(t => t.id)].sort();
+  it('sorts every answer: seven stay, six retire', () => {
+    const all = ADAPTATIONS.map(a => a.id).sort();
     expect(Object.keys(AFTER_ROUND_10).sort()).toEqual(all);
     const kept = Object.entries(AFTER_ROUND_10).filter(([, v]) => v === 'keep').map(([k]) => k).sort();
-    expect(kept).toEqual(['crossfire', 'helmets', 'hiders', 'manpads', 'noSurrender', 'shotguns', 'smoke', 'snipers', 'spread']);
-    expect([...RETIRED].sort()).toEqual([
-      'baitPickups', 'barricades', 'claymores', 'dangerClose', 'deadMan', 'decoys', 'falseChatter', 'falseSurrender', 'jammers',
-      'mines', 'mortars', 'playDead', 'radioJammer', 'radioSilence', 'riggedCasualties', 'riggedCorpses', 'riggedPickups',
-      'riggedRooms', 'sacrifice', 'snares', 'tripwires',
-    ]);
+    expect(kept).toEqual(['helmets', 'manpads', 'noSurrender', 'shotguns', 'smoke', 'snipers', 'spread']);
+    expect([...RETIRED].sort()).toEqual(['cloakers', 'jammers', 'mortars', 'radioJammer', 'radioSilence', 'sappers']);
   });
 });

@@ -13,16 +13,16 @@ const RADIUS = 6;
 /** Seconds between new puffs. A cloud is a slow leak, not one big ball. */
 const EMIT_EVERY = 0.18;
 const COLOR = 0xa8b0b6;
-const GRAVITY = 22;
 /** Metres up from which the player counts as on the high ground. */
 const HIGH = 3;
 /** Seconds up there before a canister comes over. */
 const HIGH_FOR = 2.5;
+/** Seconds in one place before a sniper's round smokes it. */
+const STILL_FOR = 5;
 const THROW_REST = 16;
 const THROW_REACH = 32;
 
 const _a = new THREE.Vector3();
-const _v = new THREE.Vector3();
 
 interface Cloud {
   until: number;
@@ -50,15 +50,14 @@ export class Smoke {
   private next = 0;
   private highFor = 0;
   private restUntil = 0;
-  private pendingAt = -1;
-  private readonly pending = new THREE.Vector3();
+  /** Where a camper was last smoked, so he is not smoked again for sitting in it. */
+  private stillFor = 0;
 
   constructor(private readonly c: Commander) {}
 
   reset(): void {
     for (const k of this.clouds) k.until = 0;
-    this.highFor = this.restUntil = 0;
-    this.pendingAt = -1;
+    this.highFor = this.restUntil = this.stillFor = 0;
   }
 
   pop(at: THREE.Vector3): void {
@@ -95,10 +94,6 @@ export class Smoke {
     const { c } = this;
     const { w } = c;
     const now = w.now;
-    if (this.pendingAt >= 0 && now >= this.pendingAt) {
-      this.pendingAt = -1;
-      this.pop(this.pending);
-    }
     for (const k of this.clouds) {
       if (now >= k.until || now < k.emitAt) continue;
       k.emitAt = now + EMIT_EVERY;
@@ -108,42 +103,29 @@ export class Smoke {
       w.ctx.fx.smoke(_a, COLOR, rand(3, 4.5), 3.4);
     }
     // Co-op guest: the clouds are drawn; who throws the next canister is the host's business.
-    if (this.link?.guest || !c.has('smoke')) return;
+    if (this.link?.guest || !(c.here('smoke') || c.here('snipers'))) return;
     // Co-op host: any player up high draws the canister.
     this.mark.copy(w.player.position);
     if (this.link) for (const p of this.link.feet()) if (p.y > this.mark.y) this.mark.copy(p);
-    this.highFor = this.mark.y > HIGH ? this.highFor + dt : 0;
-    if (this.highFor >= HIGH_FOR && now >= this.restUntil) this.throwAtPlayer(now);
+    this.highFor = c.here('smoke') && this.mark.y > HIGH && !c.roofed ? this.highFor + dt : 0;
+    // The sniper team's round: whoever sits in one place has it filled for him, which is what the order said.
+    this.stillFor = c.here('snipers') && c.o.stillFor >= STILL_FOR ? this.stillFor + dt : 0;
+    if ((this.highFor >= HIGH_FOR || this.stillFor > 0) && now >= this.restUntil) this.throwAtPlayer(now);
   }
 
-  /** The nearest man who can throw that far lobs it at the foot of the deck. */
+  /** The nearest man who can throw that far does: you see his arm go back (thrower.ts). */
   private throwAtPlayer(now: number): void {
-    const { o, w } = this.c;
-    let best = null as (typeof o.soldiers)[number] | null;
-    let bestD2 = THROW_REACH * THROW_REACH;
-    for (const s of o.soldiers) {
-      if (!s.fighting || s.e.maim.arms === 0) continue;
-      const d2 = s.e.position.distanceToSquared(this.mark);
-      if (d2 >= bestD2) continue;
-      best = s;
-      bestD2 = d2;
-    }
-    if (!best) return;
-    this.restUntil = now + THROW_REST;
-    const e = best.e;
+    const { c } = this;
     _a.copy(this.mark);
-    if (!w.ctx.world.nav.nearest(_a, 8, _a)) return;
-    const flight = Math.min(1.5, Math.max(0.6, e.position.distanceTo(_a) / 14));
-    _v.set((_a.x - e.center.x) / flight, (_a.y - e.center.y) / flight + 0.5 * GRAVITY * flight, (_a.z - e.center.z) / flight);
-    w.ctx.combat.spawnProjectile({
-      origin: e.center, velocity: _v, kind: 'grenade', team: 'enemy', damage: 0, source: 'smoke', gravity: -GRAVITY, fuse: flight + 0.4, lifetime: flight + 1.4, trail: 'none',
-      explosion: { radius: 0.4, damage: 0, kind: 'grenade', scale: 0.2 },
-    });
-    w.ctx.audio.play('grenade_throw', { position: e.center, volume: 0.7 });
-    e.char.anim.play('throw', 0.9);
-    this.pendingAt = now + flight + 0.4;
-    this.pending.copy(_a);
-    this.c.radio('radio.smoke.out', best);
+    if (!c.w.ctx.world.nav.nearest(_a, 8, _a)) return;
+    const s = c.thrower.pick(_a, 5, THROW_REACH);
+    if (!s) {
+      this.restUntil = now + 1;
+      return;
+    }
+    this.restUntil = now + THROW_REST;
+    c.radio('radio.smoke.out', s);
+    c.thrower.start(s, _a, false, at => this.pop(at));
   }
 
   /** True when a cloud lies across this line. Five cylinders at most, so this is cheap enough to ask for every man. */

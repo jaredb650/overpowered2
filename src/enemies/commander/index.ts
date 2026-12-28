@@ -8,14 +8,18 @@
  *   director.ts     what comes next, and who turns up for it
  *   units.ts        men with a job and a post, not a squad leader
  *   posts.ts        where they stand
- *   mortars.ts      fire missions
- *   devices.ts      mines, wires, charges, beacons, tubes
- *   traps.ts        what gets laid where, between waves
+ *   mortars.ts      fire missions, and thrower.ts the men who throw the smoke for them
+ *   sappers.ts      who sets the traps, and where
+ *   jammerBox.ts    the man with the sonar jammer
+ *   cloakers.ts     the men you cannot see, cloakLook.ts how that looks, ambush.ts the room whose doors shut
+ *   devices.ts      mines, wires, charges, beacons, the jammer box, tubes
  *   jam.ts          what the sonar and the minimap may say
  *   smoke.ts, barricades.ts, props.ts, behaviours.ts   the rest of the kit
  *   person.ts       the end of a run
  *   orders.ts       on the radio mid-fight, directing men who visibly do as they are told
- *   lines.ts        every word, with its id, speaker and emotion
+ *   said.ts         his words in Endless Humans, the owner's own; lines.ts every other word
+ *
+ * The spec is docs/proposals/commander-2.md.
  *
  * The Outpost owns this and calls it at a handful of points. Off the contract none of it exists.
  */
@@ -39,36 +43,40 @@ import { soldierOf } from '../outpost/soldier';
 import type { Door } from '../outpost/squad';
 import { isUnderRoof } from '../outpost/overtime/strikes';
 import { ACCEPT_BREAK_SECONDS } from '../outpost/overtime/plan';
-import { ADAPTATIONS, FINAL_WAVE, phaseOf, TRICKS, type AdaptationId, type Phase, type TrickId } from './adaptations';
+import { ADAPTATIONS, adaptationDef, FINAL_WAVE, phaseOf, type AdaptationId, type Phase } from './adaptations';
+import { Ambush } from './ambush';
 import { Barricades } from './barricades';
 import { Books } from './books';
+import { Cloakers } from './cloakers';
+import { isCloaked, putCloak } from './cloakLook';
 import { Devices } from './devices';
-import { isDesperate, isFinal, pickAdaptation, plansFor, refit, tricksFrom, type SquadPlan } from './director';
+import { isDesperate, isFinal, pickAdaptation, plansFor, refit, teamsFor, type SquadPlan } from './director';
 import './events';
 import type { Briefing, StatusFlag } from './events';
 import { SonarJam } from './jam';
-import { NAMES, radioLine } from './lines';
+import { JammerBox } from './jammerBox';
+import { radioLine } from './lines';
 import { Mortars } from './mortars';
 import { RadioOrders } from './orders';
 import { Person } from './person';
 import { Posts } from './posts';
-import { GEAR_HEAVY, Props } from './props';
+import { GEAR_CLOAK, GEAR_CLOAK_STILL, GEAR_HEAVY, Props } from './props';
+import { FEINT, type OrderKey } from './said';
+import { Sappers } from './sappers';
 import { Smoke } from './smoke';
-import type { StyleTracker } from './tracker';
-import { Traps } from './traps';
+import { Thrower } from './thrower';
+import type { StyleTracker, Tally } from './tracker';
 import { unitOf, Units } from './units';
 import { bladeNotShot } from '../../weapons/bayonet';
 
 /** Seconds between looks at the player. A habit is not a frame-rate thing. */
 const WATCH_EVERY = 0.25;
-/** Seconds the box may hold the next wave for, at the most. */
-const BRIEFING_SECONDS = 14;
+/** Seconds the box may hold the next wave for, at the most: long enough for one of his rants to be heard out. E moves it along. */
+const BRIEFING_SECONDS = 42;
 /** After his death: long enough for his last words, the receipt and the Overtime handover, and the break an accepted Overtime starts with. */
 const RUN_OVER = ACCEPT_BREAK_SECONDS;
 /** Skipped, this is what is left of the break. */
 const AFTER_SKIP = 3;
-/** Men over the wave's strength a Commander may field. Past this, ordinary squads stay home. */
-const OVER_STRENGTH = 2;
 /** The player heard a voice. Seconds later, metres closer and within this of it: they went to look. */
 const FOLLOW_WINDOW = 7;
 const FOLLOW_MOVED = 5;
@@ -86,9 +94,9 @@ const BLAST_FLOOR = 18;
 const HELMET_MULT = 3;
 const HEAVY_HELMET_SCALE = 1.1;
 /** Answers that change how men already in the fight behave. Everything else arrives with a wave built round it. */
-const WORKS_IN_FIGHT: ReadonlySet<AdaptationId> = new Set<AdaptationId>(['spread', 'shotguns', 'smoke', 'helmets', 'noSurrender', 'falseSurrender', 'radioSilence']);
+const WORKS_IN_FIGHT: ReadonlySet<AdaptationId> = new Set<AdaptationId>(['spread', 'shotguns', 'helmets', 'noSurrender', 'radioSilence']);
 /** Answers that take something out of the game for everybody, and the rounds they last. */
-const WEARS_OFF: ReadonlySet<AdaptationId> = new Set<AdaptationId>(['noSurrender', 'falseSurrender', 'radioSilence']);
+const WEARS_OFF: ReadonlySet<AdaptationId> = new Set<AdaptationId>(['noSurrender', 'radioSilence']);
 const HOLDS = 2;
 /** Metres of clear air over a man that count as the open sky. */
 const SKY_LOOK = 60;
@@ -103,7 +111,7 @@ interface Shooter {
 }
 
 /** What hurt a player that the Commander put there, by the damage's source: a guest's hurt is told with it (`learn`). */
-const HIS: ReadonlySet<string> = new Set(['mortar', 'mine', 'tripwire', 'claymore', 'snare', 'rigged', 'deadman', 'casualty', 'falseSurrender', 'sniper']);
+const HIS: ReadonlySet<string> = new Set(['mortar', 'mine', 'tripwire', 'rigged', 'sniper']);
 
 export class Commander {
   /** What every player did (books.ts). Alone it is the one notebook, `tracker`. */
@@ -115,7 +123,11 @@ export class Commander {
   readonly units: Units;
   readonly jam: SonarJam;
   readonly smoke: Smoke;
-  readonly traps: Traps;
+  readonly sappers: Sappers;
+  readonly jammer: JammerBox;
+  readonly cloakers: Cloakers;
+  readonly ambush: Ambush;
+  readonly thrower: Thrower;
   readonly barricades: Barricades;
   readonly person: Person;
   readonly props: Props;
@@ -124,7 +136,13 @@ export class Commander {
   /** In the order they were fielded. Nothing leaves this list during a run. */
   readonly fielded: AdaptationId[] = [];
   private readonly have = new Set<AdaptationId>();
-  private readonly tricks = new Set<TrickId>();
+  /** The teams on the field this round, and when each last came and how often (director.ts `teamsFor`). */
+  private teams: AdaptationId[] = [];
+  private readonly came = new Map<AdaptationId, { wave: number; times: number }>();
+  /** The new answer of this round, or the one whose turn it is. */
+  private lead: AdaptationId | null = null;
+  /** Seconds his page takes to say, from the box (`commander:speaking`). */
+  private speaking = 0;
   /** What a blast about to go off is, so the damage event can be pinned on it. */
   private cause: string | null = null;
   private readonly flags = new Map<StatusFlag, boolean>();
@@ -132,8 +150,6 @@ export class Commander {
   private wave = 0;
   private mapReady = false;
   private forcedDone = false;
-  private nameAt = 0;
-  private readonly names = new WeakMap<Soldier, string>();
   private readonly backedOffAt = new WeakMap<Soldier, number>();
   /** Men whose helmet is the heavy one (`thicken`). By body: a pooled body loses it at the gate (`onSpawn`). */
   private readonly heavy = new WeakSet<object>();
@@ -164,7 +180,11 @@ export class Commander {
     this.units = new Units(this);
     this.jam = new SonarJam(this);
     this.smoke = new Smoke(this);
-    this.traps = new Traps(this);
+    this.sappers = new Sappers(this);
+    this.jammer = new JammerBox(this);
+    this.cloakers = new Cloakers(this);
+    this.ambush = new Ambush(this);
+    this.thrower = new Thrower(this);
     this.barricades = new Barricades(this);
     this.person = new Person(this);
     this.posts = new Posts(this);
@@ -184,17 +204,23 @@ export class Commander {
     events.on('weapon:fired', f => {
       // A bayonet's stab or charge is not a shot (weapons/bayonet.ts).
       if (bladeNotShot(f)) return;
-      this.tracker.shot(f.weapon, f.origin.x, f.origin.z);
+      this.tracker.shot(f.weapon);
       // A blade or a club reaches nothing, and a rocket or a Quiver missile arrives as a blast, not along the crosshair.
       if (!isMelee(f.weapon) && f.weapon !== 'rocket' && f.weapon !== 'quiver') this.devices.onShot(f.origin, f.dir);
     });
     events.on('enemy:killed', k => this.onKilled(k));
     events.on('enemy:severed', () => { this.book().round.limbs++; });
-    events.on('enemy:executed', () => { this.book().round.executions++; });
+    events.on('enemy:executed', () => this.book().shotPrisoner());
+    events.on('prisoner:secured', () => { this.book().round.captured++; });
+    // His line about his radio, and how long the page takes, from the box (ui/commander). He only says what he then does.
+    events.on('commander:speaking', e => {
+      this.speaking = e.seconds;
+      if (e.ids.includes(FEINT)) this.orders.feint = true;
+    });
     events.on('sonar:ping', () => { this.tracker.round.pings++; });
     events.on('pickup:collected', p => {
-      this.tracker.round.pickups++;
-      this.traps.onPickup(p.kind, p.position);
+      this.tracker.pickup(p.kind);
+      this.sappers.onPickup(p.kind, p.position);
     });
     events.on('callin:used', c => this.onCallIn(c.id));
     // Co-op: a teammate's aircraft is answered as the host's own is.
@@ -217,7 +243,8 @@ export class Commander {
     });
     ctx.physics.radialListeners.add((center, radius, strength) => {
       if (strength < BLAST_FLOOR) return;
-      this.devices.onBlast(center, radius);
+      const ours = !this.cause && ctx.combat.blasting === 'player';
+      this.devices.onBlast(center, radius, ours);
       this.barricades.onBlast(center, radius);
     });
   }
@@ -235,20 +262,26 @@ export class Commander {
     this.mortars.reset();
     this.jam.reset();
     this.smoke.reset();
-    this.traps.reset();
+    this.sappers.reset();
+    this.jammer.reset();
+    this.cloakers.reset();
+    this.ambush.reset();
+    this.thrower.reset();
     this.barricades.reset();
     this.person.reset();
     this.orders.reset();
     this.have.clear();
     this.until.clear();
     this.lapsed.clear();
-    this.tricks.clear();
+    this.teams = [];
+    this.came.clear();
+    this.lead = null;
+    this.speaking = 0;
     this.fielded.length = 0;
     this.flags.clear();
     this.cause = null;
     this.watchAt = 0;
     this.wave = 0;
-    this.nameAt = 0;
     this.heardUntil = 0;
     this.lockAt = -1;
     this.lockFor = null;
@@ -273,8 +306,14 @@ export class Commander {
     return this.have.has(id);
   }
 
-  hasTrick(id: TrickId): boolean {
-    return this.tricks.has(id);
+  /** Fielded, and his men for it came this round. */
+  here(id: AdaptationId): boolean {
+    return this.teams.includes(id);
+  }
+
+  /** Rounds his jammer man has come in. */
+  get jammerRounds(): number {
+    return this.came.get('jammers')?.times ?? 0;
   }
 
   /** The call-in uplink is down. Progression reads this. */
@@ -291,30 +330,37 @@ export class Commander {
     if (this.disabled) return base;
     this.wave = wave;
     this.applyForced();
-    for (const t of TRICKS) if (t.from <= wave) this.tricks.add(t.id);
     refit(base, this.have, wave);
     // His refit may have given away the medic's seat (outpost/variants/roster.ts): 1 rolls no second chance of a gunner for a Brute.
     base = base.map(s => arrange(s, wave, MAX_SQUAD, () => 1, true));
-    const plans = plansFor(wave, this.have, this.tricks);
-    let men = 0;
-    for (const p of plans) men += p.members.length;
-    const room = waveStrength(wave) + OVER_STRENGTH - men;
+    this.sendTeams(wave);
+    const plans = plansFor(this.teams);
+    // His teams come on top of the wave (they used to come out of it, and half of a late one stood about at posts). An ordinary squad
+    // opens the round, then a team after each, so the fight is on before the special men walk in; only the sappers go first.
     const squads: EnemyId[][] = [];
     const table: (SquadPlan | null)[] = [];
-    for (const p of plans) {
-      squads.push([...p.members]);
-      table.push(p);
-    }
-    let kept = 0;
+    const send = (members: readonly EnemyId[], plan: SquadPlan | null): void => {
+      squads.push([...members].slice(0, MAX_SQUAD));
+      table.push(plan);
+    };
+    const first = plans.filter(p => p.jobs[0] === 'sapper');
+    const rest = plans.filter(p => p.jobs[0] !== 'sapper');
+    for (const p of first) send(p.members, p);
     for (const squad of base) {
-      // One ordinary squad always comes. Men with posts are no use with nobody to fight for them.
-      if (kept > 0 && kept + squad.length > room) continue;
-      kept += squad.length;
-      squads.push(squad.slice(0, MAX_SQUAD));
-      table.push(null);
+      send(squad, null);
+      const p = rest.shift();
+      if (p) send(p.members, p);
     }
+    for (const p of rest) send(p.members, p);
     this.units.setPlans(table);
     return squads;
+  }
+
+  /** Who comes this round: the new answer, and up to two of the old ones that have waited longest. */
+  private sendTeams(wave: number): void {
+    this.teams = teamsFor(this.fielded, this.lead, this.came);
+    for (const id of this.teams) this.came.set(id, { wave, times: (this.came.get(id)?.times ?? 0) + 1 });
+    this.lead = null;
   }
 
   onSquadFormed(index: number): void {
@@ -326,9 +372,10 @@ export class Commander {
   onWaveStart(): void {
     if (this.disabled) return;
     const { o } = this;
-    if (this.has('mortars') || this.hasTrick('sacrifice') || this.hasTrick('dangerClose')) this.mortars.chooseSite();
-    const phases: Phase[] = ['contact', 'adaptation', 'desperation', 'lastStand'];
-    this.traps.layout(phases.indexOf(this.phase));
+    this.sappers.sweep();
+    if (this.here('sappers')) this.sappers.orders(this.wave);
+    if (this.here('mortars')) this.mortars.chooseSite();
+    if (this.here('cloakers')) this.ambush.prepare();
     if (isFinal(this.wave)) this.person.arm();
     if (this.has('radioSilence') && !this.lapsed.has('radioSilence')) o.doctrine.radioSilence = true;
   }
@@ -351,7 +398,7 @@ export class Commander {
     }
     const { doctrine } = this.o;
     if (this.lapsed.has('radioSilence')) doctrine.radioSilence = false;
-    if (!this.holds('noSurrender') && !this.holds('falseSurrender') && (this.lapsed.has('noSurrender') || this.lapsed.has('falseSurrender'))) doctrine.surrender = true;
+    if (this.lapsed.has('noSurrender')) doctrine.surrender = true;
   }
 
   /**
@@ -366,16 +413,19 @@ export class Commander {
     // Co-op: every player's round is closed, and a player who has left takes their habits along.
     const crowd = this.o.crowd?.players();
     if (crowd) this.books.keep(new Set(crowd.map(p => p.id)));
-    let report = this.books.closeRound(wave);
+    let report = this.books.closeRound(wave, ACTIVE.map);
     const next = wave + 1;
     if (!inFight) this.wearOff(wave);
+    // Nothing of the last round's is left lying about.
+    this.sappers.sweep();
+    this.barricades.reset();
+    this.jammer.reset();
     let adaptation: AdaptationId | null = null;
-    const tricks = inFight ? [] : tricksFrom(next);
-    for (const t of tricks) this.tricks.add(t);
     if (next <= FINAL_WAVE) {
       adaptation = pickAdaptation(this.books.habits(), inFight ? new Set([...this.have, ...NEEDS_A_WAVE]) : this.have, next);
       if (adaptation) this.adopt(adaptation);
     }
+    const order = this.orderFor(adaptation, next, inFight);
     // Co-op: the box quotes the round of the player whose habit he is answering, so every number in it is true of someone.
     if (crowd && adaptation) {
       const habit = ADAPTATIONS.find(a => a.id === adaptation)?.habit;
@@ -383,10 +433,29 @@ export class Commander {
       report = this.books.report(lead) ?? report;
     }
     this.lastRoom = report.room;
-    const seconds = clamp(base + 5, base, BRIEFING_SECONDS);
-    const briefing: Briefing = { wave, next, phase: phaseOf(next), report, adaptation, tricks, fielded: this.fielded, seconds };
+    const seconds = base + 5;
+    const briefing: Briefing = { wave, next, phase: phaseOf(next), report, adaptation, order, fielded: this.fielded, seconds };
+    this.speaking = 0;
     this.w.ctx.events.emit('commander:briefing', briefing);
-    return seconds;
+    // The box says how long its pages are as it opens them: the break waits for him to finish.
+    return clamp(this.speaking + 2, seconds, Math.max(seconds, BRIEFING_SECONDS));
+  }
+
+  /**
+   * The order the player overhears: the new answer's, or with nothing new, that of the team whose turn it is to come again. So he is never
+   * heard giving an order nobody carries out.
+   */
+  private orderFor(adaptation: AdaptationId | null, next: number, inFight: boolean): OrderKey | null {
+    this.lead = adaptation && adaptationDef(adaptation).team ? adaptation : null;
+    if (inFight) return adaptation;
+    let id = adaptation;
+    if (!id && next <= FINAL_WAVE) {
+      id = teamsFor(this.fielded, null, this.came)[0] ?? null;
+      this.lead = id;
+    }
+    // With doors to shut he says so. Whether there is a room for it is settled when the round opens, and until then he means it.
+    if (id === 'cloakers' && this.ambush.allowed && this.ambush.survey().length > 0) return 'ambush';
+    return id;
   }
 
   /** Puts an answer into play, for good. */
@@ -408,7 +477,6 @@ export class Commander {
         doctrine.flankAngle = 130;
         break;
       case 'noSurrender':
-      case 'falseSurrender':
         doctrine.surrender = false;
         break;
       case 'radioSilence':
@@ -424,7 +492,10 @@ export class Commander {
     if (this.forcedDone) return;
     this.forcedDone = true;
     const asked = FLAGS?.get('cmd');
-    if (asked) for (const id of asked.split(',')) if (ADAPTATIONS.some(a => a.id === id)) this.adopt(id as AdaptationId);
+    if (asked) for (const id of asked.split(',')) if (ADAPTATIONS.some(a => a.id === id)) {
+      this.adopt(id as AdaptationId);
+      this.lead ??= adaptationDef(id as AdaptationId).team ? id as AdaptationId : null;
+    }
   }
 
   /** The wave a dev flag asked to start on, or 0. */
@@ -440,14 +511,12 @@ export class Commander {
     if (this.disabled) return;
     this.props.strip(s.e.char);
     this.heavy.delete(s.e);
+    putCloak(s.e.char, false);
     if (!s.elite) this.units.onSpawn(s);
     this.backedOffAt.delete(s);
-    this.names.delete(s);
     // An Elite Trooper takes nothing of his (outpost/elite): only what the pooled body and record held before comes off.
     // Left on, a heavy-helmet man's body told a guest to triple the next Elite's helmet plate.
     if (s.elite) return;
-    // Every squad's first man has a name, so that the box has someone to mourn.
-    if (s.seat === 1 && !s.squad.directed) this.names.set(s, NAMES[this.nameAt++ % NAMES.length]!);
     // Co-op guest: this is a copy of the host's man. What he wears is the host's word (`wear`): this page's own roll of his
     // rank, and its own Commander, who fields nothing, would dress him wrongly.
     if (isGuest(this.w.ctx)) return;
@@ -455,7 +524,6 @@ export class Commander {
     // Rank has to read at 30 m, and all a man has at 30 m is a silhouette. A visor is a man to take seriously.
     // Not over a subtype's own mask or helmet: that says who he is already.
     else if (s.rank === 'elite' && !s.variant) this.props.fit(s.e.char, 'visor');
-    if (!unitOf(s)) this.traps.arm(s);
   }
 
   private heavyHelmet(s: Soldier): void {
@@ -484,29 +552,21 @@ export class Commander {
    * vest, the visor, the thick helmet) was missing or on the wrong man on a guest's screen.
    */
   gearOf(s: Soldier): number {
-    return this.props.mask(s.e.char) | (this.heavy.has(s.e) ? GEAR_HEAVY : 0);
+    return this.props.mask(s.e.char) | (this.heavy.has(s.e) ? GEAR_HEAVY : 0)
+      | (isCloaked(s.e.char) ? GEAR_CLOAK | (this.cloakers.unseen(s) ? GEAR_CLOAK_STILL : 0) : 0);
   }
 
   /** Co-op guest: the host's word on what this copy wears. */
   wear(s: Soldier, gear: number): void {
     this.props.dress(s.e.char, gear & (GEAR_HEAVY - 1));
     if ((gear & GEAR_HEAVY) !== 0 && !this.heavy.has(s.e)) this.thicken(s);
+    putCloak(s.e.char, (gear & GEAR_CLOAK) !== 0, (gear & GEAR_CLOAK_STILL) !== 0);
   }
 
   onDetach(s: Soldier): void {
     if (this.disabled) return;
-    const u = unitOf(s);
-    if (!s.e.alive && s.fate !== 'flee') {
-      if (u?.kind === 'casualty') this.units.casualtyShot(s);
-      this.traps.onDead(s);
-    }
+    putCloak(s.e.char, false);
     this.units.drop(s);
-  }
-
-  /** A broken man is about to drop his gun. True if the Commander has other plans for him. */
-  feign(s: Soldier): boolean {
-    if (this.disabled) return false;
-    return this.has('falseSurrender') && this.units.feignFor(s, 0.18);
   }
 
   private onKilled(k: KillEvent): void {
@@ -514,17 +574,15 @@ export class Commander {
     const source = k.damage.source;
     // Co-op: whoever's kill it is, it goes in their notebook (the host applies a guest's claim as that guest).
     const book = this.book();
+    this.ambush.onDeath(k.enemy.position);
     if (GIFT_SOURCES.test(source)) {
       book.round.gifts++;
       this.w.ctx.events.emit('commander:gift', { position: k.enemy.position, cause: source });
       return;
     }
     book.kill(source, k.distance, k.headshot);
-    this.traps.onKilled(k);
-    if (!s) return;
-    const name = this.names.get(s);
-    if (name) book.named(name);
-    if (s.patient) book.round.rescuersKilled++;
+    this.sappers.onKilled(k);
+    if (s?.patient) book.round.rescuersKilled++;
   }
 
   /** The notebook of whoever did what is happening now: the guest whose claim the host is applying, else the host's own. */
@@ -552,14 +610,14 @@ export class Commander {
     const book = this.bookOf(who);
     switch (note.kind) {
       case 'shots':
-        for (let i = 0; i < note.n; i++) book.shot(note.what, note.at.x, note.at.z);
+        for (let i = 0; i < note.n; i++) book.shot(note.what);
         break;
       case 'ping':
         book.round.pings++;
         break;
       case 'pickup':
-        book.round.pickups++;
-        this.traps.onPickup(note.what as never, note.at);
+        book.pickup(note.what);
+        this.sappers.onPickup(note.what as never, note.at);
         break;
       case 'hurt':
         book.round.damageTaken += note.n;
@@ -614,7 +672,9 @@ export class Commander {
   private onCallIn(id: CallInId, slot = -1): void {
     // Co-op: a teammate's call-in goes in the teammate's notebook.
     const caller = slot >= 0 ? this.o.crowd?.bySlot(slot) : null;
-    (caller ? this.bookOf(caller) : this.tracker).round.callIns++;
+    const { round } = caller ? this.bookOf(caller) : this.tracker;
+    round.callIns++;
+    if (AIRCRAFT.has(id)) round.planes++;
     if (!AIRCRAFT.has(id) || this.units.count('manpads') === 0) return;
     this.lockAt = this.w.now + LOCK_SECONDS;
     this.lockFor = id;
@@ -662,42 +722,6 @@ export class Commander {
     }
   }
 
-  /** Too many men standing too close to the player, and a voice on the radio deciding that is acceptable. */
-  private dangerClose(): void {
-    const { o, w } = this;
-    if (!this.hasTrick('dangerClose') || !this.mortars.manned || this.mortars.busy) return;
-    let close: Soldier | null = null;
-    let near = 0;
-    let on = w.player.position;
-    const crowd = o.crowd?.players();
-    if (!crowd) {
-      for (const s of o.soldiers) {
-        if (!s.fighting || s.e.dist > 8) continue;
-        near++;
-        close = s;
-      }
-    } else {
-      // Co-op: the men crowding one player are that player's problem. One call, on whoever has the most of them.
-      for (const p of crowd) {
-        if (!p.player.alive) continue;
-        let count = 0;
-        let last: Soldier | null = null;
-        for (const s of o.soldiers) {
-          if (!s.fighting || s.e.quarry !== p.player || s.e.dist > 8) continue;
-          count++;
-          last = s;
-        }
-        if (count <= near) continue;
-        near = count;
-        close = last;
-        on = p.player.position;
-      }
-    }
-    if (near < 3 || !close) return;
-    if (!this.mortars.call(on, 'mortar', 5)) return;
-    this.radio('radio.dangerClose', close);
-  }
-
   // -------------------------------------------------------------------------------------------
   // Frame
   // -------------------------------------------------------------------------------------------
@@ -715,7 +739,10 @@ export class Commander {
     this.devices.update();
     this.jam.update();
     this.smoke.update(dt);
-    this.traps.update();
+    this.sappers.update();
+    this.thrower.update();
+    this.cloakers.update(now);
+    this.ambush.update(now);
     this.barricades.update(dt);
     this.person.update();
     this.orders.update(now);
@@ -739,7 +766,6 @@ export class Commander {
     }
     this.watchEars();
     this.keepAway(now);
-    this.dangerClose();
     this.status('uplink', this.callInDelay > 0);
   }
 
@@ -762,6 +788,11 @@ export class Commander {
     this.cause = cause;
     victim.takeDamage({ amount, from, type: 'crush', source: cause });
     this.cause = null;
+  }
+
+  /** Something of his the player broke or got out of, for what he says after the round. */
+  noted(what: keyof Tally, n = 1): void {
+    this.book().round[what] += n;
   }
 
   /** A line from lines.ts over the squad radio. */
@@ -832,7 +863,7 @@ export class Commander {
     for (const u of this.units.list) count[u.kind] = (count[u.kind] ?? 0) + 1;
     const devices: Record<string, number> = {};
     for (const d of this.devices.live) devices[d.kind] = (devices[d.kind] ?? 0) + 1;
-    return { wave: this.wave, phase: this.phase, fielded: [...this.fielded], tricks: [...this.tricks], units: count, devices, mortar: this.mortars.stage, missions: this.mortars.missions, jammed: this.jam.jammed };
+    return { wave: this.wave, traps: { set: this.sappers.set, asked: this.sappers.asked }, ambush: this.ambush.state, phase: this.phase, fielded: [...this.fielded], teams: [...this.teams], units: count, devices, mortar: this.mortars.stage, missions: this.mortars.missions, jammed: this.jam.jammed, cloaked: this.cloakers.cloaks.filter(k => k.on).length };
   }
 }
 

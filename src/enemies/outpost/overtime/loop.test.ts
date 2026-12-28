@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../../../core/math';
-import { ADAPTATIONS, FINAL_WAVE, TRICKS, type AdaptationId, type TrickId } from '../../commander/adaptations';
+import { ADAPTATIONS, FINAL_WAVE, type AdaptationId } from '../../commander/adaptations';
 import { plansFor } from '../../commander/director';
 import { waveScale } from '../../data';
 import { fireRules, MIN_SQUAD } from '../doctrine';
@@ -21,14 +21,13 @@ import { seatsOf } from './compose';
 
 const ROUNDS = [11, 12, 13, 14, 15, 17, 18, 20, 24, 25, 26, 30, 34, 40];
 const ALL_HAVE = new Set<AdaptationId>(ADAPTATIONS.map(a => a.id));
-const ALL_TRICKS = new Set<TrickId>(TRICKS.map(t => t.id));
 
 describe('composing an Overtime round', () => {
   it('brings exactly the table\'s men, in squads of three up to the round\'s biggest', () => {
     for (const n of ROUNDS) {
       for (let seed = 1; seed <= 20; seed++) {
         const r = overtimeRound(n);
-        const w = composeOvertimeRound(r, { roll: mulberry32(seed), have: ALL_HAVE, tricks: ALL_TRICKS });
+        const w = composeOvertimeRound(r, { roll: mulberry32(seed), have: ALL_HAVE });
         let men = 0;
         for (const s of w.squads) {
           men += s.members.length;
@@ -98,7 +97,7 @@ describe('composing an Overtime round', () => {
 
   it('keeps only what his men learned: no retired team, kept teams by gate, shotgun pairs and no burner', () => {
     for (const n of [11, 20, 30]) {
-      const w = composeOvertimeRound(overtimeRound(n), { roll: mulberry32(n), have: ALL_HAVE, tricks: ALL_TRICKS });
+      const w = composeOvertimeRound(overtimeRound(n), { roll: mulberry32(n), have: ALL_HAVE });
       for (const s of w.squads) {
         expect(s.members).not.toContain('burner');
         if (!s.plan) continue;
@@ -107,7 +106,7 @@ describe('composing an Overtime round', () => {
       }
       expect(w.squads.some(s => s.plan?.jobs[0] === 'manpads')).toBe(true);
       // Shotgun pairs: the kept `shotguns` answer swaps up to two rifles (never the first seat) for shotguns in every regular squad.
-      const plain = composeOvertimeRound(overtimeRound(n), { roll: mulberry32(n), have: new Set([...ALL_HAVE].filter(a => a !== 'shotguns')), tricks: ALL_TRICKS });
+      const plain = composeOvertimeRound(overtimeRound(n), { roll: mulberry32(n), have: new Set([...ALL_HAVE].filter(a => a !== 'shotguns')) });
       expect(plain.squads.length).toBe(w.squads.length);
       for (let i = 0; i < w.squads.length; i++) {
         const before = plain.squads[i]!.members;
@@ -118,14 +117,13 @@ describe('composing an Overtime round', () => {
     }
   });
 
-  it('every unit job a retired answer or trick would field is on the retired list', () => {
+  it('every unit job a retired answer would field is on the retired list', () => {
     const retiredHave = new Set<AdaptationId>(ADAPTATIONS.map(a => a.id).filter(id => AFTER_ROUND_10[id] === 'retire'));
-    const retiredTricks = new Set<TrickId>(TRICKS.map(t => t.id).filter(id => AFTER_ROUND_10[id] === 'retire'));
-    const keptJobs = new Set(plansFor(12, keptOf(ALL_HAVE), keptOf(ALL_TRICKS)).flatMap(p => p.jobs));
-    for (const p of plansFor(12, retiredHave, retiredTricks)) for (const job of p.jobs) if (!keptJobs.has(job)) expect(RETIRED_JOBS.has(job), job).toBe(true);
-    expect(RETIRED).toContain('playDead');
-    expect(RETIRED).toContain('falseSurrender');
-    expect(RETIRED).toHaveLength(21);
+    const keptJobs = new Set(plansFor(keptOf(ALL_HAVE)).flatMap(p => p.jobs));
+    for (const p of plansFor(retiredHave)) for (const job of p.jobs) if (!keptJobs.has(job)) expect(RETIRED_JOBS.has(job), job).toBe(true);
+    expect(RETIRED).toContain('sappers');
+    expect(RETIRED).toContain('cloakers');
+    expect(RETIRED).toHaveLength(6);
   });
 });
 
@@ -352,45 +350,40 @@ describe('fix pass (Fable review)', () => {
 
 describe('retireCommander', () => {
   /** The parts of the Commander and the Outpost the retirement touches, standing in, with a record of what was cleared. */
-  function fake(fielded: readonly (AdaptationId | TrickId)[]) {
+  function fake(fielded: readonly AdaptationId[]) {
     const cleared: string[] = [];
     const have = new Set<string>(fielded.filter(id => ADAPTATIONS.some(a => a.id === id)));
-    const tricks = new Set<string>(fielded.filter(id => TRICKS.some(t => t.id === id)));
     const units = { list: [] as { kind: string; s: object }[], drop(s: object) { this.list = this.list.filter(u => u.s !== s); }, setPlans(p: unknown[]) { cleared.push(`plans:${p.length}`); } };
-    for (const kind of ['spotter', 'mortar', 'manpads', 'hider', 'possum', 'feign', 'sniper']) units.list.push({ kind, s: { kind } });
+    for (const kind of ['spotter', 'mortar', 'manpads', 'sapper', 'cloaker', 'jammer', 'sniper']) units.list.push({ kind, s: { kind } });
     const part = (name: string) => ({ reset: () => cleared.push(name), clear: () => cleared.push(name) });
     const orders = { ...part('orders'), nextAt: 0 };
     const c = {
-      have, tricks, units, orders, devices: part('devices'), traps: part('traps'), barricades: part('barricades'), mortars: part('mortars'), jam: part('jam'),
-      has: (id: string) => have.has(id), holds: (id: string) => have.has(id), hasTrick: (id: string) => tricks.has(id),
+      have, units, orders, teams: [] as string[], devices: part('devices'), sappers: part('sappers'), jammer: part('jammer'), cloakers: part('cloakers'), ambush: part('ambush'), thrower: part('thrower'), barricades: part('barricades'), mortars: part('mortars'), jam: part('jam'),
+      has: (id: string) => have.has(id), holds: (id: string) => have.has(id),
     };
-    const o = { doctrine: { radioSilence: fielded.includes('radioSilence'), surrender: !(fielded.includes('noSurrender') || fielded.includes('falseSurrender')) } };
+    const o = { doctrine: { radioSilence: fielded.includes('radioSilence'), surrender: !fielded.includes('noSurrender') } };
     return { c, o, cleared, orders, units };
   }
 
-  it('retires the 21, keeps the 9, clears everything he laid and stops his orders', () => {
-    const all = [...ADAPTATIONS.map(a => a.id), ...TRICKS.map(t => t.id)].filter(id => id !== 'noSurrender');
+  it('retires the 6, keeps the 7, clears everything he laid and stops his orders', () => {
+    const all = ADAPTATIONS.map(a => a.id).filter(id => id !== 'noSurrender');
     const { c, o, cleared, orders, units } = fake(all);
     const out = retireCommander(c as unknown as Commander, o as unknown as Outpost);
-    expect(out).toHaveLength(21);
-    for (const id of RETIRED) {
-      expect(c.has(id), id).toBe(false);
-      expect(c.hasTrick(id), id).toBe(false);
-    }
-    for (const id of ['snipers', 'hiders', 'crossfire', 'smoke', 'spread', 'shotguns', 'manpads', 'helmets'] as const) expect(c.has(id), id).toBe(true);
-    for (const part of ['devices', 'traps', 'barricades', 'mortars', 'jam', 'orders']) expect(cleared, part).toContain(part);
+    expect(out).toHaveLength(6);
+    for (const id of RETIRED) expect(c.has(id), id).toBe(false);
+    for (const id of ['snipers', 'smoke', 'spread', 'shotguns', 'manpads', 'helmets'] as const) expect(c.has(id), id).toBe(true);
+    for (const part of ['devices', 'sappers', 'jammer', 'cloakers', 'ambush', 'thrower', 'barricades', 'mortars', 'jam', 'orders']) expect(cleared, part).toContain(part);
     expect(orders.nextAt).toBe(Infinity);
-    expect(units.list.map(u => u.kind).sort()).toEqual(['hider', 'manpads', 'sniper']);
+    expect(units.list.map(u => u.kind).sort()).toEqual(['manpads', 'sniper']);
     expect(o.doctrine.radioSilence).toBe(false);
-    // His ordered false surrender is gone, so surrender is back on.
     expect(o.doctrine.surrender).toBe(true);
   });
 
   it('leaves surrender off when he had turned it off for good (noSurrender stays)', () => {
-    const { c, o } = fake(['noSurrender', 'falseSurrender', 'mines']);
+    const { c, o } = fake(['noSurrender', 'sappers']);
     retireCommander(c as unknown as Commander, o as unknown as Outpost);
     expect(c.has('noSurrender')).toBe(true);
-    expect(c.has('falseSurrender')).toBe(false);
+    expect(c.has('sappers')).toBe(false);
     expect(o.doctrine.surrender).toBe(false);
   });
 });

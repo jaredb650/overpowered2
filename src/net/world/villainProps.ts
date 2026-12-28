@@ -1,6 +1,6 @@
 /**
- * The villain's props are real for everyone (enemies/commander/): his devices (mines, tripwires, claymores, snares, beacons,
- * charges, mortar tubes), the steel shutters he drops across doors, and his smoke. They are the host's: laid, lit, tripped and
+ * The villain's props are real for everyone (enemies/commander/): his devices (mines, tripwires, beacons, charges,
+ * the jammer box, mortar tubes), the steel shutters he drops across doors, and his smoke. They are the host's: laid, lit, tripped and
  * blown there, by and under any player. A guest draws each one where the host put it, with the same blink and tick, and its
  * shutters are real colliders; a guest's round on a device is sent to the host, which decides what it did. A player who arrives
  * late gets everything standing.
@@ -15,7 +15,7 @@ import { validVec, type Vec } from './wire';
 
 /** One device on the wire: [id, kind index, x, y, z, end x, end y, end z, facing x, facing z, model yaw, fuse left or -1]. */
 type DeviceRow = number[];
-/** One doorway on the wire: [x, z, dx, dz, width, floor]. */
+/** One doorway on the wire: [x, z, dx, dz, width, floor, height]. */
 type DoorRow = number[];
 
 export type VillainPropsEvent =
@@ -23,14 +23,14 @@ export type VillainPropsEvent =
   | { t: 'dev'; add?: DeviceRow[]; lit?: [number, number]; gone?: [number, number]; full?: boolean }
   /** Guest to host: my round found device `id`. */
   | { t: 'devshot'; id: number }
-  /** Host to one guest: a cable took your legs at `at`. The stop is yours to feel; the hurt comes as `hurt`. */
-  | { t: 'snared'; at: Vec }
+  /** Host to one guest: you dealt with a trap at `at` before it did its work. Your own game pays you. */
+  | { t: 'defused'; at: Vec; kind: number }
   /** Host: a shutter came down across a doorway (`put`, `settled` when it fell before you arrived) or went (`take`, `blown`). */
   | { t: 'shutter'; put?: DoorRow; settled?: boolean; take?: DoorRow; blown?: boolean }
   /** Host: a smoke cloud at `at` with `left` seconds to run. */
   | { t: 'smoke'; at: Vec; left: number };
 
-const KINDS: readonly DeviceKind[] = ['mine', 'tripwire', 'claymore', 'snare', 'beacon', 'charge', 'tube'];
+const KINDS: readonly DeviceKind[] = ['mine', 'tripwire', 'beacon', 'charge', 'tube', 'jammer'];
 /** A guest's rounds on devices a second, and how far from its body a shot may start. */
 const SHOTS_PER_SECOND = 30;
 const SHOT_RANGE = 400;
@@ -50,13 +50,12 @@ export class VillainProps implements WorldModule {
     const { router } = w;
     router.guest('dev', value => this.devIn(value));
     router.host('devshot', (value, from, now) => this.shotIn(value.id, from, now));
-    router.guest('snared', value => {
-      // The same stop the host's own player gets (devices.ts `stop`); the damage is the host's `hurt`.
-      if (!validVec(value.at) || !this.find()) return;
-      const { ctx } = this.w;
-      ctx.camera.addTrauma(0.6);
-      ctx.player.push(ctx.player.velocity.clone().multiplyScalar(-0.85));
-      ctx.audio.play('metal_clang', { position: new THREE.Vector3(...value.at), pitch: 0.7 });
+    router.guest('defused', value => {
+      const kind = KINDS[value.kind];
+      if (validVec(value.at) && kind) this.w.ctx.events.emit('commander:defused', { position: new THREE.Vector3(...value.at), kind, by: null });
+    });
+    if (w.hosting) w.listen('commander:defused', e => {
+      if (e.by && e.by !== w.session.lobby.you && w.ready) w.send({ t: 'defused', at: e.position.toArray() as Vec, kind: KINDS.indexOf(e.kind) }, e.by);
     });
     router.guest('shutter', value => this.shutterIn(value));
     router.guest('smoke', value => {
@@ -80,12 +79,11 @@ export class VillainProps implements WorldModule {
       shot: d => { if (guest && w.ready) w.send({ t: 'devshot', id: d.id }); },
       walkers: () => this.everyone(),
     };
-    const door = (d: Doorway, floor: number): DoorRow => [d.x, d.z, d.dx, d.dz, d.w, floor];
+    const door = (d: Doorway, floor: number): DoorRow => [d.x, d.z, d.dx, d.dz, d.w, floor, d.h ?? 0];
     commander.barricades.link = {
       guest,
       dropped: (d, floor) => { if (!guest && w.ready) w.send({ t: 'shutter', put: door(d, floor) }); },
       gone: (d, blown) => { if (!guest && w.ready) w.send({ t: 'shutter', take: door(d, 0), blown }); },
-      feet: () => this.everyone().map(p => p.position),
     };
     commander.smoke.link = {
       guest,
@@ -95,31 +93,23 @@ export class VillainProps implements WorldModule {
     return this.parts;
   }
 
-  /** Host: every living player as a device reads them. A remote player's snare is felt on their own screen. */
+  /** Host: every living player as a device reads them. */
   private everyone(): readonly Walker[] {
     const { list } = this;
     list.length = 0;
-    const you = this.w.session.lobby.you;
     for (const target of this.targeting.players()) {
       let walker = this.walkers.get(target.id);
-      if (!walker) this.walkers.set(target.id, walker = this.walker(target, target.id === you));
+      if (!walker) this.walkers.set(target.id, walker = this.walker(target));
       list.push(walker);
     }
     return list;
   }
 
-  private walker(target: PlayerTarget, own: boolean): Walker {
-    const { w } = this;
+  private walker(target: PlayerTarget): Walker {
     const { player } = target;
     return {
       get position() { return player.position; },
-      get velocity() { return player.velocity; },
       get alive() { return player.alive; },
-      snared: (at, damage, cause) => {
-        if (own) { this.parts?.devices.stop(at, damage, cause); return; }
-        w.send({ t: 'snared', at: at.toArray() as Vec }, target.id);
-        player.takeDamage({ amount: damage, from: at, type: 'crush', source: cause });
-      },
     };
   }
 
@@ -134,7 +124,7 @@ export class VillainProps implements WorldModule {
     const parts = this.find();
     if (!parts || !this.w.hosting) return;
     this.w.send({ t: 'dev', add: parts.devices.live.map(d => this.row(d)), full: true }, id);
-    for (const s of parts.barricades.standing) this.w.send({ t: 'shutter', put: [s.door.x, s.door.z, s.door.dx, s.door.dz, s.door.w, s.floor], settled: true }, id);
+    for (const s of parts.barricades.standing) this.w.send({ t: 'shutter', put: [s.door.x, s.door.z, s.door.dx, s.door.dz, s.door.w, s.floor, s.door.h ?? 0], settled: true }, id);
     for (const k of parts.smoke.standing) this.w.send({ t: 'smoke', at: k.at.toArray() as Vec, left: k.left }, id);
   }
 
@@ -193,7 +183,7 @@ export class VillainProps implements WorldModule {
     // A wire can be cut at either post.
     const seen = (p: THREE.Vector3) => eye.distanceTo(p) <= SHOT_RANGE && this.w.visible(eye.toArray() as Vec, [p.x, p.y + 0.15, p.z]);
     if (!seen(d.position) && !(d.post && seen(d.end))) return;
-    devices.shoot(d, _dir.subVectors(d.position, eye).normalize());
+    devices.shoot(d, _dir.subVectors(d.position, eye).normalize(), from);
   }
 
   /** Guest: the host's shutters. */
@@ -201,9 +191,9 @@ export class VillainProps implements WorldModule {
     const barricades = this.find()?.barricades;
     if (!barricades) return;
     const door = (row: unknown): (Doorway & { floor: number }) | null => {
-      if (!Array.isArray(row) || row.length !== 6 || !row.every(n => Number.isFinite(n) && Math.abs(n) < 1e5)) return null;
-      const [x, z, dx, dz, w, floor] = row as number[];
-      return w! > 0 && w! < 40 ? { x: x!, z: z!, dx: dx!, dz: dz!, w: w!, floor: floor! } : null;
+      if (!Array.isArray(row) || row.length !== 7 || !row.every(n => Number.isFinite(n) && Math.abs(n) < 1e5)) return null;
+      const [x, z, dx, dz, w, floor, h] = row as number[];
+      return w! > 0 && w! < 40 ? { x: x!, z: z!, dx: dx!, dz: dz!, w: w!, floor: floor!, h: h! > 0.5 && h! < 12 ? h! : undefined } : null;
     };
     const put = door(value.put), take = door(value.take);
     if (put) barricades.put(put, put.floor, value.settled === true);
@@ -212,4 +202,4 @@ export class VillainProps implements WorldModule {
 }
 
 /** For a peer that is behind: which of this module's events may be left out (net/pressure.ts). A fact never is. */
-export const VILLAIN_PROPS_WIRE: import('../pressure').WireClasses<VillainPropsEvent> = { dev: 'fact', devshot: 'fact', snared: 'fact', shutter: 'fact', smoke: 'fact' };
+export const VILLAIN_PROPS_WIRE: import('../pressure').WireClasses<VillainPropsEvent> = { dev: 'fact', devshot: 'fact', defused: 'fact', shutter: 'fact', smoke: 'fact' };
