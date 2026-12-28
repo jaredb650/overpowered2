@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { Ctx } from '../../../core/contracts';
 import { DevFlags } from '../../../core/devflags';
 import { CAVITY_VERTEX, EXTRA_FIRE, EXTRA_PARAMS, FIRE_REACH, OPEN_COMMON, WOUND_COMMON, WOUND_REGION } from '../glsl';
-import { FLESH_LIGHT, FLESH_LOOK } from './lookGlsl';
+import { FLESH_LIGHT, FLESH_LOOK, FLESH_MARK } from './lookGlsl';
 import { Flesh } from './walls';
 
 const FRAG_PARS = /* glsl */ `
@@ -184,7 +184,8 @@ ${skinned ? `{
       .replace('#include <color_fragment>', GONE + FRAG_SURFACE)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = fl.rough;')
       .replace('#include <normal_fragment_maps>', 'normal = op2BumpF(-vViewPosition, normal, fl.h, faceDirection);')
-      .replace('#include <aomap_fragment>', FLESH_LIGHT);
+      .replace('#include <aomap_fragment>', FLESH_LIGHT)
+      .replace('#include <dithering_fragment>', FLESH_MARK);
   };
   material.customProgramCacheKey = () => `op2flesh13${skinned}${!!atlas}`;
   return ctx.render.materials?.patch?.(material) ?? material;

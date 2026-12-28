@@ -5,6 +5,9 @@ Update this file when the state below changes.
 
 ## Live vs local
 
+- **Gore 13, solid flesh (2026-12-27): on branch `gore13`, not pushed, waiting for the owner's approval.** Skin, fat, muscle and clothes have real
+  thickness, no black round wounds, heavy flaps hang and swing, a chest is destroyed in stages, scalps peel past the break. Single player.
+  **After he approves and it is live, phase two is co-op:** run the co-op proofs and fix what they find. `docs/notes/gore13/README.md`.
 - **Sniper teams and the Warden's ladder (2026-12-27): pushed on the 27th, not yet played by the owner.** Snipers come in twos with a Spotter as
   bodyguard, take the high windows (the Office's tower), glint, and show no beam until half a second before the shot while the Spotter lives. Two new
   snipers replace the rag suit everywhere, and the campaign and The Crucible have the pairs too (only the Elites' sniper is still alone). The Warden shields the gunner first, then the medic, then the lead. The 29 new lines are

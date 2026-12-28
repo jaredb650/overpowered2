@@ -33,7 +33,7 @@ import { KERF_DISCARD } from './kerf';
 import { HEAT_LAYER, HEAT_VERTEX, heatEnabled } from './heat';
 import { DevFlags } from '../../core/devflags';
 import { Gore13 } from '../../core/gore13';
-import { FLESH_LOOK } from './flesh/lookGlsl';
+import { FLESH_LOOK, FLESH_MARK } from './flesh/lookGlsl';
 import { FLESH_SIGHT, WEB_SUB } from './flesh/fieldGlsl';
 
 /** Burnt away (stage 3a, `?burnaway=0`): burnt bone is sootier and keeps charred meat stuck to it. Read once at load. */
@@ -635,7 +635,7 @@ if (vPart != ${Part.tear} && vPart != ${Part.shard}) {
     // Behind a hole he is seen into, to the far wall. What the line of sight does not come to through a hole has his skin
     // over it: a thin man's collar bones, or his ribs as he bends, would come out through it.
     vec3 toEye = normalize((vViewPosition * normalMatrix) * mat3(vSk0, vSk1, vSk2));
-    float sight = skinAt < 0.42 ? op2Through(vBind, toEye) : 1.0;
+    float sight = op2Through(vBind, toEye);
     // The outer half of a rib lies right under his skin: that is only seen where the skin over it has gone.
     bool outer = isBone && dot(sN.xz, normalize(vBind.xz + vec2(1e-5, 0.0))) > -0.1;
     sSolid = outer ? skinAt < 0.003 || (sight < -0.045 && skinAt < 0.03) : skinAt < 0.012 || sight < 0.02;
@@ -1285,7 +1285,8 @@ export function createInteriorMaterial(ctx: Ctx, detail: THREE.Texture, extraBas
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = 0.0;')
       .replace('#include <normal_fragment_maps>', FRAG_NORMAL)
       .replace('#include <emissivemap_fragment>', FRAG_EMISSIVE)
-      .replace('#include <aomap_fragment>', FRAG_AO);
+      .replace('#include <aomap_fragment>', FRAG_AO)
+      .replace('#include <dithering_fragment>', Gore13.solid ? FLESH_MARK : '#include <dithering_fragment>');
   };
   material.customProgramCacheKey = () => Gore13.solid ? 'op2interior13' : 'op2interior2';
   const patched = ctx.render.materials?.patch?.(material);

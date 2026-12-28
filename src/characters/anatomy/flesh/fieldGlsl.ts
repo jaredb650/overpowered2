@@ -129,6 +129,36 @@ float op2FleshEdge(vec3 p, int region, int layer) {
   }
   return layer > 1 && best < 0.2 ? best + op2LayerWander(layer, p) : best;
 }
+// Trunk and legs wear shells inside shells: a trouser top under a jacket, a belt under both. Down a hole such a one is in the
+// way, facing the shot, where there should be meat. (An arm's hole points at the trunk beside it, so arms are out of this.)
+bool op2Nested(vec3 p, vec3 nrm, int region) {
+  if ((region & 25) == 0 || region > 25) return false;
+  int n = int(op2Extra(OP2_INFO).x);
+  for (int i = 0; i < OP2_MAX_WOUNDS; i++) {
+    if (i >= n) break;
+    int base = OP2_WOUND_BASE + i * OP2_WOUND_TEXELS;
+    vec4 t0 = op2Extra(base), t1 = op2Extra(base + 1), t2 = op2Extra(base + 2);
+    int code = int(t2.w);
+    float r = t1.w + float(code >> OP2_TEAR_SHIFT) * OP2_TEAR_STEP;
+    if (((code >> 3) & 25) == 0 || !op2IsFlesh(code, r)) continue;
+    vec3 axis = t2.xyz / max(length(t2.xyz), 1e-4), d = p - t0.xyz;
+    float along = dot(d, axis);
+    if (along > 0.03 && along < 0.24 && dot(nrm, axis) < -0.1 && length(d - axis * along) < r) return true;
+  }
+  n = int(op2Extra(OP2_OPEN).x);
+  for (int i = 0; i < OP2_MAX_OPENS; i++) {
+    if (i >= n) break;
+    int base = OP2_OPEN + ${OPEN_HEAD_TEXELS} + i * ${OPEN_TEXELS};
+    vec4 t0 = op2Extra(base), t1 = op2Extra(base + 1), t2 = op2Extra(base + 2);
+    int code = int(t2.w);
+    if ((code & 25) == 0 || (code >> 5) != ${OpenShape.bore} || t2.x <= ${g(OpenDepth.skin + 0.001)}) continue;
+    float hl = max(length(t1.xyz), 1e-4);
+    vec3 axis = t1.xyz / hl, d = p - t0.xyz;
+    float along = dot(d, axis);
+    if (abs(along) < hl && dot(nrm, axis) < -0.1 && length(d - axis * along) < t1.w * 0.95) return true;
+  }
+  return false;
+}
 `;
 
 /**

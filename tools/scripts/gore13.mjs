@@ -66,7 +66,7 @@ export default async function run(page, h) {
   const c = { ...CASES[process.env.CASE ?? 'chest'] };
   const env = process.env;
   const o = { ...c, arch: env.ARCH ?? c.arch ?? 'trooper', light: env.LIGHT ?? 'neutral', dry: !!env.DRY, seed: +(env.SEED ?? 27), shake: +(env.SHAKE ?? 0),
-    ticks: env.TICKS ? env.TICKS.split(',').map(Number) : c.ticks, views: (env.VIEWS ?? 'front,left,graze').split(','), film: env.FILM ?? '', spin: env.SPIN ? env.SPIN.split(',').map(Number) : [],
+    ticks: env.TICKS ? env.TICKS.split(',').map(Number) : c.ticks, views: (env.VIEWS ?? 'front,left,graze').split(','), film: env.FILM ?? '', orbit: +(env.ORBIT ?? 0), fixed: +(env.FIXED ?? 0), noao: !!env.NOAO, hide: env.HIDE ?? '', tilt: +(env.TILT ?? 0.08), spin: env.SPIN ? env.SPIN.split(',').map(Number) : [],
     from: +(env.FROM ?? 0), until: +(env.UNTIL ?? 0), fov: +(env.FOV ?? 40), up: +(env.UP ?? (c.bone === HEAD ? 0.08 : 0.12)), table: VIEWS, mode: env.MODE ?? '' };
   await page.waitForFunction(() => window.__op2?.game.state === 'playing' && !!window.__lab, null, { timeout: 125000 });
   const { shots, frames, ...report } = await page.evaluate(async o => {
@@ -76,6 +76,7 @@ export default async function run(page, h) {
     const frame = game.frame.bind(game), tick = ctx.time.tick.bind(ctx.time);
     game.frame = ctx.time.tick = () => {};
     const step = () => { tick(1 / 60); frame(true); };
+    if (o.noao) r.passes.ao = false;
     r.dynamicResolution.enabled = lab.settings.overlay = lab.settings.progression = false;
     p.modifiers.invulnerable = true;
     ctx.enemies.reset();
@@ -107,6 +108,7 @@ export default async function run(page, h) {
     const char = e.char, events = [];
     ctx.events.on('enemy:hit', ({ enemy, damage }) => { if (enemy === e) events.push([n, damage.region, damage.source, Math.round(damage.amount), damage.torso ?? '']); });
     if (o.bare) for (const t of ['helmet', 'headgear']) ctx.gore.clearHeadgear?.(char, new V(0, 0, -1), true);
+    let held;
     const q = new Q(), at = new V(), dir = new V(), up = new V();
     const look = name => {
       const [ay, ap, d] = o.table[name];
@@ -114,12 +116,14 @@ export default async function run(page, h) {
       b.updateWorldMatrix(true, false);
       b.getWorldQuaternion(q);
       at.set(0, o.up, 0).applyMatrix4(b.matrixWorld);
+      // FIXED=1: the camera stays where it stood before the first shot, and he turns and falls in front of it.
+      if (o.fixed) { held ??= [q.clone(), at.clone()]; q.copy(held[0]); if (o.fixed > 1) at.lerp(held[1], 0.0); else at.copy(held[1]); }
       dir.set(Math.sin(ay) * Math.cos(ap), Math.sin(ap), Math.cos(ay) * Math.cos(ap)).applyQuaternion(q);
       up.set(0, 1, 0).applyQuaternion(q);
       return d;
     };
     const plain = r.render.bind(r);
-    let pose = () => {};
+    let pose = () => {}, hide = '';
     const view = (name, ...args) => {
       const pos = camera.position.clone(), qq = camera.quaternion.clone(), fov = camera.fov, vs = r.viewScene.visible, u = camera.up.clone();
       const torch = ctx.viewmodel.torch, lit = torch?.visible;
@@ -135,7 +139,10 @@ export default async function run(page, h) {
         camera.updateMatrixWorld();
         r.viewScene.visible = false;
         pose();
+        const gone = [];
+        if (hide) char.root.traverse(x => { if (x.isMesh && x.visible && new RegExp(hide).test(`${x.name}/${x.material.type}/${x.material.side}`)) { x.visible = false; gone.push(x); } });
         plain(...args);
+        for (const x of gone) x.visible = true;
       } finally {
         if (torch) torch.visible = lit;
         camera.up.copy(u); camera.position.copy(pos); camera.quaternion.copy(qq); camera.fov = fov;
@@ -145,7 +152,7 @@ export default async function run(page, h) {
     };
     const shots = [], frames = [];
     let args = [], n = -8, turnTo = 0;
-    r.render = (...a) => { args = a; if (o.film) return view(o.film, ...a); return plain(...a); };
+    r.render = (...a) => { args = a; if (o.film && o.film !== 'eye') return view(o.film, ...a); return plain(...a); };
     // Nothing in front of the wound: no gun, no plate, arms held away from the sides (for the pictures only).
     if (o.still) for (const p of char.props) if (!/helmet/i.test(p.object.name) || o.bare) { p.object.visible = false; p.object.removeFromParent(); }
     pose = () => {
@@ -171,6 +178,14 @@ export default async function run(page, h) {
         events.push([n, hit.region, hit.surface?.part]);
       }
     };
+    if (o.dry) {
+      // DRY=1: no blood of any kind, in the air, on him or on the floor. What is left is the anatomy.
+      const mute = (x, test) => { for (let q = x; q && q !== Object.prototype; q = Object.getPrototypeOf(q)) for (const k of Object.getOwnPropertyNames(q)) if (k !== 'constructor' && test(k)) { let v; try { v = x[k]; } catch { continue; } if (typeof v === 'function') x[k] = () => undefined; } };
+      mute(ctx.fx, k => /^(blood|bone|gib|meat)/i.test(k));
+      const b = ctx.gore.blood; mute(b, k => /^(spray|fan|splatter|burst|pool|onHit|stain|bleed|sheet|mist)/i.test(k));
+      ctx.gore.surfaceBlood.bleedWound = () => undefined; ctx.gore.spurts.start = () => undefined;
+      char.setBloodiness = () => undefined;
+    }
     const last = Math.max(o.until, ...o.ticks);
     for (; n <= last; n++) {
       for (const s of o.shots) {
@@ -189,17 +204,21 @@ export default async function run(page, h) {
       // SPIN=30,60: turned hard to one side and back at these ticks. WALK: walks on the spot of the camera's own frame.
       if (o.spin.includes(n)) turnTo = turnTo ? 0 : 2.2;
       e.yaw += Math.max(-0.16, Math.min(0.16, turnTo - e.yaw)) * (o.spin.length ? 1 : 0);
-      step();
+      // ORBIT=<from>: from that tick the world stands still and the camera goes once round him.
+      if (o.orbit && n > o.orbit) { o.table[o.film] = [(n - o.orbit) / (o.until - o.orbit) * Math.PI * 2, o.tilt, o.table[o.film][2]]; view(o.film, ...args); }
+      else step();
       if (o.film && n >= o.from && n <= o.until) frames.push([n, canvas.toDataURL('image/jpeg', 0.93).split(',')[1]]);
-      if (o.ticks.includes(n)) for (const name of o.views) {
+      if (o.ticks.includes(n)) for (const name of o.views.filter(v => v !== 'eye')) {
         view(name, ...args);
         // A second draw lets the temporal passes settle on the new camera.
         for (let i = 0; i < 6; i++) view(name, ...args);
         shots.push([n, name, canvas.toDataURL('image/png').split(',')[1]]);
+        // HIDE=a,b: the same moment again without the meshes each pattern names ("name/material/side"), to find what draws a spot.
+        for (const [i, w] of o.hide.split(',').entries()) if (w) { hide = w; for (let k = 0; k < 7; k++) view(name, ...args); hide = ''; shots.push([n, `${name}-h${i}`, canvas.toDataURL('image/png').split(',')[1]]); }
       }
       if (n % 20 === 0) await new Promise(f => setTimeout(f));
     }
-    const wear = []; char.root.traverse(x => { if (x.isMesh) wear.push([x.name, x.parent?.name, x.visible, x.geometry.index?.count ?? 0]); });
+    const wear = []; char.root.traverse(x => { if (x.isMesh) wear.push([x.name, x.material.type, x.material.side, x.parent?.name, x.visible, x.geometry.index?.count ?? 0]); });
     return { wear, shots, frames, events, dead: !e.alive, cells: char.woundCells?.length };
   }, o);
   for (const [n, name, raw] of shots) writeFileSync(join(h.outDir, `${String(n).padStart(3, '0')}-${name}.png`), Buffer.from(raw, 'base64'));

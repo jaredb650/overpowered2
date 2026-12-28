@@ -542,6 +542,8 @@ const SOLID_EDGE = /* glsl */ `
   #endif
   if (op2SolidNear > 0.0) {
     float fe = op2FleshEdge(vBind, vRegion, vCutLayer);
+    // What his clothes hide of each other (the top of the trousers under a jacket) went with what lay over it.
+    if (fe >= 0.0 && op2Nested(vBind, normalize(vBindN), vRegion)) fe = -0.03;
     if (fe < 0.0) {
       #if defined(OP2_WOUND_DISCARD) && !defined(OP2_FAR)
       discard;

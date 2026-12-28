@@ -78,6 +78,7 @@ ${OPEN_PATCHES}` : ''}
 `;
 
 const FRAG_MAIN = /* glsl */ `
+${Gore13.solid ? 'float op2Deep = 0.0;' : ''}
 // The bake leaves the odd triangle wound backwards. It is not the far wall of anything. three flips normals on a material
 // that draws back faces, so here a true far wall faces the eye and that triangle faces away.
 if (!isOrthographic && vFacing < 0.0) discard;
@@ -109,9 +110,9 @@ ${Gore13.solid ? `float rimAt = op2FleshEdge(vBind, vRegion, vOpenNear.y > 0.5 ?
   float sheet = clamp(vFacing / max(length(vViewAt), 1e-4), 0.0, 1.0);
   float fat = texture2D(tDetail, vec2(vBind.x + vBind.z * 0.8, vBind.y) * 5.0).a, fine = texture2D(tDetail, vec2(vBind.x * 1.1 + vBind.z, vBind.y * 0.45) * 13.0 + 0.3).a;
   vec3 op2Lining = mix(vec3(0.085, 0.009, 0.009), vec3(0.20, 0.030, 0.024), sheet) * (0.7 + 0.6 * fine);
-  op2Lining = mix(op2Lining, vec3(0.31, 0.155, 0.066) * (0.45 + 0.6 * sheet), smoothstep(0.52, 0.68, fat * 0.7 + fine * 0.3) * 0.7);
+  op2Lining = mix(op2Lining, vec3(0.27, 0.080, 0.052) * (0.45 + 0.6 * sheet), smoothstep(0.48, 0.74, fat * 0.7 + fine * 0.3) * 0.55);
   // It has no light of its own to go by: it dims away from the hole, to a dark red and no farther.
-  op2Lining *= mix(0.66, 0.46, smoothstep(0.03, 0.2, rimAt));
+  op2Lining *= mix(1.0, 0.8, smoothstep(0.03, 0.2, rimAt));
   float nearest = 9.0;
   for (int i = 0; i < OP2_MAX_WOUNDS; i++) {
     if (i >= int(op2Extra(OP2_INFO).x)) break;
@@ -124,7 +125,8 @@ ${Gore13.solid ? `float rimAt = op2FleshEdge(vBind, vRegion, vOpenNear.y > 0.5 ?
     nearest = min(nearest, distance(vBind, op2Extra(at).xyz) - op2Extra(at + 1).w * 2.0);
   }
   // Well away from any wound this is only the inside of a coat, seen up under its hem.
-  op2Lining = mix(op2Lining, vec3(0.013, 0.012, 0.014), smoothstep(0.2, 0.36, nearest));
+  op2Deep = 1.0 - smoothstep(0.2, 0.36, nearest);
+  op2Lining = mix(vec3(0.013, 0.012, 0.014), op2Lining, op2Deep);
   if (!isOrthographic) diffuseColor.rgb = mix(op2Lining, vec3(0.006, 0.005, 0.005), smoothstep(0.0, 0.9, op2Extra(${EXTRA_PARAMS}).z));` : ''}
 ${OPENS ? `if (vOpenNear.x > 0.0) {
   // Open where the skin is open: the far wall of a stripped limb has gone with the near one, and a bore comes out.
@@ -158,7 +160,8 @@ export function createBackingMaterial(extraBase: number, detail: THREE.Texture |
       .replace('#include <project_vertex>', `#include <project_vertex>\n${VERT_FACING}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
-      .replace('#include <color_fragment>', FRAG_MAIN);
+      .replace('#include <color_fragment>', FRAG_MAIN)
+      .replace('#include <dithering_fragment>', Gore13.solid ? '#include <dithering_fragment>\ngl_FragColor.a = 1.0 + op2Deep;' : '#include <dithering_fragment>');
   };
   material.customProgramCacheKey = () => (OPENS ? 'op2backing2' : 'op2backing');
   return material;

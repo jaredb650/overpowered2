@@ -86,6 +86,12 @@ Op2Flesh op2Bone(float v, vec4 micro, vec4 macro) {
  * given back in its own colour, warm; and a little light always gets into it and out again, more where it is thin or
  * turned to the eye. Needs `op2Lit` 0..1 (how open to the air it is) and `op2Char`.
  */
+/**
+ * Written last: raw flesh marks its pixels in the scene's alpha (over 1; under 1 is a reflection). Light inside a body comes
+ * through and off red tissue, so the screen-space shadow in a hole goes to a deep red there (Combine.ts), never to black.
+ */
+export const FLESH_MARK = '#include <dithering_fragment>\ngl_FragColor.a = 2.0;';
+
 export const FLESH_LIGHT = /* glsl */ `
 {
   float raw = 1.0 - op2Char;
