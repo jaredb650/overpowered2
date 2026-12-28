@@ -1395,6 +1395,7 @@ const execSamples: SoundDef[] = [
   execPack('exec_elite_smash_1', ['exec_elite_smash_1.mp3'], 0.3, 'body_thud', { priority: 9, pitchJitter: 0.01 }, 1.3),
   execPack('exec_elite_smash_2', ['exec_elite_smash_2.mp3'], 0.3, 'body_thud', { priority: 9, pitchJitter: 0.01 }, 1.3),
   execPack('exec_elite_smash_3', ['exec_elite_smash_3.mp3'], 0.3, 'bone_crack', { priority: 9, pitchJitter: 0.01 }, 1.45),
+  execPack('exec_elite_skull', ['exec_elite_skull.mp3'], 0.3, 'bone_crack', { priority: 9, pitchJitter: 0.01 }, 1.45),
   execPack('exec_elite_smash_4', ['exec_elite_smash_4.mp3'], 0.3, 'head_pop', { priority: 9, pitchJitter: 0.01 }, 1.5),
   execPack('exec_elite_stomp_1', ['exec_elite_stomp_1.mp3'], 0.3, 'body_thud', { priority: 9, pitchJitter: 0.01 }, 1.35),
   execPack('exec_elite_stomp_2', ['exec_elite_stomp_2.mp3'], 0.3, 'bone_crack', { priority: 9, pitchJitter: 0.01 }, 1.45),
