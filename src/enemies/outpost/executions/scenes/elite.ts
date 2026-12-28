@@ -447,7 +447,7 @@ const smash: ExecScene = {
     ...SMASH.hits.flatMap((t, i): Cue[] => [
       { t: t - 0.3, sound: 'gear_rustle', at: 'head', volume: 0.7 + 0.1 * i, pitch: 0.9 },
       { t, call: `hit${i + 1}` }, { t, shake: 0.42 + 0.12 * i }, { t, kick: [-0.05 - 0.012 * i, 0.012 * (i % 2 ? 1 : -1)] }, { t, fov: [4 + i, 0.16] },
-      { t: t - 0.02, sound: `exec_elite_smash_${i + 1}`, at: 'head', volume: [1.1, 1.1, 1.2, 1.25][i]! },
+      { t: t - 0.02, sound: `exec_elite_smash_${i + 1}`, at: 'head', volume: [0.9, 0.95, 1.12, 1.25][i]! },
     ]),
     { t: H1, sound: 'vox_pain', at: 'head', volume: 0.7 }, { t: H1, sound: 'stomp_sub', at: 'head', volume: 0.55 }, { t: H2, sound: 'stomp_sub', at: 'head', volume: 0.7 }, { t: H2, sound: 'stomp_snap', at: 'head', volume: 0.7 }, { t: H3, sound: 'stomp_sub', at: 'head', volume: 0.85 },
     { t: H2 + 0.05, sound: 'vox_choke', at: 'head', volume: 0.7 }, { t: H3, sound: 'exec_chop_break', at: 'head', volume: 0.95 },
@@ -550,11 +550,11 @@ const presses = new WeakMap<SceneApi, PressState>();
 const bootY: Track = [
   [0.16, 0.06], [0.46, 0.6, 'out'], [0.65, 0.66], [PRESS.s1, 0, 'hit'], [PRESS.s1 + 0.08, 0.045, 'out'], [PRESS.s1 + 0.2, 0], [1.02, 0.02],
   [PRESS.wind, 0.72, 'io'], [PRESS.s2 - 0.09, 0.8, 'out'], [PRESS.s2, -0.02, 'hit'], [PRESS.s2 + 0.07, 0.03, 'out'], [PRESS.s2 + 0.18, 0],
-  [PRESS.pop, 0], [PRESS.pop + 0.13, 0.3, 'out'], [PRESS.back, -0.04, 'in'], [4.98, -0.04], [5.36, 0.72, 'io'], [PRESS.again - 0.085, 0.78], [PRESS.again, 0, 'hit'], [PRESS.off - 0.06, 0], [PRESS.off + 0.2, 0.3],
+  [PRESS.pop, 0], [PRESS.pop + 0.13, 0.3, 'out'], [PRESS.back, -0.04, 'in'], [4.92, -0.04], [5.3, 0.74, 'io'], [PRESS.again - 0.085, 0.78], [PRESS.again, 0, 'hit'], [PRESS.off - 0.06, 0], [PRESS.off + 0.2, 0.3],
 ];
 const bootD: Track = [
   [0.16, -0.4], [0.46, -0.28], [0.65, -0.32], [PRESS.s1, 0, 'in'], [1.02, 0], [PRESS.wind, -0.3], [PRESS.s2 - 0.09, -0.36], [PRESS.s2, 0, 'in'],
-  [PRESS.pop, 0], [PRESS.pop + 0.13, -0.34], [PRESS.back, -0.6], [4.98, -0.6], [5.36, -0.3], [PRESS.again - 0.085, -0.35], [PRESS.again, 0, 'in'], [PRESS.off - 0.06, 0], [PRESS.off + 0.2, -0.45],
+  [PRESS.pop, 0], [PRESS.pop + 0.13, -0.34], [PRESS.back, -0.6], [4.92, -0.6], [5.3, -0.31], [PRESS.again - 0.085, -0.35], [PRESS.again, 0, 'in'], [PRESS.off - 0.06, 0], [PRESS.off + 0.2, -0.45],
 ];
 
 const press: ExecScene = {
@@ -766,12 +766,14 @@ const press: ExecScene = {
       // The boot: knee and toes the one way, up in front of him and driven down on it; thrown off when the arm goes, and again.
       if (t < 0.2 || t > PRESS.off + 0.2) return void (t > PRESS.off && api.ctx.viewmodel.cancelKick?.());
       const helmet = t < PRESS.s2 ? 0.03 : 0;
+      // It sticks, and goes, and sticks: each crack drops the boot, the last of them furthest.
+      const sunk = give * 0.6 + 0.4 * THREE.MathUtils.smoothstep(t, PRESS.pop - 0.5, PRESS.pop) * give;
       const y = at(bootY, t);
-      const standing = within(t, PRESS.pop + 0.13, 5.36) ? THREE.MathUtils.smoothstep(t, PRESS.pop + 0.13, PRESS.back) * (1 - THREE.MathUtils.smoothstep(t, 4.98, 5.2)) : 0;
-      const top = (s.popped ? 0.075 : 0.225 + helmet - 0.145 * give - 0.012 * yank) * h.s;
+      const standing = within(t, PRESS.pop + 0.13, 5.36) ? THREE.MathUtils.smoothstep(t, PRESS.pop + 0.13, PRESS.back) * (1 - THREE.MathUtils.smoothstep(t, 4.92, 5.12)) : 0;
+      const top = (s.popped ? 0.075 : 0.24 + helmet - 0.165 * sunk - 0.012 * yank) * h.s;
       soleW.copy(s.at);
       soleW.y = h.spot.y + top * (1 - standing) + y * (1 - standing) + 0.01;
-      soleW.addScaledVector(h.F, at(bootD, t) + 0.05 * (1 - standing)).addScaledVector(h.R, 0.04 + 0.1 * standing);
+      soleW.addScaledVector(h.F, at(bootD, t) + 0.05 * (1 - standing)).addScaledVector(h.R, 0.04 + 0.1 * standing + 0.05 * give);
       // Out goes the last of him: the heel grinds one way and back, as on an insect.
       const bug = at([[PRESS.twist, 0], [5.84, 72], [6.08, -52], [PRESS.off, 6]], t) * RAD;
       const cocked = Math.min(1, Math.max(0, y) * 1.5) * (1 - standing);
@@ -831,7 +833,7 @@ const drawn = (t: number): number => {
 const ripY: Track = [
   [0, 0.14], [RIP.stomp + 0.2, 0.15], [RIP.smack, 0.2], [RIP.fwd, 0.08, 'in'], [RIP.back, 0.42, 'hit'], [RIP.back + 0.1, 0.38], [RIP.tear, 0.44],
   // It lets go all at once, and what was pulling goes on up over his own head before he has it in hand again.
-  [RIP.out, 0.62], [RIP.out + 0.15, 1.56, 'out'], [RIP.out + 0.18, 1.6], [RIP.out + 0.42, 1.04], [RIP.bring, 0.94], [RIP.dip, 0.87], [RIP.up, 1.12, 'in'],
+  [RIP.out, 0.62], [RIP.out + 0.15, 1.56, 'out'], [RIP.out + 0.23, 1.62], [RIP.out + 0.45, 1.06], [RIP.bring, 0.94], [RIP.dip, 0.87], [RIP.up, 1.12, 'in'],
 ];
 const ripD: Track = [[0, 0.62], [RIP.smack, 0.62], [RIP.fwd, 0.74, 'in'], [RIP.back, 0.54, 'hit'], [RIP.out, 0.56], [RIP.out + 0.17, 0.66, 'out'], [RIP.out + 0.2, 0.64], [RIP.bring, 0.54], [RIP.up, 0.56]];
 /** Nothing left to pull against: he goes back a step and a half with it. */
@@ -1169,7 +1171,8 @@ const throwAt = (u: number): { d: number; y: number; pitch: number } => {
   const a = THREE.MathUtils.lerp(85, -58, u) * RAD, r = 0.76 + 0.64 * u * u;
   return { d: THROW.d + Math.cos(a) * r + 0.2 * u, y: Math.max(0.1, THROW.y + Math.sin(a) * r), pitch: THREE.MathUtils.lerp(152, -8, Math.min(1, u * u * 0.55 + u * 0.45)) };
 };
-interface SlamState { hold: Hold; room: number }
+/** `after`: what is left to break in him, one part a frame. All of it on the frame of the hit stopped the game for 80 ms. */
+interface SlamState { hold: Hold; room: number; after: (() => void)[] }
 const slams = new WeakMap<SceneApi, SlamState>();
 
 const slam: ExecScene = {
@@ -1182,7 +1185,7 @@ const slam: ExecScene = {
     { t: 2.12, drop: -0.06, pitch: 0.12, yaw: 0.04 }, { t: SLAM.up, drop: -0.12, pitch: 0.14 }, { t: SLAM.sink, drop: 0.12, pitch: 0.06 },
     { t: SLAM.over, drop: -0.34, pitch: 0.06 }, { t: SLAM.top, drop: -0.28, pitch: 0.14, yaw: 0.02 },
     // The look is late on the throw: he goes down through the picture, and it has to catch him up.
-    { t: SLAM.top + 0.1, drop: -0.24, pitch: 0.14 }, { t: SLAM.top + 0.24, drop: -0.08, pitch: 0.4 }, { t: SLAM.hit - 0.05, drop: 0.32, pitch: 0.22 }, { t: SLAM.hit, drop: 0.5, pitch: -0.05 }, { t: SLAM.hit + 0.1, drop: 0.6, pitch: -0.08 }, { t: SLAM.loose, drop: 0.36, pitch: 0.06 }, { t: 4.3, drop: 0 }, { t: SLAM.length, drop: -0.5 },
+    { t: SLAM.top + 0.1, drop: -0.24, pitch: 0.14 }, { t: SLAM.top + 0.2, drop: -0.12, pitch: 0.32 }, { t: SLAM.hit - 0.06, drop: 0.3, pitch: 0.1 }, { t: SLAM.hit, drop: 0.5, pitch: -0.05 }, { t: SLAM.hit + 0.1, drop: 0.6, pitch: -0.08 }, { t: SLAM.loose, drop: 0.36, pitch: 0.06 }, { t: 4.3, drop: 0 }, { t: SLAM.length, drop: -0.5 },
   ],
   steps: [
     { t: 0, fwd: 0, right: 0 }, { t: SLAM.grab, fwd: 0.04, right: 0 }, { t: SLAM.sink, fwd: 0, right: 0 }, { t: SLAM.over, fwd: -0.24, right: 0 }, { t: SLAM.top, fwd: -0.32, right: 0, hold: true },
@@ -1197,8 +1200,8 @@ const slam: ExecScene = {
     { t: 1.45, sound: 'vox_choke', at: 'head', volume: 0.7 }, { t: 1.76, sound: 'exec_elite_lift', at: 'midChest', volume: 0.9, pitch: 0.9 }, { t: 0.72, sound: 'exec_elite_effort', at: 'player', volume: 0.55, pitch: 0.94 }, { t: 2.44, sound: 'exec_elite_effort', at: 'player', volume: 0.85 },
     { t: 2.54, sound: 'exec_elite_lift', at: 'midChest', volume: 0.8, pitch: 1.05 }, ...[2.7, 2.8, 2.9, 3.0, 3.08].map((t, i): Cue => ({ t, shake: 0.08 + 0.03 * i })), { t: 2.9, sound: 'vox_choke', at: 'head', volume: 0.6, pitch: 1.1 },
     { t: SLAM.top, sound: 'katana_dash', at: 'player', volume: 0.45, pitch: 0.55 }, { t: SLAM.hit - 0.44, sound: 'exec_elite_whoosh', at: 'player', volume: 0.6 }, { t: SLAM.top, fov: [-4, 0.2] },
-    { t: SLAM.hit, sound: 'exec_elite_body', at: 'midChest', volume: 0.7 }, { t: SLAM.hit - 0.02, sound: 'exec_elite_ground', at: 'midChest', volume: 1.15 }, { t: SLAM.hit, sound: 'stomp_sub', at: 'midChest', volume: 1 },
-    { t: SLAM.hit + 0.01, sound: 'exec_elite_smash_4', at: 'head', volume: 0.95 }, { t: SLAM.hit + 0.06, sound: 'exec_bleed_gush', at: 'midChest', volume: 0.7 },
+    { t: SLAM.hit, sound: 'exec_elite_body', at: 'midChest', volume: 0.5 }, { t: SLAM.hit - 0.02, sound: 'exec_elite_ground', at: 'midChest', volume: 1 }, { t: SLAM.hit, sound: 'stomp_sub', at: 'midChest', volume: 1 },
+    { t: SLAM.hit + 0.01, sound: 'exec_elite_smash_4', at: 'head', volume: 0.7 }, { t: SLAM.hit + 0.06, sound: 'exec_bleed_gush', at: 'midChest', volume: 0.7 },
     { t: SLAM.hit, shake: 1 }, { t: SLAM.hit, kick: [-0.17, 0.03] }, { t: SLAM.hit, fov: [12, 0.28] },
   ],
   kill: { type: 'melee', region: 'chest', at: 'midChest', dir: [0, -1, 0], force: 30, over: 200 },
@@ -1207,7 +1210,7 @@ const slam: ExecScene = {
       const hold = holdOf(api);
       // Under a low roof he goes as high as it lets him.
       const roof = api.ctx.physics.raycast?.(_a.copy(hold.spot).addScaledVector(UP, 1.2), UP, 2.4);
-      slams.set(api, { hold, room: roof ? roof.distance + 1.2 - 0.55 : Infinity });
+      slams.set(api, { hold, room: roof ? roof.distance + 1.2 - 0.55 : Infinity, after: [] });
     },
     killed(api) {
       const s = slams.get(api);
@@ -1216,15 +1219,14 @@ const slam: ExecScene = {
       const { gore, fx } = api.ctx;
       const chest = api.point('midChest', new V()), belly = api.point('belly', new V()), head = api.point('head', new V());
       // His plates go first, all along him; then what they were holding in.
-      for (const p of [head, chest]) api.burstPlatesAlong?.(_a.copy(p).addScaledVector(UP, 0.3).clone(), _b.copy(p).addScaledVector(UP, -0.25).clone(), _dir.copy(h.F).addScaledVector(UP, 0.35).normalize().clone());
+      const plates = (): void => { for (const p of [head, chest]) api.burstPlatesAlong?.(_a.copy(p).addScaledVector(UP, 0.3).clone(), _b.copy(p).addScaledVector(UP, -0.25).clone(), _dir.copy(h.F).addScaledVector(UP, 0.35).normalize().clone()); };
       gore.kneeBurstHead?.(api.char, _dir.copy(h.F).addScaledVector(UP, 0.5).normalize());
       const blow = (point: THREE.Vector3, bone: number, region: 'chest' | 'abdomen'): void => gore.blowOut?.(api.char, {
         amount: 400, type: 'melee', point: point.clone(), dir: UP.clone().negate(), force: 60, source: 'execute_eliteSlam', region, bone,
       });
-      blow(_c.copy(chest).addScaledVector(UP, 0.13), HB.chest, 'chest');
-      gore.tearOpen?.(api.char, _a.copy(belly).addScaledVector(h.R, -0.16), _b.copy(belly).addScaledVector(h.R, 0.16), {
+      s.after.push(plates, () => blow(_c.copy(chest).addScaledVector(UP, 0.13), HB.chest, 'chest'), () => void gore.tearOpen?.(api.char, _a.copy(belly).addScaledVector(h.R, -0.16), _b.copy(belly).addScaledVector(h.R, 0.16), {
         amount: 0, type: 'slash', point: belly.clone(), dir: h.R.clone(), force: 30, source: 'execute_eliteSlam', region: 'abdomen', bone: HB.spine,
-      });
+      }));
       const y = h.spot.y + 0.06;
       for (const [p, k, n] of [[head, 1.8, 12], [chest, 1.6, 12], [belly, 1.2, 8]] as const) {
         _at.set(p.x, y, p.z);
@@ -1238,6 +1240,7 @@ const slam: ExecScene = {
     frame(api, t, dt) {
       const s = slams.get(api);
       if (!s) return;
+      s.after.shift()?.();
       const { hold: h } = s;
       const falling = within(t, SLAM.top, SLAM.hit), up = within(t, SLAM.grab, SLAM.top);
       if (t < SLAM.grab) h.layOut(t, SLAM.grab, 0, h.world(at(slamHipsD, t) + 0.72 * h.s, 0, 0.14, new V()));
@@ -1272,6 +1275,9 @@ const slam: ExecScene = {
       const waist = api.char.bones[HB.spine]!;
       h.palm('L', waist, [0.12, 0.02, 0.1], [0.45, 0, -0.9], [-0.85, 0, 0.5], grip);
       h.palm('R', waist, [-0.12, 0.06, 0.1], [-0.45, 0, -0.9], [0.85, 0, 0.5], grip);
+    },
+    end(api) {
+      for (const next of slams.get(api)?.after.splice(0) ?? []) next();
     },
   },
 };
