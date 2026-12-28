@@ -87,8 +87,13 @@ edges were never a lack of light. They were dark paint and gaps on sheets with n
 - **Every organ keeps its own colour** among the red (owner: "bring back the pink lungs"): pink lungs, dark heart, brown liver, pale stomach
   (`interior.ts`, the last branch of the `sSolid` colours). Blood lies on them in streaks, never as a coat.
 
+- **Detail at four sizes** (owner: "old muscle and guts textures looked more detailed"). Muscle (`op2Muscle`) is bundles, 1.5 mm strands, hair-fine fibres and
+  the pale threads that tie them, dark where strands part. Bone is pitted and stained along its length. A lung has a mottle and vessels, a heart fibres
+  and fat, a liver grain. The film of blood stains what is under it and must not paint it out. The finest detail is in the colour only: in the bumps it
+  glitters. Lines finer than the detail texture (vessels) are drawn as curves, or they come out as a maze of texels.
+
 The owner set the middle brightness of the flesh at **20** (0 to 255, close-ups of a chest, a belly and a lung, red pixels only). Darkest tenth / middle /
-brightest tenth: old gore 8 / 21 / 51, the version turned down 35 / 70 / 121, now 9 / 20 / 55. Judge a change by those numbers as well as by eye:
+brightest tenth: old gore 8 / 21 / 51, the version turned down 35 / 70 / 121, now 9 / 22 / 57. Judge a change by those numbers as well as by eye:
 `tools/scripts/gore13.mjs`, `CASE=s1 VIEWS=close LIGHT=neutral DRY=1`.
 
 ## What it costs

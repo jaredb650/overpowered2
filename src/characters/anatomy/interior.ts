@@ -1088,22 +1088,47 @@ ${Gore13.solid ? `if (sSolid && vPart != ${Part.tooth}) {
     Op2Flesh fl = op2Muscle(run.x, run.y, micro, macro);
     if (vSub == ${WEB_SUB}) {
       // Between the ribs: thin red meat outside, the wet lining of the chest inside.
-      fl.alb = gl_FrontFacing ? mix(fl.alb * 0.92, vec3(0.26, 0.070, 0.054), 0.18) : mix(vec3(0.080, 0.0045, 0.0052), vec3(0.17, 0.019, 0.017), macro.r * 0.6 + micro.a * 0.4);
+      fl.alb = gl_FrontFacing ? mix(fl.alb * 0.92, vec3(0.26, 0.070, 0.054), 0.18) : mix(fl.alb * vec3(0.8, 0.9, 1.0), vec3(0.20, 0.034, 0.030), 0.28 * smoothstep(0.35, 0.7, macro.r * 0.6 + micro.a * 0.4));
       fl.rough = gl_FrontFacing ? fl.rough : 0.24;
     }
     sAlb = mix(fl.alb, sAlb, sChar); sRough = mix(fl.rough, sRough, sChar); sHeight = mix(fl.h, sHeight, sChar);
   } else if (isBone) {
     // Blood left on it in streaks along the bone and pooled at the edges of what still clings, not in spots.
     vec4 smear = op2Tri(vBind * vec3(5.0, 3.1, 5.0) + 0.41, tw), fineS = op2Tri(vBind * vec3(17.0, 9.0, 17.0) + 0.17, tw);
-    float film = smoothstep(0.40, 0.70, smear.a * 0.62 + fineS.a * 0.38);
+    // Pitted, and streaked along its length, with blood down in the pits and thin on the rest.
+    vec4 pit = op2Tri(vBind * vec3(43.0, 31.0, 43.0) + 0.29, tw);
+    float pits = 1.0 - smoothstep(0.28, 0.52, pit.a * 0.6 + fineS.r * 0.4);
+    float film = smoothstep(0.42, 0.68, smear.a * 0.50 + fineS.a * 0.32 + pit.r * 0.18);
     vec3 bone = vTint * mix(vec3(0.58, 0.50, 0.40), vec3(0.80, 0.72, 0.60), fineS.r);
     bone = mix(bone, bone * vec3(0.34, 0.050, 0.042) + vec3(0.040, 0.0011, 0.0013), 0.34 + film * 0.60);
+    bone *= 1.0 - 0.10 * smoothstep(0.4, 0.7, pit.g);
+    bone = mix(bone, vec3(0.105, 0.012, 0.009), pits * 0.72);
+    sHeight = mix((smear.a - 0.5) * 0.0016 + (fineS.a - 0.5) * 0.0009, sHeight, sChar);
     sAlb = mix(bone, sAlb, sChar); sRough = mix(mix(0.38, 0.15, film), sRough, sChar);
   } else {
     float film = smoothstep(0.35, 0.7, macro.a * 0.6 + micro.r * 0.4);
     // Each organ keeps a colour of its own among the red: pink lungs, a dark heart, a brown liver, a pale stomach.
     vec3 hue = vec3(1.0);
     if (vPart == ${Part.organ}) hue = vSub == ${Organ.lungL} || vSub == ${Organ.lungR} ? vec3(1.10, 1.62, 1.60) : vSub == ${Organ.heart} ? vec3(0.72, 0.50, 0.58) : vSub == ${Organ.liver} ? vec3(0.80, 1.55, 1.20) : vSub == ${Organ.stomach} ? vec3(1.30, 1.75, 1.35) : hue;
+    // What each is made of, close to: lobes and a net of fine vessels on a lung, fibres and fat on a heart, grain in a liver.
+    vec4 g1 = op2Tri(vBind * 7.5 + 0.13, tw), g2 = op2Tri(vBind * 21.0 + 0.57, tw), g3 = op2Tri(vBind * vec3(26.0, 4.0, 26.0) + 0.21, tw);
+    // Vessels are drawn as lines, not read from the texture, which is too coarse for them: two sizes, thinning out and joining up.
+    vec3 q1 = vBind * 88.0, q2 = vBind * 215.0 + 1.7;
+    q1 += 0.55 * sin(q1.yzx * 1.7 + 0.4) + (macro.a - 0.5) * 1.6; q2 += 0.6 * sin(q2.zxy * 1.4) + (macro.r - 0.5) * 2.2;
+    float n1 = sin(q1.x + 1.6 * sin(q1.y * 0.62 + q1.z * 0.4)) + 0.8 * sin(q1.y * 1.25 - 1.3 * sin(q1.x * 0.71 - q1.z));
+    float n2 = sin(q2.x + 1.5 * sin(q2.y * 0.7 + q2.z * 0.5)) + 0.8 * sin(q2.y * 1.2 - 1.4 * sin(q2.x * 0.66 - q2.z));
+    float w1 = 0.02 + 0.085 * smoothstep(0.35, 0.75, g1.r), aa1 = fwidth(n1), aa2 = fwidth(n2);
+    float net = max((1.0 - smoothstep(w1, w1 + 0.05 + aa1, abs(n1))) * (1.0 - smoothstep(0.5, 1.6, aa1)) * smoothstep(0.34, 0.60, g1.g * 0.6 + macro.r * 0.4), 0.5 * (1.0 - smoothstep(0.07, 0.14 + aa2, abs(n2))) * smoothstep(0.35, 0.6, g1.a) * (1.0 - smoothstep(0.4, 1.4, aa2)));
+    float grain = smoothstep(0.28, 0.72, g2.r * 0.55 + g1.r * 0.45);
+    if (vPart == ${Part.organ} && sLight > 0.0) {
+      bool isLung = vSub == ${Organ.lungL} || vSub == ${Organ.lungR};
+      hue *= isLung ? 0.76 + 0.44 * grain : 0.66 + 0.62 * grain;
+      if (vSub == ${Organ.heart}) hue *= mix(0.74, 1.20, smoothstep(0.3, 0.7, g3.a));
+      sAlb = mix(sAlb, sAlb * (isLung ? vec3(0.52, 0.15, 0.24) : vec3(0.45, 0.35, 0.40)), net * (isLung ? 0.80 : 0.5));
+      if (vSub == ${Organ.heart} || vSub == ${Organ.stomach}) sAlb = mix(sAlb, vec3(0.33, 0.175, 0.070), smoothstep(0.58, 0.72, macro.a * 0.7 + g1.g * 0.3) * (vSub == ${Organ.heart} ? 0.55 : 0.3));
+      sHeight += (g1.r - 0.5) * 0.0010 + net * 0.0003 + (vSub == ${Organ.heart} ? (g3.a - 0.5) * 0.0002 : 0.0);
+      sRough = mix(sRough + 0.04, sRough + 0.20, grain);
+    }
     // Blood in streaks and pools over it, not all of it.
     sAlb = mix(mix(sAlb * hue, sAlb * vec3(0.45, 0.12, 0.12) + vec3(0.045, 0.0012, 0.0016), smoothstep(0.35, 1.0, film) * 0.60), sAlb, sChar);
   }

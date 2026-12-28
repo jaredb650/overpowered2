@@ -10,27 +10,35 @@ struct Op2Flesh { vec3 alb; float rough; float h; float wet; };
 // Blood lying on it: \`lie\` 0 on a ridge to 1 in a groove, \`cover\` how bloody it is.
 void op2Glaze(inout Op2Flesh f, float lie, float cover) {
   float k = clamp(smoothstep(0.2, 0.95, lie * 0.75 + cover * 0.45) * cover, 0.0, 0.92);
-  f.alb = mix(f.alb, f.alb * vec3(0.42, 0.055, 0.05) + vec3(0.062, 0.0014, 0.0019), k);
+  // A film: it stains what is under it and does not paint it out.
+  f.alb = mix(f.alb, f.alb * vec3(0.66, 0.20, 0.18) + vec3(0.026, 0.0007, 0.0010), k);
   f.rough = mix(f.rough, 0.20, k);
   f.wet = max(f.wet, k);
 }
-// Muscle: \`along\` metres along its fibres, \`across\` metres across them.
+// Muscle: \`along\` metres along its fibres, \`across\` metres across them. Four sizes of thing at once, or it is a soft red
+// band: bundles 6 mm across, strands of 1.5 mm in them, hair-fine fibres on those, and the pale threads that tie them.
 Op2Flesh op2Muscle(float along, float across, vec4 micro, vec4 macro) {
-  // Bundles about 6 mm across that wander and split, with fibres in them, and never the same width twice.
+  // Bundles wander and split, and are never the same width twice.
   float slip = 0.0034 * sin(along * 47.0 + across * 23.0) + 0.0019 * sin(along * 121.0 - across * 71.0 + 1.3);
   vec4 a = texture2D(tDetail, vec2((across + slip) * 7.3 + 0.13, along * 0.62));
-  vec4 b = texture2D(tDetail, vec2((across + slip) * 27.0 + 0.37, along * 1.9 + 0.11));
-  float strand = smoothstep(0.26, 0.74, a.a * 0.66 + b.r * 0.34);
-  float pale = smoothstep(0.60, 0.86, b.a * 0.55 + a.r * 0.45);
+  vec4 b = texture2D(tDetail, vec2((across + slip) * 31.0 + 0.37, along * 2.3 + 0.11));
+  vec4 c = texture2D(tDetail, vec2((across + slip * 0.8) * 83.0 + 0.71, along * 6.4 + 0.33));
+  vec4 d = texture2D(tDetail, vec2(across * 23.0 + along * 14.0, along * 19.0 - across * 6.0 + 0.59));
+  float strand = smoothstep(0.26, 0.74, a.a * 0.5 + b.r * 0.5), fine = smoothstep(0.30, 0.68, c.a * 0.62 + b.a * 0.38);
   Op2Flesh f;
-  f.alb = mix(vec3(0.062, 0.0032, 0.0038), vec3(0.200, 0.019, 0.016), strand);
-  // The thin silver sheath round each bundle, and fat run in between them.
-  f.alb = mix(f.alb, vec3(0.31, 0.092, 0.070), pale * 0.42);
-  f.alb = mix(f.alb, vec3(0.36, 0.20, 0.085), smoothstep(0.66, 0.80, macro.a * 0.72 + micro.a * 0.28) * 0.30);
-  f.rough = mix(0.30, 0.40, strand);
-  f.h = (a.a - 0.5) * 0.0024 + (b.r - 0.5) * 0.0004;
+  f.alb = mix(vec3(0.050, 0.0022, 0.0028), vec3(0.250, 0.021, 0.017), strand * 0.45 + fine * 0.55);
+  // Dark where one strand parts from the next.
+  float gap = (1.0 - smoothstep(0.20, 0.40, b.a * 0.6 + a.a * 0.4)) * 0.8 + (1.0 - smoothstep(0.24, 0.42, c.r)) * 0.45;
+  f.alb *= 1.0 - 0.72 * min(gap, 1.0);
+  // The thin silver sheath on the crowns, in broken pale threads along the fibre and a few that cross it, and fat run in between.
+  float thread = smoothstep(0.57, 0.72, c.a * 0.5 + b.r * 0.5) * smoothstep(0.35, 0.6, a.r * 0.5 + d.r * 0.5), tie = smoothstep(0.66, 0.78, d.a);
+  f.alb = mix(f.alb, vec3(0.48, 0.170, 0.130), thread * 0.78);
+  f.alb = mix(f.alb, vec3(0.32, 0.085, 0.065), tie * 0.30);
+  f.alb = mix(f.alb, vec3(0.42, 0.235, 0.100), smoothstep(0.64, 0.78, macro.a * 0.6 + micro.a * 0.22 + b.g * 0.18) * 0.42);
+  f.rough = mix(0.24, 0.44, fine);
+  f.h = (a.a - 0.5) * 0.0024 + (b.a - 0.5) * 0.0010;
   f.wet = 0.35;
-  op2Glaze(f, 1.0 - strand * 0.8, 0.66);
+  op2Glaze(f, 1.0 - fine * 0.7, 0.50);
   return f;
 }
 // Fat: lobes from a grain to a pea across, in clumps, with wet red between them and a thin veined skin over some of it.
@@ -45,6 +53,8 @@ Op2Flesh op2Fat(vec2 uv, vec4 micro, vec4 macro) {
   float vein = 1.0 - smoothstep(0.010, 0.034, abs(texture2D(tDetail, q * vec2(3.1, 2.3) + 0.52).a - 0.5));
   f.alb = mix(f.alb, vec3(0.11, 0.004, 0.008), vein * 0.75);
   f.rough = mix(0.34, 0.24, lobe);
+  vec4 e = texture2D(tDetail, q * 41.0 + 0.17);
+  f.alb *= 0.72 + 0.56 * smoothstep(0.3, 0.7, e.a);
   f.h = (a.a - 0.5) * 0.0052 + (b.a - 0.5) * 0.0018 + vein * 0.0005;
   f.wet = 0.6;
   op2Glaze(f, 1.0 - lobe * 0.8, 0.52 + 0.38 * smoothstep(0.40, 0.60, macro.r * 0.6 + c.r * 0.4));
@@ -57,9 +67,12 @@ Op2Flesh op2Section(vec2 at, float u, float v, vec3 own, vec4 micro, vec4 macro)
   vec3 derm = mix(vec3(0.15, 0.022, 0.018), vec3(0.36, 0.165, 0.120), smoothstep(0.3, 0.7, micro.r * 0.5 + macro.a * 0.5));
   f.alb = mix(own, derm, smoothstep(0.04, 0.17, w));
   f.rough = mix(0.5, 0.3, smoothstep(0.04, 0.2, w));
-  f.h = (micro.a - 0.5) * 0.0007;
+  // Pores and creases, with blood lying in them.
+  vec4 pore = texture2D(tDetail, at * 23.0 + 0.31), crease = texture2D(tDetail, vec2(at.x * 9.0 + at.y * 5.0, at.y * 13.0) + 0.77);
+  f.alb *= 0.62 + 0.76 * smoothstep(0.28, 0.70, pore.a * 0.6 + crease.r * 0.4);
+  f.h = (micro.a - 0.5) * 0.0005 + (crease.a - 0.5) * 0.0004;
   f.wet = 0.3;
-  op2Glaze(f, 0.2 + macro.r, 0.8);
+  op2Glaze(f, 0.2 + macro.r * 0.6 + (1.0 - pore.a) * 0.4, 0.8);
   float into = smoothstep(0.25, 0.37, w);
   f.alb = mix(f.alb, fat.alb, into); f.rough = mix(f.rough, fat.rough, into); f.h = mix(f.h, fat.h, into); f.wet = mix(f.wet, fat.wet, into);
   Op2Flesh red = op2Muscle(v * 0.024, u, micro, macro);
