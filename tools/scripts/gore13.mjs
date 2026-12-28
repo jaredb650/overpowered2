@@ -64,7 +64,7 @@ export default async function run(page, h) {
   const c = { ...CASES[process.env.CASE ?? 'chest'] };
   const env = process.env;
   const o = { ...c, arch: env.ARCH ?? c.arch ?? 'trooper', light: env.LIGHT ?? 'neutral', dry: !!env.DRY, seed: +(env.SEED ?? 27), shake: +(env.SHAKE ?? 0),
-    ticks: env.TICKS ? env.TICKS.split(',').map(Number) : c.ticks, views: (env.VIEWS ?? 'front,left,graze').split(','), film: env.FILM ?? '',
+    ticks: env.TICKS ? env.TICKS.split(',').map(Number) : c.ticks, views: (env.VIEWS ?? 'front,left,graze').split(','), film: env.FILM ?? '', spin: env.SPIN ? env.SPIN.split(',').map(Number) : [],
     from: +(env.FROM ?? 0), until: +(env.UNTIL ?? 0), fov: +(env.FOV ?? 40), up: +(env.UP ?? (c.bone === HEAD ? 0.08 : 0.12)), table: VIEWS, mode: env.MODE ?? '' };
   await page.waitForFunction(() => window.__op2?.game.state === 'playing' && !!window.__lab, null, { timeout: 125000 });
   const { shots, frames, ...report } = await page.evaluate(async o => {
@@ -143,7 +143,7 @@ export default async function run(page, h) {
       }
     };
     const shots = [], frames = [];
-    let args = [], n = -8;
+    let args = [], n = -8, turnTo = 0;
     r.render = (...a) => { args = a; if (o.film) return view(o.film, ...a); return plain(...a); };
     // Nothing in front of the wound: no gun, no plate, arms held away from the sides (for the pictures only).
     if (o.still) for (const p of char.props) if (!/helmet/i.test(p.object.name) || o.bare) { p.object.visible = false; p.object.removeFromParent(); }
@@ -185,6 +185,9 @@ export default async function run(page, h) {
       const t = new V(...s[2]).applyMatrix4(b.matrixWorld).sub(p.eye);
       p.yaw = Math.atan2(-t.x, -t.z);
       p.pitch = Math.atan2(t.y, Math.hypot(t.x, t.z));
+      // SPIN=30,60: turned hard to one side and back at these ticks. WALK: walks on the spot of the camera's own frame.
+      if (o.spin.includes(n)) turnTo = turnTo ? 0 : 2.2;
+      e.yaw += Math.max(-0.16, Math.min(0.16, turnTo - e.yaw)) * (o.spin.length ? 1 : 0);
       step();
       if (o.film && n >= o.from && n <= o.until) frames.push([n, canvas.toDataURL('image/jpeg', 0.93).split(',')[1]]);
       if (o.ticks.includes(n)) for (const name of o.views) {

@@ -40,6 +40,7 @@ export function waver(length: number, seed: number, waves: readonly (readonly [n
   };
 }
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
 export class FleshBuilder {
   readonly position: number[] = [];
@@ -47,6 +48,7 @@ export class FleshBuilder {
   readonly weights: number[] = [];
   readonly flesh: number[] = [];
   readonly tint: number[] = [];
+  readonly paint: number[] = [];
   readonly index: number[] = [];
   /** The lines each layer was cut along, for whatever hangs from them (gore/flaps.ts). */
   readonly loops: { layer: number; loop: CutLoop }[] = [];
@@ -57,6 +59,14 @@ export class FleshBuilder {
     this.position.push(x, y, z);
     this.bones.push(...p.bones);
     this.weights.push(...p.weights);
+    this.paint.push(p.uvx, p.uvy, p.atlas);
+    if (code === Flesh.muscle || code === Flesh.web) {
+      // Its grain is that of the muscle it was: the fibres run on through the torn face, and end in it where it was torn across.
+      const bx = p.ny * p.fz - p.nz * p.fy, by = p.nz * p.fx - p.nx * p.fz, bz = p.nx * p.fy - p.ny * p.fx, deep = (x - p.x) * p.nx + (y - p.y) * p.ny + (z - p.z) * p.nz;
+      this.flesh.push(code, x * bx + y * by + z * bz + deep * 0.8, v, x * p.fx + y * p.fy + z * p.fz);
+      this.tint.push(clamp(Math.abs(p.tx * p.fx + p.ty * p.fy + p.tz * p.fz) * 255, 0, 255), 0, 0, 0);
+      return this.count - 1;
+    }
     this.flesh.push(code, u, v, seed);
     this.tint.push(clamp(p.r * 255, 0, 255), clamp(p.g * 255, 0, 255), clamp(p.b * 255, 0, 255), p.kind);
     return this.count - 1;
@@ -91,6 +101,7 @@ export class FleshBuilder {
     g.setAttribute('skinWeight', new THREE.BufferAttribute(new Float32Array(this.weights), 4));
     g.setAttribute('aFlesh', new THREE.BufferAttribute(new Float32Array(this.flesh), 4));
     g.setAttribute('aTint', new THREE.BufferAttribute(new Uint8Array(this.tint), 4));
+    g.setAttribute('aPaint', new THREE.BufferAttribute(new Float32Array(this.paint), 3));
     g.setIndex(new THREE.BufferAttribute(index, 1));
     return g;
   }
@@ -99,32 +110,35 @@ export class FleshBuilder {
 /** A torn hem: the cloth's own edge turned over, a couple of millimetres thick, frayed. */
 function hem(b: FleshBuilder, loop: CutLoop, seed: number): void {
   const lift = waver(loop.length, seed, [[0.05, 0.5], [0.021, 0.35], [0.009, 0.25]]), pull = waver(loop.length, seed + 3, [[0.034, 0.5], [0.012, 0.5]]);
-  const plate = loop.points[loop.points.length >> 1]!.kind === 2;
-  const t = plate ? 0.0034 : THICK.hem;
+  const plate = loop.points[loop.points.length >> 1]!.kind === 2, small = clamp(loop.length / 0.3, 0.3, 1);
+  const t = plate ? 0.0034 : THICK.hem * mix(0.6, 1, small);
   b.sweep(loop, Flesh.hem, 6, seed, (_i, s, o) => {
-    const l = (plate ? 0.0015 : 0.0035) * (0.5 + 0.5 * lift(s)), f = plate ? 0.001 : 0.0045 * pull(s);
-    o.set([-0.006, 0.0004, 0, -0.001 + f * 0.3, t * 0.7 + l, 0.25, 0.0022 + f, t * 0.45 + l, 0.45, 0.002 + f, -t * 0.4 + l * 0.5, 0.65, -0.002, -t, 0.85, -0.009, -t - 0.0015, 1]);
+    const l = (plate ? 0.0015 : 0.0034 * small) * clamp(0.3 + lift(s), 0, 1.2), f = plate ? 0.001 : (0.0045 * pull(s) + 0.001) * small;
+    o.set([-0.0045 * mix(0.5, 1, small), 0.0002, 0, -0.001 + f * 0.3, t * 0.7 + l, 0.25, 0.0022 + f, t * 0.45 + l, 0.45, 0.002 + f, -t * 0.4 + l * 0.5, 0.65, -0.002, -t, 0.85, -0.009, -t - 0.0015, 1]);
   });
 }
 
 /** Skin and the fat it carries. `sink` puts it under the cloth. */
 function skin(b: FleshBuilder, loop: CutLoop, seed: number, sink: number): void {
   const small = clamp(loop.length / 0.34, 0.34, 1);
-  const deep = waver(loop.length, seed, [[0.09, 0.5], [0.04, 0.35], [0.017, 0.2]]), curl = waver(loop.length, seed + 1, [[0.075, 0.6], [0.028, 0.4]]);
-  const lobe = waver(loop.length, seed + 2, [[0.016, 0.6], [0.0095, 0.4]]);
+  const deep = waver(loop.length, seed, [[0.13, 0.4], [0.055, 0.35], [0.019, 0.25]]), curl = waver(loop.length, seed + 1, [[0.11, 0.6], [0.037, 0.4]]);
+  const lobe = waver(loop.length, seed + 2, [[0.023, 0.6], [0.0135, 0.4]]);
+  // Torn, not cut: in places it reaches in over the hole in a thick tongue, in others it is worn back to a thin lip.
+  const reach = waver(loop.length, seed + 5, [[0.095, 0.6], [0.041, 0.4]]);
   b.sweep(loop, Flesh.skin, 9, seed, (i, s, o) => {
     const limb = loop.points[i]!.region > 1;
-    const h = (limb ? THICK.limb : THICK.skin) * small * (1 + 0.34 * deep(s));
-    // Where it curls it stands off the body and rolls back over the skin that is left.
-    const c = (0.5 + 0.5 * curl(s)) * 0.62 * h, f = lobe(s) * h * 0.16;
+    const h = (limb ? THICK.limb : THICK.skin) * small * clamp(1 + 0.62 * deep(s), 0.42, 1.7);
+    // Where it curls it stands off the body and rolls back over the skin that is left; a tongue droops under its own weight.
+    const c = clamp(0.35 + 0.75 * curl(s), 0, 1) * 0.8 * h, f = lobe(s) * h * 0.18, q = clamp(reach(s) - 0.12, 0, 1);
+    const g = q * q * (1.6 - 0.6 * q) * 0.032 * small, d = g * 0.45;
     o.set([
-      -h * 0.75, 0.0007 + c * 0.25, 0,
-      -h * 0.28, h * 0.17 + c, 0.1,
-      h * 0.14, h * 0.13 + c * 0.9, 0.2,
-      h * 0.36 + f * 0.4, -h * 0.12 + c * 0.5, 0.33,
-      h * 0.5 + f, -h * 0.4 + c * 0.2, 0.5,
-      h * 0.44 - f * 0.7, -h * 0.68, 0.67,
-      h * 0.22 + f * 0.5, -h * 0.93, 0.82,
+      -h * 0.75, 0.0007 + c * 0.22, 0,
+      -h * 0.28 + g * 0.35, h * 0.15 + c, 0.1,
+      h * 0.14 + g * 0.8, h * 0.11 + c * 0.9 - d * 0.5, 0.2,
+      h * 0.34 + f * 0.4 + g, -h * 0.12 + c * 0.5 - d, 0.33,
+      h * 0.46 + f + g * 0.97, -h * 0.4 + c * 0.2 - d, 0.5,
+      h * 0.4 - f * 0.7 + g * 0.8, -h * 0.68 - d * 0.7, 0.67,
+      h * 0.2 + f * 0.5 + g * 0.4, -h * 0.93 - d * 0.3, 0.82,
       -h * 0.35, -h * 1.12, 0.93,
       -h * 0.35 - 0.013, -h * 1.12 - 0.003, 1,
     ]);
@@ -134,23 +148,23 @@ function skin(b: FleshBuilder, loop: CutLoop, seed: number, sink: number): void 
 /** A wall of muscle, in bundles, from its own surface down to what it lies on. */
 function muscle(b: FleshBuilder, loop: CutLoop, seed: number): void {
   const wide = loop.length / 6.283;
-  const big = waver(loop.length, seed, [[0.11, 0.5], [0.05, 0.4]]), bundle = Math.max(3, Math.round(loop.length / 0.0125)) * Math.PI / loop.length;
-  const uneven = waver(loop.length, seed + 1, [[0.031, 0.5], [0.014, 0.5]]), hang = waver(loop.length, seed + 2, [[0.06, 0.55], [0.022, 0.45]]);
+  const big = waver(loop.length, seed, [[0.14, 0.5], [0.055, 0.4]]), bundle = Math.max(3, Math.round(loop.length / 0.021)) * Math.PI / loop.length;
+  const uneven = waver(loop.length, seed + 1, [[0.047, 0.5], [0.019, 0.35], [0.008, 0.15]]), hang = waver(loop.length, seed + 2, [[0.09, 0.55], [0.033, 0.45]]);
   b.sweep(loop, Flesh.muscle, 10, seed, (i, s, o) => {
     const p = loop.points[i]!;
-    const d = Math.min(clamp(p.thick * 0.95, 0.009, THICK.muscle), wide * 0.75 + 0.004) * (1 + 0.16 * big(s));
-    // Rounded bundles side by side, each torn off at its own length.
-    const r = Math.abs(Math.sin(s * bundle + 0.7 * uneven(s))) ** 0.7, out = (0.0052 * r + 0.0032 * uneven(s)) * clamp(d / 0.018, 0.4, 1.2);
-    const lip = clamp(hang(s), 0, 1) * d * 0.4;
+    const d = Math.min(clamp(p.thick * 0.95, 0.009, THICK.muscle), wide * 0.75 + 0.004) * (1 + 0.2 * big(s));
+    // Rounded bundles side by side, no two as wide, each torn off at its own length.
+    const r = Math.abs(Math.sin(s * bundle + 1.9 * uneven(s))) ** 0.55, out = (0.0036 * r + 0.0044 * uneven(s)) * clamp(d / 0.018, 0.4, 1.3);
+    const lip = clamp(hang(s) + 0.1, 0, 1) * d * 0.62, drop = lip * 0.3;
     o.set([
       -d * 0.45, -0.0008, 0,
-      -d * 0.12, 0.0015 + out * 0.5, 0.07,
-      d * 0.1 + out * 0.6 + lip * 0.5, 0.0004 + out * 0.3, 0.16,
-      d * 0.2 + out + lip, -d * 0.18, 0.3,
-      d * 0.17 + out * 1.1 + lip * 0.8, -d * 0.38, 0.45,
-      d * 0.08 + out * 0.6 + lip * 0.2, -d * 0.55, 0.58,
-      d * 0.17 + out * 0.95, -d * 0.72, 0.72,
-      d * 0.13 + out * 0.5, -d * 0.9, 0.85,
+      -d * 0.12, 0.0012 + out * 0.4, 0.07,
+      d * 0.08 + out * 0.6 + lip * 0.45, 0.0002 + out * 0.3, 0.16,
+      d * 0.17 + out + lip, -d * 0.18 - drop, 0.3,
+      d * 0.15 + out * 1.1 + lip * 0.85, -d * 0.4 - drop, 0.45,
+      d * 0.09 + out * 0.7 + lip * 0.3, -d * 0.57 - drop * 0.4, 0.58,
+      d * 0.15 + out * 0.95, -d * 0.74, 0.72,
+      d * 0.1 + out * 0.5, -d * 0.91, 0.85,
       -d * 0.12, -d * 1.04, 0.94,
       -d * 0.3 - 0.012, -d * 1.08, 1,
     ]);

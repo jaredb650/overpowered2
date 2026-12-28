@@ -1,4 +1,5 @@
 import { Organ, Part } from './build';
+import { Gore13 } from '../../core/gore13';
 
 // The paired lungs, heart, liver and stomach in addOrgans all carry a
 // shrink vector pointing 30% of the way to their own centre. These parts
@@ -47,7 +48,7 @@ export const ORGAN_SURFACE = /* glsl */ `
       float crest = 1.0 - smoothstep(0.0, 0.0016, abs(rim + 0.0002));
       float sheath = 1.0 - smoothstep(0.0, 0.0034, abs(rim - 0.0007));
       float network = nearFace * (1.0 - sChar);
-      vec3 coat = vTint * (0.73 + 0.46 * macro.a + 0.19 * fibre.r);
+      vec3 coat = ${Gore13.solid ? 'vec3(vTint.rg, max(vTint.b, vTint.g * 0.92))' : 'vTint'} * (0.73 + 0.46 * macro.a + 0.19 * fibre.r);
       coat *= 1.0 - 0.16 * veins;
       coat = mix(coat, coat * vec3(0.38, 0.10, 0.23), 0.81 * vessel);
       coat += vec3(0.115, 0.035, 0.023) * sheath * (1.0 - vessel) * (0.43 + 0.57 * fibre.a);

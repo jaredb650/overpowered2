@@ -23,6 +23,41 @@ export const newFleshFit = (): FleshFit => ({ mesh: null, key: '', field: new Fl
 
 const ids = mulberry32(0x1392fe5);
 
+/** A body or a loose limb whose solid edges are out of date. */
+export interface FleshOwner {
+  readonly flesh: FleshFit;
+  fitSolidNow(): void;
+  readonly root: THREE.Object3D;
+}
+const due = new Set<FleshOwner>();
+
+/** What is open on `o` may have changed. Nine pellets on one frame are one new edge, so the work waits for the frame's end. */
+export function fleshDue(o: FleshOwner): void {
+  if (Gore13.solid) due.add(o);
+}
+
+/**
+ * Builds the edges that are out of date, the nearest first, at most `max` a frame: a grenade in a squad is spread over a
+ * few. Tells `done` which bodies have new edges.
+ */
+export function flushFlesh(eye: THREE.Vector3, max: number, done: (o: FleshOwner) => void): void {
+  if (!due.size) return;
+  let left = max;
+  while (due.size && left > 0) {
+    let next: FleshOwner | undefined, best = Infinity;
+    for (const o of due) {
+      const d = o.root.parent ? o.root.position.distanceToSquared(eye) : 1e9;
+      if (d < best || !next) { best = d; next = o; }
+    }
+    due.delete(next!);
+    const before = next!.flesh.version;
+    next!.fitSolidNow();
+    if (next!.flesh.version === before) continue;
+    left--;
+    done(next!);
+  }
+}
+
 /**
  * @param skin The body's surface as it is drawn at its nearest. @param inner What is under it, or null.
  * @param extras Float offset of its extra texels in `data`. @param hidden Bones that have been taken off.

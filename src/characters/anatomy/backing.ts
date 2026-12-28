@@ -103,7 +103,16 @@ if (vWoundNear > 0.0) {
     if (dist + op2SlotEnds(along, OP2_SKIN_ABOVE, op2SkinBelow(t1.w)) * 2.0 < radius) discard;
   }
 }
-${Gore13.solid ? 'if (op2FleshEdge(vBind, vRegion, vOpenNear.y > 0.5 ? 0 : 1) < 0.0) discard;' : ''}
+${Gore13.solid ? `float rimAt = op2FleshEdge(vBind, vRegion, vOpenNear.y > 0.5 ? 0 : 1);
+  if (rimAt < 0.0) discard;
+  // The inside of his skin: fat in lobes over a wet red sheet, lighter where it faces the eye.
+  float sheet = clamp(vFacing / max(length(vViewAt), 1e-4), 0.0, 1.0);
+  float fat = texture2D(tDetail, vec2(vBind.x + vBind.z * 0.8, vBind.y) * 5.0).a, fine = texture2D(tDetail, vec2(vBind.x * 1.1 + vBind.z, vBind.y * 0.45) * 13.0 + 0.3).a;
+  vec3 op2Lining = mix(vec3(0.085, 0.009, 0.009), vec3(0.20, 0.030, 0.024), sheet) * (0.7 + 0.6 * fine);
+  op2Lining = mix(op2Lining, vec3(0.31, 0.155, 0.066) * (0.45 + 0.6 * sheet), smoothstep(0.52, 0.68, fat * 0.7 + fine * 0.3) * 0.7);
+  // It has no light of its own to go by: it dims away from the hole, to a dark red and no farther.
+  op2Lining *= mix(0.62, 0.3, smoothstep(0.03, 0.24, rimAt));
+  if (!isOrthographic) diffuseColor.rgb = mix(op2Lining, vec3(0.006, 0.005, 0.005), smoothstep(0.0, 0.9, op2Extra(${EXTRA_PARAMS}).z));` : ''}
 ${OPENS ? `if (vOpenNear.x > 0.0) {
   // Open where the skin is open: the far wall of a stripped limb has gone with the near one, and a bore comes out.
   float under;
@@ -113,7 +122,7 @@ ${OPENS ? `if (vOpenNear.x > 0.0) {
   // It has some form too: what faces the eye is a little lighter than what turns away.
   float burnt = smoothstep(0.0, 0.9, op2Extra(${EXTRA_PARAMS}).z);
   float turn = clamp(vFacing / max(length(vViewAt), 1e-4), 0.0, 1.0);
-  ${Gore13.solid ? 'vec3 wall = mix(vec3(0.05, 0.006, 0.006), vec3(0.11, 0.013, 0.012), turn);' : `vec3 wall = mix(vec3(0.014, 0.002, 0.002), vec3(0.04, 0.005, 0.005), turn);
+  ${Gore13.solid ? 'vec3 wall = op2Lining;' : `vec3 wall = mix(vec3(0.014, 0.002, 0.002), vec3(0.04, 0.005, 0.005), turn);
   wall = mix(wall, vec3(0.075, 0.009, 0.009), smoothstep(0.0, OP2_OPEN_SKIN, open));`}
   diffuseColor.rgb = mix(wall, vec3(0.006, 0.005, 0.005), burnt);
 }` : ''}
@@ -123,7 +132,7 @@ export function createBackingMaterial(extraBase: number, detail: THREE.Texture |
   // Offset as the shared depth pass offsets, or a wounded body would shadow itself differently from a healthy one.
   const material = new THREE.MeshBasicMaterial({ side: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 2 });
   // Nothing in there has any light to speak of.
-  if (Gore13.solid) material.color.setRGB(0.07, 0.008, 0.007);
+  if (Gore13.solid) material.color.setRGB(0.13, 0.016, 0.014);
   else material.color.setRGB(0.012, 0.001, 0.001);
   material.allowOverride = false;
   material.onBeforeCompile = shader => {

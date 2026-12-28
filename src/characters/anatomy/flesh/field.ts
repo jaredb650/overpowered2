@@ -100,11 +100,12 @@ export class FleshField {
       const along = dx * s.ax + dy * s.ay + dz * s.az;
       if (!s.shape) {
         if (d2 > s.own * s.own * 4 + 0.05 || s.depth < deep) continue;
-        const back = layer < 2 ? Math.max(0.07, s.own * 0.6) : layer === 2 ? 0.05 + s.r * 0.35 : 0.035 + s.r * 0.3;
+        const back = layer < 2 ? Math.max(0.07, s.own * 0.6) : region > 1 ? 0.012 + s.r * 0.75 : layer === 2 ? 0.05 + s.r * 0.35 : 0.035 + s.r * 0.3;
         const past = Math.max(-along - ABOVE, along - back, 0);
         const rl = s.r * share + add, k = 1 / s.r;
-        const f = Math.sqrt(Math.max(0, d2 - along * along)) + past * 2
-          - rl * (1 + 0.24 * s.ragged * wander(dx * k, dy * k, dz * k, s.ph + layer * 0.9)) + Math.min(0.0032, s.r * 0.09) * fray(x, y, z, s.ph + layer);
+        const rag = layer === 0 ? 0.3 * wander(dx * 2.2 * k, dy * 2.2 * k, dz * 2.2 * k, s.ph) + 0.16 * wander(dx * 4.1 * k, dy * 4.1 * k, dz * 4.1 * k, s.ph + 2)
+          : 0.24 * s.ragged * wander(dx * k, dy * k, dz * k, s.ph + layer * 0.9);
+        const f = Math.sqrt(Math.max(0, d2 - along * along)) + past * 2 - rl * (1 + rag) + Math.min(0.0032, s.r * 0.09) * fray(x, y, z, s.ph + layer);
         best = smin(best, f, Math.min(JOIN, s.r * 0.5));
         continue;
       }

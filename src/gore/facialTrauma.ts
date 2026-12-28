@@ -9,6 +9,7 @@ import { CG, isDart, type CharacterInstance, type CorpseHit, type Ctx, type Dama
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
 import { Gore6 } from '../core/gore6';
+import { Gore13 } from '../core/gore13';
 import { releaseChips } from './visorChips';
 import { CranialMaterial, type RimWear } from './cranialMaterial';
 import type { ChunkField } from './chunks';
@@ -16,7 +17,7 @@ import { cookable } from './cooked';
 import { belowCranium, type HeadImpact } from './headTrauma';
 import { mulberry32 } from '../core/math';
 import { seedOf } from './torso';
-import { ballisticSection, shellPieces, channelGeometry, cranialCut, crownChip, cutSlot, flapSites, MAX_CUTS, sectionDistance, sectionGeometry, trimSection, type CranialCut, type FlapSite } from './cranial';
+import { ballisticSection, shellPieces, channelGeometry, cranialCut, crownChip, cutSlot, flapSites, MAX_CUTS, sectionDistance, sectionGeometry, trimSection, fitFlapRoot, type CranialCut, type FlapSite } from './cranial';
 import { CrownSpill, SPILLED } from './crownSpill';
 import { HeadBleed, type HeadBloodFields } from './headBleed';
 import { SkullFlap } from './skullFlap';
@@ -237,6 +238,7 @@ export class FacialTrauma {
       this.addFlaps(f, cut, 0.043 * fit.scale, f.flaps.filter(site => site.soft).length, slot);
     }
     this.recordCut(f, cut, slot);
+    if (Gore13.head) this.peelBack(char, head, fit, cut, seedOf(d));
     // The fracture can reach the edge of an orbit even when the projectile
     // missed the eye. A surviving deep attachment can carry the globe. If
     // the whole socket left with the shell there is no extra loose copy.
@@ -276,6 +278,27 @@ export class FacialTrauma {
       if (f.flaps.length - peeled >= MAX_PLATES) break;
       if (f.cuts.some((c, i) => i !== replacing && c.section && sectionDistance(c, site.root) > 0)) continue;
       if (f.flaps.every(other => other.root.distanceTo(site.root) > Math.max(0.047 * s, other.width + site.width))) f.flaps.push(site);
+    }
+  }
+
+  /**
+   * The covering comes away much farther than the bone breaks (gore 13): beside the break, on one side and sometimes on two,
+   * scalp is torn back to the skull, and a broad fold of it, with whatever he had on it, hangs there (gore/flaps.ts).
+   */
+  private peelBack(char: CharacterInstance, head: THREE.Object3D, fit: FaceFit, cut: CranialCut, seed: number): void {
+    const s = fit.scale, rnd = mulberry32(seed ^ 0x5ca1b), up = cut.half.clone().normalize();
+    const x = new V().crossVectors(up, Math.abs(up.y) < 0.8 ? down : front).normalize(), y = new V().crossVectors(up, x), at = new V();
+    const turnAt = rnd() * Math.PI * 2, want = rnd() < 0.62 ? 2 : 1;
+    let made = 0;
+    for (let i = 0; i < 9 && made < want; i++) {
+      const a = turnAt + (made ? 2.2 + rnd() * 1.4 : 0) + i * 0.7;
+      at.copy(cut.centre).addScaledVector(x, Math.cos(a) * 0.088 * s).addScaledVector(y, Math.sin(a) * 0.088 * s);
+      if (!fitFlapRoot(char.mesh, at) || Math.abs(sectionDistance(cut, at)) > 0.026 * s || at.y < fit.mouthY + 0.02 * s) continue;
+      const r = (0.040 + 0.024 * rnd()) * s;
+      at.addScaledVector(up, -r * 0.55);
+      if (!fitFlapRoot(char.mesh, at)) continue;
+      char.openPatch?.(B.head, at.clone().applyMatrix4(head.matrixWorld), r, OpenDepth.toBone);
+      made++;
     }
   }
 

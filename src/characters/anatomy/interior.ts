@@ -628,7 +628,14 @@ if (vPart != ${Part.tear} && vPart != ${Part.shard}) {
   int own = webbed ? 3 : isBone ? 4 : 2;
   bool inner = webbed || isBone || vPart == ${Part.organ} || vPart == ${Part.gut};
   // Muscle fills the skin so closely that it could come through it: only near the opening. What is inside the cage cannot.
-  sSolid = skinAt < (inner ? 0.42 : 0.03);
+  if (inner && vRegion == 1) {
+    // Through the hole the far side of him is seen from within. What stands on the near side, clear of the hole, has his
+    // skin over it: a thin man's collar bones would come out through it.
+    vec3 toEye = normalize((vViewPosition * normalMatrix) * mat3(vSk0, vSk1, vSk2));
+    vec2 outward = normalize(vBind.xz + vec2(1e-5, 0.0));
+    float near = dot(toEye.xz, outward);
+    sSolid = skinAt < 0.012 || (skinAt < 0.42 && near < -0.08) || (skinAt < 0.13 && near < 0.12);
+  } else sSolid = skinAt < (inner ? 0.05 : 0.03);
   if (sSolid && vPart != ${Part.organ} && vPart != ${Part.gut} && op2FleshEdge(vBind, vRegion, own) < 0.0) discard;
   if (sSolid && sHole > 0.0) sHole = 0.0;
 }` : ''}
@@ -654,7 +661,7 @@ ${Gore13.solid ? `if (sSolid) {
   // Open to the air. Behind the ribs it is dimmer, on the far wall dimmer still, and red all the way down.
   bool deepIn = vPart == ${Part.organ} || vPart == ${Part.gut};
   sAir = 1.0;
-  sLight = (deepIn ? 0.8 : vPart == ${Part.muscle} && vSub == ${WEB_SUB} ? 0.72 : 1.0) * (gl_FrontFacing || deepIn ? 1.0 : 0.78);
+  sLight = (deepIn ? 0.8 : vPart == ${Part.muscle} && vSub == ${WEB_SUB} ? 0.72 : 1.0) * (gl_FrontFacing || deepIn ? 1.0 : 0.86);
   sGore = 0.0; sChannel = 0.0;
 }` : ''}
 if ((sOpn.w > 1.5 && sOpn.x > 0.84) || sCore < 0.0 || (liningBone && sChannel <= 0.0)) discard;
@@ -1025,8 +1032,8 @@ ${Gore6.islands ? `  if (sOpn.w > 2.5) {
     float groove = smoothstep(0.29, 0.77, 0.63 * fibre.a + 0.37 * micro.r);
     float shine = smoothstep(0.58, 0.8, micro.a * 0.48 + macro.a * 0.52);
     float wall = smoothstep(0.0, 0.18, depth);
-    vec3 cut = mix(vec3(0.18,0.004,0.008), vec3(0.014,0.0005,0.002), smoothstep(0.1,0.9,depth));
-    cut *= 0.40 + 0.68 * groove;
+    vec3 cut = ${Gore13.solid ? 'mix(vec3(0.44,0.060,0.052), vec3(0.20,0.014,0.017), smoothstep(0.1,0.9,depth))' : 'mix(vec3(0.18,0.004,0.008), vec3(0.014,0.0005,0.002), smoothstep(0.1,0.9,depth))'};
+    cut *= ${Gore13.solid ? '0.66 + 0.48' : '0.40 + 0.68'} * groove;
     cut += vec3(0.19,0.045,0.022) * crest * (0.18 + 0.64 * shine);
     sAlb = mix(max(sAlb, vec3(0.0)), cut, wall);
     sHeight = mix(sHeight, (fibre.a - 0.5) * 0.00135 + (micro.a - 0.5) * 0.0011 + 0.0006 * crest, wall);
@@ -1065,9 +1072,11 @@ ${Gore13.solid ? `if (sSolid && vPart != ${Part.tooth}) {
     }
     sAlb = mix(fl.alb, sAlb, sChar); sRough = mix(fl.rough, sRough, sChar); sHeight = mix(fl.h, sHeight, sChar);
   } else if (isBone) {
-    float film = smoothstep(0.42, 0.74, macro.a * 0.55 + micro.a * 0.45);
-    vec3 bone = vTint * mix(vec3(1.18, 1.14, 1.08), vec3(1.34, 1.32, 1.3), micro.r);
-    bone = mix(bone, bone * vec3(0.72, 0.16, 0.13) + vec3(0.075, 0.002, 0.002), film * 0.72);
+    // Blood left on it in streaks along the bone and pooled at the edges of what still clings, not in spots.
+    vec4 smear = op2Tri(vBind * vec3(5.0, 3.1, 5.0) + 0.41, tw), fineS = op2Tri(vBind * vec3(17.0, 9.0, 17.0) + 0.17, tw);
+    float film = smoothstep(0.40, 0.70, smear.a * 0.62 + fineS.a * 0.38);
+    vec3 bone = vTint * mix(vec3(1.02, 0.97, 0.88), vec3(1.24, 1.2, 1.12), fineS.r);
+    bone = mix(bone, bone * vec3(0.66, 0.13, 0.10) + vec3(0.07, 0.002, 0.002), 0.16 + film * 0.62);
     sAlb = mix(bone, sAlb, sChar); sRough = mix(mix(0.44, 0.2, film), sRough, sChar);
   } else {
     float film = smoothstep(0.35, 0.7, macro.a * 0.6 + micro.r * 0.4);

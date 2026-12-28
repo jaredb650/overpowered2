@@ -9,6 +9,9 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { FacialTrauma, type FaceSnapshot } from './facialTrauma';
 import { PeelField } from './peelField';
+import { FlapField, type FlapHost } from './flaps';
+import { flushFlesh } from '../characters/anatomy/flesh';
+
 import { headImpact, localHeadOutcome, roundTrauma, type HeadImpact } from './headTrauma';
 import { supported } from './support';
 import { placeRecovery } from '../characters/bodyCollision';
@@ -37,6 +40,7 @@ import { fateAt, Fallout } from '../progression/callins/nukeBands';
 import { FireField, FireTuning, type ParkedFire } from './fire';
 import { tickFlesh } from './cooked';
 import { Gore4 } from '../core/gore4';
+import { Gore13 } from '../core/gore13';
 import { Gore6 } from '../core/gore6';
 import { Recovery } from '../core/recovery';
 import { dryContact, dryStep, LooseFilm, filmHasSet } from './aging';
@@ -794,6 +798,8 @@ export class Gore implements GoreSystem {
   private readonly activeSlides: RagdollSlide[] = [];
   private readonly wounds: WoundPlanner;
   private readonly fabric: PeelField;
+  /** Heavy flaps of skin, muscle and cloth hanging from torn edges (gore 13). */
+  readonly flaps: FlapField;
   /** Next body to look at for its level of detail. One a frame is plenty for things that lie still. */
   private lodAt = 0;
   private lastKnock = -1;
@@ -838,8 +844,9 @@ export class Gore implements GoreSystem {
     this.chunks = new ChunkField(ctx, this.blood, this.impacts, this.trail);
     this.chunks.ensure();
     this.fabric = new PeelField(ctx);
+    this.flaps = new FlapField(ctx);
     this.wounds = new WoundPlanner(ctx, isMachine, (char, bone) => this.owned.get(char)?.rag?.breakJoint(bone),
-      (who, hit, before) => this.fabric.hit(who, hit, before));
+      (who, hit, before) => { this.fabric.hit(who, hit, before); if (Gore13.flaps) this.flaps.hit(who, hit); });
     this.spurts = new SpurtField(ctx, this.blood, this.trail, this.pours);
     this.sliced = new SliceField(ctx, this.blood, this.impacts, this.trail, this.spurts);
     this.ropes = new RopeField(ctx, this.blood, this.chunks.organPieces);
@@ -1065,6 +1072,7 @@ export class Gore implements GoreSystem {
     this.trail.clear();
     this.chunks.dismiss();
     this.fabric.clear();
+    this.flaps.clear();
     this.sliced.dismiss();
     this.ropes.clear();
     this.pours.clear();
@@ -3236,8 +3244,9 @@ export class Gore implements GoreSystem {
     if (!step) return;
     const burn = this.burnOf(char);
     const dry = this.fire.sooted(char);
-    if (step.bite > 0) char.openPatch?.(t.hb, point, step.bite * scale, OpenDepth.toBone, burn);
-    if (step.bore > 0) char.boreThrough?.(t.hb, point, damage.dir, step.bore * scale, burn);
+    // Gore 13: a second heavy hit breaks ribs and lays the lungs open, a third takes more of the cage; only then does it go through.
+    if (step.bite > 0) char.openPatch?.(t.hb, point, step.bite * scale * (Gore13.chest ? 0.92 : 1), Gore13.chest ? 0.97 : OpenDepth.toBone, burn);
+    if (step.bore > 0) char.boreThrough?.(t.hb, point, damage.dir, step.bore * scale * (Gore13.chest ? 0.72 : 1), burn);
     // Out the far side, along the round.
     const out = _ov2.copy(point).addScaledVector(damage.dir, (step.bore > 0 ? 0.32 : 0.12) * scale);
     const left = local.x > 0;
@@ -5388,12 +5397,21 @@ export class Gore implements GoreSystem {
       const into = _v3.copy(dir).negate();
       // Two craters over each other: a wide ragged mouth and a deep middle, so the inside shows to the spine.
       const surface = precise ? far.surface : undefined;
+      if (Gore13.chest) {
+        // The front opens wide on ribs, meat and what is behind them. The round itself makes a narrow way through and a small
+        // way out, so there is a back to the chest to see (docs/notes/gore13/SPEC.md, 8.2). Later hits take the rest.
+        char.wound({ kind: WoundKind.exit, bone, surface, point: exit, dir: into, radius: 0.047 * scale, depth: 0.045 * scale, ragged: 1 });
+        char.wound({ kind: WoundKind.crater, bone, point: damage.point, dir, radius: 0.1 * scale,
+          surface: damage.surface?.part === -1 ? damage.surface : undefined,
+          boreDepth: Math.min(damage.point.distanceTo(exit), damage.trackLimit ?? Infinity), boreRadius: 0.024 * scale, depth: 0.092 * scale, ragged: 1 });
+      } else {
       char.wound({ kind: WoundKind.crater, bone, surface, point: exit, dir: into, radius: 0.105 * scale, depth: 0.2 * scale, ragged: 1 });
       char.wound({ kind: WoundKind.exit, bone, surface, point: exit, dir: into, radius: 0.15 * scale, depth: 0.08 * scale, ragged: 1 });
       char.wound({ kind: WoundKind.crater, bone, point: damage.point, dir, radius: (DevFlags.torsoRules ? 0.105 : 0.04) * scale,
         surface: damage.surface?.part === -1 ? damage.surface : undefined,
         boreDepth: Math.min(damage.point.distanceTo(exit), damage.trackLimit ?? Infinity), boreRadius: 0.068 * scale,
         depth: (DevFlags.torsoRules ? 0.2 : 0.1) * scale, ragged: DevFlags.torsoRules ? 1 : 0.8 });
+      }
     }
     // What came out with it, along the round: as burnt as he is, and dry if he is burnt through.
     const dry = this.fire.sooted(char);
@@ -7024,6 +7042,7 @@ export class Gore implements GoreSystem {
    */
   blast(center: THREE.Vector3, radius: number, strength: number, band?: RadialBand): void {
     this.fabric.blast(center, radius, strength, band);
+    this.flaps.blast(center, radius, strength);
     // The baked bodies it reaches are stood up to be thrown with the rest, the nearest few: the fireball covers the change.
     const inner = band ? band.inner : 0;
     for (let n = 0; n < 6 && this.farBodies.length > 0; n++) {
@@ -7465,6 +7484,9 @@ export class Gore implements GoreSystem {
     this.tracks.update(dt);
     this.chunks.update(dt);
     this.fabric.update(dt);
+    // This frame's hits are all in: the edges they made, then what hangs from them.
+    if (Gore13.solid && this.ctx.render?.camera) flushFlesh(this.ctx.render.camera.position, 2, o => this.flaps.opened(o as unknown as FlapHost));
+    this.flaps.update(dt);
     this.sliced.update(dt);
     this.katana.update();
     // After the ragdolls have posed their bodies: an arm kept in a tunnel through a head is laid there again.
@@ -7943,6 +7965,7 @@ export class Gore implements GoreSystem {
     this.pendingSliceSpills.length = 0;
     this.chunks.clear();
     this.fabric.clear();
+    this.flaps.clear();
     this.sliced.clear();
     this.katana.clear();
     this.breaks.clear();

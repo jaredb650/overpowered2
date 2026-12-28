@@ -84,11 +84,13 @@ float op2FleshEdge(vec3 p, int region, int layer) {
     vec3 axis = t2.xyz / max(depth, 1e-4);
     float along = dot(d, axis);
     // Skin and cloth are cut on the near side only. Under them it narrows with depth: the front of the cage goes, not the back.
-    float back = layer < 2 ? max(0.07, t1.w * 0.6) : layer == 2 ? 0.05 + r * 0.35 : 0.035 + r * 0.3;
+    float back = layer < 2 ? max(0.07, t1.w * 0.6) : region > 1 ? 0.012 + r * 0.75 : layer == 2 ? 0.05 + r * 0.35 : 0.035 + r * 0.3;
     float past = max(max(-along - ${g(ABOVE)}, along - back), 0.0);
     float ph = dot(t0.xyz, vec3(37.1, 91.7, 53.3));
     float rl = r * share + add;
-    float f = length(d - axis * along) + past * 2.0 - rl * (1.0 + 0.24 * fract(t2.w) * op2Wander(d / r, ph + float(layer) * 0.9))
+    // Cloth splits along its threads in a star; what is under it is torn out in lobes.
+    float rag = layer == 0 ? 0.30 * op2Wander(d * 2.2 / r, ph) + 0.16 * op2Wander(d * 4.1 / r, ph + 2.0) : 0.24 * fract(t2.w) * op2Wander(d / r, ph + float(layer) * 0.9);
+    float f = length(d - axis * along) + past * 2.0 - rl * (1.0 + rag)
       + min(0.0032, r * 0.09) * op2Fray(p, ph + float(layer));
     best = op2Smin(best, f, min(${g(JOIN)}, r * 0.5));
   }

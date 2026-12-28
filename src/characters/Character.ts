@@ -30,7 +30,7 @@ import { cloneGear, finishPieces } from './plateStress';
 import { islandDistance, islandSpec, type Island } from './anatomy/islandShape';
 import { captureEdges, restoreEdges, settleEdges, stepEdges } from './anatomy/looseMaterial';
 import { fitTears, needsSectionFit } from './anatomy/tears';
-import { fitFlesh, newFleshFit } from './anatomy/flesh';
+import { fitFlesh, fleshDue, newFleshFit } from './anatomy/flesh';
 import { oldCutDepth } from './anatomy/cutHistory';
 import { MAX_WOUNDS, newWoundSpec, STAIN_MARGIN, STAIN_RADII, WOUND_TEXELS, WoundBook, WoundKind, WoundRegion, type WoundKindId } from './anatomy/wounds';
 import type { CorpseSnapshot, FarBuffers } from '../gore/far';
@@ -99,6 +99,8 @@ export interface ArchetypeData {
   interiorMaterial: THREE.Material | null;
   /** The solid edges of whatever has been opened (anatomy/flesh, gore 13). */
   fleshMaterial?: THREE.Material | null;
+  /** The same, for what hangs off them (gore/flaps.ts). */
+  flapMaterial?: THREE.Material | null;
   /** The inside of an opened body's skin, which is also what it casts its shadow with. */
   backingMaterial: THREE.Material | null;
   /** World clock, read lazily so blood keeps soaking into bodies at rest. */
@@ -1558,7 +1560,7 @@ export class Character implements CharacterInstance {
       if (this.lod === 0 && needsSectionFit(this.inside)) {
         fitTears(this.inside, this.mesh.geometry, this.book, this.data, this.extras + EXTRA_WOUNDS * 4, true, this.hidden);
       }
-      this.fitSolid(this.lod);
+      fleshDue(this);
     }
   }
 
@@ -1576,12 +1578,15 @@ export class Character implements CharacterInstance {
     this.backing!.castShadow = casts && open;
     if (this.opens.any && !this.book.collectingTracks) this.book.exposeTracks();
     fitTears(this.inside!, this.mesh.geometry, this.book, this.data, this.extras + EXTRA_WOUNDS * 4, lod === 0, this.hidden);
-    this.fitSolid(lod);
+    if (this.a.def.rig === 'humanoid') fleshDue(this);
   }
 
-  private fitSolid(lod: number): void {
-    if (this.a.def.rig === 'humanoid') fitFlesh(this.flesh, this.inside!, this.a.model.lods[0]!, this.inside!.geometry, this.a.fleshMaterial, this.data, this.extras, lod, this.hidden);
+  fitSolidNow(): void {
+    if (this.inside) fitFlesh(this.flesh, this.inside, this.a.model.lods[0]!, this.inside.geometry, this.a.fleshMaterial, this.data, this.extras, this.lod, this.hidden);
   }
+
+  /** What hangs off a torn edge is made of the same flesh as the edge (gore/flaps.ts), and cut from the same skin. */
+  get fleshSource() { return this.a.flapMaterial ? { skin: this.a.model.lods[0]!, hidden: this.hidden, material: this.a.flapMaterial } : undefined; }
 
   /** The solid edges of what is open on him now (anatomy/flesh). */
   readonly flesh = newFleshFit();
@@ -3085,8 +3090,17 @@ export class SeveredPart implements SeveredLimb {
     this.mesh.castShadow = casts && !on;
     this.backing!.castShadow = casts && on;
     fitTears(this.inside!, this.mesh.geometry, this.book, this.data, this.extras + EXTRA_WOUNDS * 4, on, undefined, interior);
-    if (this.a.def.rig === 'humanoid') fitFlesh(this.flesh, this.inside!, this.mesh.geometry, this.inside!.geometry, this.a.fleshMaterial, this.data, this.extras, on ? 0 : 2);
+    this.solidOn = on;
+    if (this.a.def.rig === 'humanoid') fleshDue(this);
   }
+
+  private solidOn = false;
+
+  fitSolidNow(): void {
+    if (this.inside) fitFlesh(this.flesh, this.inside, this.mesh.geometry, this.inside.geometry, this.a.fleshMaterial, this.data, this.extras, this.solidOn ? 0 : 2);
+  }
+
+  get fleshSource() { return this.a.flapMaterial ? { skin: this.mesh.geometry, hidden: undefined, material: this.a.flapMaterial } : undefined; }
 
   /** The solid edges of what is open on it now (anatomy/flesh). */
   readonly flesh = newFleshFit();

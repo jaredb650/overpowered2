@@ -18,6 +18,10 @@ export interface CutPoint {
   /** Linear colour of the surface there, 0..1, and what it is made of (0 flesh, 1 cloth, 2 plate, 3 other). */
   r: number; g: number; b: number;
   kind: number;
+  /** Where its colour is in his texture, and whether it is there at all (else r, g, b are it). */
+  uvx: number; uvy: number; atlas: number;
+  /** Which way the fibres of a muscle run here, bind space, unit; 0 where the layer has none. */
+  fx: number; fy: number; fz: number;
   region: number;
   /** How thick the layer is here, metres: a muscle's own, from its geometry. */
   thick: number;
@@ -94,6 +98,7 @@ export function gather(g: THREE.BufferGeometry, field: FleshField): number[] {
   return out;
 }
 
+let uvWeight = 0;
 const mixed = new Float64Array(256);
 const which: number[] = [];
 
@@ -101,7 +106,10 @@ const which: number[] = [];
 function read(src: Source, tris: readonly number[], at: number, weight: number, out: CutPoint): void {
   const g = src.geometry, i = tris[pt[at]!]!;
   const u = pu[at]!, v = pv[at]!;
-  const { normal, skinIndex, skinWeight, aColor, aMat, aIn, aFibre } = g.attributes;
+  const { normal, skinIndex, skinWeight, aColor, aMat, aIn, aFibre, uv } = g.attributes;
+  // A texture has seams. The nearer of two places says where on it this is; between them it would be nowhere.
+  const paint = !!uv && weight >= uvWeight;
+  if (paint) { out.uvx = out.uvy = 0; uvWeight = weight; }
   for (let k = 0; k < 3; k++) {
     const f = (k === 0 ? 1 - u - v : k === 1 ? u : v) * weight, j = src.index[i + k]!;
     if (f <= 0) continue;
@@ -113,12 +121,27 @@ function read(src: Source, tris: readonly number[], at: number, weight: number, 
       mixed[bone] += w;
     }
     if (aColor) { out.r += aColor.getX(j) ** 2.2 * f; out.g += aColor.getY(j) ** 2.2 * f; out.b += aColor.getZ(j) ** 2.2 * f; }
+    if (paint) { out.uvx += uv!.getX(j) * f / weight; out.uvy += uv!.getY(j) * f / weight; }
     if (aIn && aFibre) out.thick += Math.hypot(aIn.getX(j), aIn.getY(j), aIn.getZ(j)) * f;
   }
-  if (aMat) out.kind = Math.round(aMat.getW(src.index[i + 2]!) * 255) & 3;
+  if (aMat) {
+    const code = Math.round(aMat.getW(src.index[i + 2]!) * 255);
+    out.kind = code & 3;
+    out.atlas = code >= 4 ? 1 : 0;
+  }
+  if (aFibre && aIn && weight >= 0.5) {
+    const j = src.index[i]!, lie = aFibre.getY(j);
+    if (Math.abs(aFibre.getX(j) - 0.5) > 1e-4) { out.fx = 0; out.fy = 1; out.fz = 0; }
+    else if (lie > 50) {
+      // Level round the trunk, turned by its angle.
+      const c = Math.cos(lie - 100), nx = normal!.getX(j), nz = normal!.getZ(j), l = Math.hypot(nx, nz) || 1;
+      out.fx = nz / l * c; out.fy = Math.sin(lie - 100); out.fz = -nx / l * c;
+    }
+  }
 }
 
 function settle(out: CutPoint): void {
+  uvWeight = 0;
   const l = Math.hypot(out.nx, out.ny, out.nz) || 1;
   out.nx /= l; out.ny /= l; out.nz /= l;
   which.sort((a, b) => mixed[b]! - mixed[a]! || a - b);
@@ -135,7 +158,7 @@ function settle(out: CutPoint): void {
 }
 
 export const newPoint = (): CutPoint => ({ x: 0, y: 0, z: 0, nx: 0, ny: 0, nz: 0, tx: 0, ty: 0, tz: 0, bones: [0, 0, 0, 0], weights: [1, 0, 0, 0],
-  r: 0, g: 0, b: 0, kind: 0, region: 1, thick: 0, s: 0 });
+  r: 0, g: 0, b: 0, kind: 0, uvx: 0, uvy: 0, atlas: 0, fx: 0, fy: 0, fz: 0, region: 1, thick: 0, s: 0 });
 
 /** Splits a triangle until the line through it is drawn in short steps, and hands each piece on. */
 function refine(field: FleshField, region: number, layer: LayerId, fine: number, tri: number, a: number, b: number, c: number, emit: (a: number, b: number, c: number) => void, depth = 0): void {
@@ -321,4 +344,84 @@ function clip(poly: number[], keep: (v: number) => number): number[] {
     }
   }
   return out;
+}
+
+/** A corner of the real surface cut out for a flap: where it was, how it is drawn, and where on the flap it goes. */
+export interface PatchCorner {
+  u: number; v: number;
+  /** Metres it stands off the flap's own middle sheet. */
+  h: number;
+  nx: number; ny: number; nz: number;
+  uvx: number; uvy: number;
+  colour: [number, number, number, number];
+  mat: [number, number, number, number];
+}
+
+/**
+ * The surface's own triangles inside an outline, cut to it and split fine enough to bend. `place` gives a point's `u`
+ * (-1..1 across), `v` (0..1 from the root) and height; `half` how wide the outline is at `v`, as a share of the whole.
+ */
+export function tracePatch(g: THREE.BufferGeometry, tris: readonly number[], hidden: Uint8Array | undefined, fine: number, face: readonly [number, number, number],
+    place: (x: number, y: number, z: number, out: [number, number, number]) => void, half: (v: number) => number, out: PatchCorner[]): void {
+  used = 0;
+  const src: Source = { position: g.attributes.position!.array, index: g.index!.array, geometry: g }, at: [number, number, number] = [0, 0, 0];
+  const { normal, uv, aColor, aMat } = g.attributes, p = src.position;
+  const side = (v: number): number => {
+    place(px[v]!, py[v]!, pz[v]!, at);
+    pf[v] = at[0]; pg[v] = at[1];
+    return at[2];
+  };
+  const split = (a: number, b: number, c: number, t: number, depth: number, emit: (a: number, b: number, c: number) => void): void => {
+    const ab = (px[a]! - px[b]!) ** 2 + (py[a]! - py[b]!) ** 2 + (pz[a]! - pz[b]!) ** 2;
+    const bc = (px[b]! - px[c]!) ** 2 + (py[b]! - py[c]!) ** 2 + (pz[b]! - pz[c]!) ** 2;
+    const ca = (px[c]! - px[a]!) ** 2 + (py[c]! - py[a]!) ** 2 + (pz[c]! - pz[a]!) ** 2;
+    if (Math.max(ab, bc, ca) <= fine * fine || depth > 7) return emit(a, b, c);
+    let s = a, e = b, o = c;
+    if (bc >= ab && bc >= ca) { s = b; e = c; o = a; } else if (ca >= ab) { s = c; e = a; o = b; }
+    const m = corner((px[s]! + px[e]!) / 2, (py[s]! + py[e]!) / 2, (pz[s]! + pz[e]!) / 2, 0, t, (pu[s]! + pu[e]!) / 2, (pv[s]! + pv[e]!) / 2);
+    side(m);
+    split(s, m, o, t, depth + 1, emit);
+    split(m, e, o, t, depth + 1, emit);
+  };
+  for (let t = 0; t < tris.length; t++) {
+    const i = tris[t]!, last = src.index[i + 2]!;
+    if (!regionAt(g, last, hidden)) continue;
+    const j = src.index[i]!;
+    if (normal!.getX(j) * face[0] + normal!.getY(j) * face[1] + normal!.getZ(j) * face[2] < 0.15) continue;
+    const first = used;
+    let near = false, lowU = 1e9, highU = -1e9, lowV = 1e9, highV = -1e9;
+    for (let k = 0; k < 3; k++) {
+      const q = src.index[i + k]! * 3, v = corner(p[q]!, p[q + 1]!, p[q + 2]!, 0, t, k === 1 ? 1 : 0, k === 2 ? 1 : 0);
+      if (Math.abs(side(v)) < 0.05) near = true;
+      lowU = Math.min(lowU, pf[v]!); highU = Math.max(highU, pf[v]!); lowV = Math.min(lowV, pg[v]!); highV = Math.max(highV, pg[v]!);
+    }
+    if (!near || lowU > 1 || highU < -1 || lowV > 1 || highV < 0) continue;
+    split(first, first + 1, first + 2, t, 0, (a, b, c) => {
+      let poly = [a, b, c];
+      const again = (keep: (v: number) => number) => { if (poly.length > 2) poly = clip(poly, keep); };
+      again(v => pg[v]!);
+      again(v => 1 - pg[v]!);
+      again(v => half(pg[v]!) - pf[v]!);
+      again(v => half(pg[v]!) + pf[v]!);
+      if (poly.length < 3) return;
+      const made = poly.map((v): PatchCorner => {
+        const tri = tris[pt[v]!]!, w = [1 - pu[v]! - pv[v]!, pu[v]!, pv[v]!], c: PatchCorner = { u: 0, v: 0, h: 0, nx: 0, ny: 0, nz: 0, uvx: 0, uvy: 0, colour: [0, 0, 0, 0], mat: [0, 0, 0, 0] };
+        place(px[v]!, py[v]!, pz[v]!, at);
+        c.u = at[0]; c.v = at[1]; c.h = at[2];
+        for (let k = 0; k < 3; k++) {
+          const n = src.index[tri + k]!, f = w[k]!;
+          c.nx += normal!.getX(n) * f; c.ny += normal!.getY(n) * f; c.nz += normal!.getZ(n) * f;
+          if (uv) { c.uvx += uv.getX(n) * f; c.uvy += uv.getY(n) * f; }
+          for (let m = 0; m < 4; m++) {
+            if (aColor) c.colour[m]! += aColor.getComponent(n, m) * f;
+            if (aMat && m < 3) c.mat[m]! += aMat.getComponent(n, m) * f;
+          }
+        }
+        // What it is made of is a code, not an amount.
+        if (aMat) c.mat[3] = aMat.getW(src.index[tri + 2]!);
+        return c;
+      });
+      for (let k = 1; k + 1 < made.length; k++) out.push(made[0]!, made[k]!, made[k + 1]!);
+    });
+  }
 }

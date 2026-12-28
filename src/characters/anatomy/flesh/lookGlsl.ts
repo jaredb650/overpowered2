@@ -16,9 +16,11 @@ void op2Glaze(inout Op2Flesh f, float lie, float cover) {
 }
 // Muscle: \`along\` metres along its fibres, \`across\` metres across them.
 Op2Flesh op2Muscle(float along, float across, vec4 micro, vec4 macro) {
-  vec4 a = texture2D(tDetail, vec2(across * 21.0 + macro.r * 0.16, along * 2.1 + macro.a * 0.3));
-  vec4 b = texture2D(tDetail, vec2(across * 58.0 + 0.37, along * 5.2 + 0.11));
-  float strand = smoothstep(0.24, 0.78, a.a * 0.62 + b.r * 0.38);
+  // Bundles about 6 mm across that wander and split, with fibres in them, and never the same width twice.
+  float slip = 0.0034 * sin(along * 47.0 + across * 23.0) + 0.0019 * sin(along * 121.0 - across * 71.0 + 1.3);
+  vec4 a = texture2D(tDetail, vec2((across + slip) * 7.3 + 0.13, along * 0.62));
+  vec4 b = texture2D(tDetail, vec2((across + slip) * 27.0 + 0.37, along * 1.9 + 0.11));
+  float strand = smoothstep(0.26, 0.74, a.a * 0.66 + b.r * 0.34);
   float pale = smoothstep(0.60, 0.86, b.a * 0.55 + a.r * 0.45);
   Op2Flesh f;
   f.alb = mix(vec3(0.215, 0.013, 0.014), vec3(0.47, 0.066, 0.053), strand);
@@ -26,7 +28,7 @@ Op2Flesh op2Muscle(float along, float across, vec4 micro, vec4 macro) {
   f.alb = mix(f.alb, vec3(0.63, 0.26, 0.20), pale * 0.46);
   f.alb = mix(f.alb, vec3(0.70, 0.47, 0.23), smoothstep(0.65, 0.78, macro.a * 0.72 + micro.a * 0.28) * 0.42);
   f.rough = mix(0.30, 0.40, strand);
-  f.h = (strand - 0.5) * 0.0021 + (b.r - 0.5) * 0.0006;
+  f.h = (a.a - 0.5) * 0.0030 + (b.r - 0.5) * 0.0007;
   f.wet = 0.35;
   op2Glaze(f, 1.0 - strand, 0.42);
   return f;
@@ -45,15 +47,15 @@ Op2Flesh op2Fat(vec2 uv, vec4 micro, vec4 macro) {
   return f;
 }
 // Skin cut through: the skin itself, pale, then its fat, then the dark sheath it lay on. \`v\` 0 outside to 1 underneath.
-Op2Flesh op2Section(float u, float v, vec3 own, vec4 micro, vec4 macro) {
+Op2Flesh op2Section(vec2 at, float u, float v, vec3 own, vec4 micro, vec4 macro) {
   float w = v + (macro.a - 0.5) * 0.20 + (micro.a - 0.5) * 0.07;
-  Op2Flesh fat = op2Fat(vec2(u, v * 0.024), micro, macro), f;
-  vec3 derm = mix(vec3(0.66, 0.335, 0.265), vec3(0.79, 0.52, 0.425), micro.r);
+  Op2Flesh fat = op2Fat(at, micro, macro), f;
+  vec3 derm = mix(vec3(0.30, 0.058, 0.047), vec3(0.62, 0.35, 0.275), smoothstep(0.3, 0.7, micro.r * 0.5 + macro.a * 0.5));
   f.alb = mix(own, derm, smoothstep(0.04, 0.17, w));
   f.rough = mix(0.5, 0.3, smoothstep(0.04, 0.2, w));
   f.h = (micro.a - 0.5) * 0.0007;
   f.wet = 0.3;
-  op2Glaze(f, 0.25 + 0.7 * macro.r, 0.46);
+  op2Glaze(f, 0.2 + macro.r, 0.8);
   float into = smoothstep(0.25, 0.37, w);
   f.alb = mix(f.alb, fat.alb, into); f.rough = mix(f.rough, fat.rough, into); f.h = mix(f.h, fat.h, into); f.wet = mix(f.wet, fat.wet, into);
   Op2Flesh red = op2Muscle(v * 0.024, u, micro, macro);
@@ -92,7 +94,7 @@ export const FLESH_LIGHT = /* glsl */ `
   float hot = dot(reflectedLight.directDiffuse / max(material.diffuseColor, vec3(0.02)), vec3(0.2126, 0.7152, 0.0722));
   reflectedLight.directDiffuse /= 1.0 + hot * 0.22;
   vec3 warm = material.diffuseColor * vec3(1.0, 0.84, 0.80);
-  reflectedLight.indirectDiffuse += warm * (lum * 0.95 * (0.5 + 0.5 * facing) * shade + (0.055 + 0.075 * facing) * shade) * raw;
+  reflectedLight.indirectDiffuse += warm * (lum * 0.78 * (0.45 + 0.55 * facing) * shade + (0.045 + 0.065 * facing) * shade) * raw;
   float spec = max(reflectedLight.directSpecular.r, max(reflectedLight.directSpecular.g, reflectedLight.directSpecular.b));
   reflectedLight.directSpecular *= (0.55 + 0.45 * op2Lit) / (1.0 + spec * 1.6);
   reflectedLight.directSpecular += vec3(1.0, 0.86, 0.8) * (pow(facing, 34.0) * op2Wet * (0.05 + lum * 0.24) * raw);
