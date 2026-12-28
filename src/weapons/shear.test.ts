@@ -297,7 +297,28 @@ describe('SHEAR viewmodel parts and muzzle shifts', () => {
     expect(longZ).toBeLessThan(baseZ - 0.05);
     expect(shortZ).toBeGreaterThan(baseZ + 0.05);
     expect(brakeZ).toBeLessThan(baseZ - 0.01);
-    expect(canZ).toBeLessThan(baseZ - 0.1);
+    expect(canZ).toBeLessThan(baseZ - 0.08); // the stock figure-of-eight brake is itself 80 mm long
     expect(longCanZ).toBeLessThan(canZ - 0.05);
+
+    // Each barrel brings a guide tube of its own length, which stays put: only the barrel's group slides when it fires.
+    const { root, parts } = def.model;
+    for (const [mods, shown] of [[[], 'Std'], [['shearLong'], 'Long'], [['shearShort'], 'Short']] as [ModId[], string][]) {
+      dressModel(root, def, new Set(mods));
+      for (const b of ['Std', 'Long', 'Short']) {
+        expect(parts[`barrel${b}`]!.visible, `${b} barrel with ${mods}`).toBe(b === shown);
+        expect(parts[`guide${b}`]!.visible, `${b} guide with ${mods}`).toBe(b === shown);
+        expect(parts[`guide${b}`]!.parent).toBe(root);
+      }
+    }
+    // An optic brings its own bracket and takes the star-wheel sight off; the bare gun shows neither.
+    const seen = () => ['irons', 'mountDot', 'mountAcog', 'padLight', 'padLam'].filter(p => parts[p]!.visible);
+    dressModel(root, def, new Set());
+    expect(seen()).toEqual(['irons']);
+    dressModel(root, def, new Set<ModId>(['shearDot', 'shearLight']));
+    expect(seen()).toEqual(['mountDot', 'padLight']);
+    dressModel(root, def, new Set<ModId>(['shearAcog', 'shearLam']));
+    expect(seen()).toEqual(['mountAcog', 'padLam']);
+    // The aim line is level: the lit post sits in the middle of the upright peep.
+    expect(def.sight![1]).toBe(def.rear![1]);
   });
 });
