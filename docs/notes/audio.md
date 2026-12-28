@@ -265,6 +265,20 @@ One call, all layers start on the same audio frame.
 | `exec_knife_twist` | 2-take pack `exec/exec_knife_twist_1..2.mp3` (ElevenLabs v2, 2026-12-05; 0.414/0.378 s, loud48 0.3393/0.3367, RMS 0.1210/0.1344, level 0.34, fallback `gib_squelch`). Buried steel blade grinding and wrenching against bone/cartilage (`knife.ts`, `floorKnife.ts`) |
 | `exec_knife_rip` | 2-take pack `exec/exec_knife_rip_1..2.mp3` (ElevenLabs v2, 2026-12-05; 0.510/0.360 s, loud48 0.3857/0.3671, RMS 0.1627/0.1190, level 0.46, fallback `limb_sever`). Fast wet blade extraction with steel zip and pressurized arterial burst (`knife.ts`, `floorKnife.ts`) |
 | `exec_corkscrew_crack` | Owner's `neck_crack__1_.mp3` stored unchanged as `exec/exec_corkscrew_crack.wav` (0.353 s, loud48 0.0493, level 0.26). Starts on Corkscrew's roll with no pitch jitter. The shot cuts all four dry roll layers. |
+| `exec_elite_rupture` | `exec/exec_elite_rupture.mp3` (OpenAI Sound and game foley, mono 160 kbps). Grounded Elite executions, wet collapse and trailing drops under the boot |
+| `exec_elite_cave` | `exec/exec_elite_cave.mp3` (OpenAI Sound and game foley, mono 160 kbps). Grounded Elite executions, helmet folding inward |
+| `exec_elite_flex` | `exec/exec_elite_flex.mp3` (OpenAI Sound and game foley, mono 160 kbps). Grounded Elite executions, shoulder plate flexing against the ground |
+| `exec_elite_crease` | `exec/exec_elite_crease.mp3` (OpenAI Sound and game foley, mono 160 kbps). Grounded Elite executions, chest plate creasing |
+| `exec_elite_crumple` | `exec/exec_elite_crumple.mp3` (OpenAI Sound and game foley, mono 160 kbps). Grounded Elite executions, shoulder plates crumpling |
+| `exec_elite_bow` | `exec/exec_elite_bow.mp3` (OpenAI Sound and game foley, mono 160 kbps). Grounded Elite executions, helmet bowing under the boot |
+| `exec_elite_fold` | `exec/exec_elite_fold.mp3` (OpenAI Sound and game foley, mono 160 kbps). Grounded Elite executions, helmet folding at the seam |
+| `exec_elite_compress` | `exec/exec_elite_compress.mp3` (OpenAI Sound and game foley, mono 160 kbps). Grounded Elite executions, shoulder armour twisting under tension |
+| `exec_elite_sink` | `exec/exec_elite_sink.mp3` (OpenAI Sound and game foley, mono 160 kbps). Grounded Elite executions, breastplate caving in |
+| `exec_elite_rim` | `exec/exec_elite_rim.mp3` (OpenAI Sound and game foley, mono 160 kbps). Grounded Elite executions, helmet rim bending |
+| `exec_elite_collar` | `exec/exec_elite_collar.mp3` (OpenAI Sound and game foley, mono 160 kbps). Grounded Elite executions, collar twisting open |
+| `exec_elite_lever` | `exec/exec_elite_lever.mp3` (OpenAI Sound and game foley, mono 160 kbps). Grounded Elite executions, torso plates under load |
+| `exec_elite_arch` | `exec/exec_elite_arch.mp3` (OpenAI Sound and game foley, mono 160 kbps). Grounded Elite executions, back plate flexing overhead |
+| `exec_elite_flatten` | `exec/exec_elite_flatten.mp3` (OpenAI Sound and game foley, mono 160 kbps). Grounded Elite executions, back plate collapsing on landing |
 | `exec_elite_dent` | `exec/exec_elite_dent.mp3` (OpenAI Sound and game foley, mono 160 kbps). Grounded Elite executions, boot denting the helmet |
 | `exec_elite_split` | `exec/exec_elite_split.mp3` (OpenAI Sound and game foley, mono 160 kbps). Grounded Elite executions, shell splitting and fasteners breaking |
 | `exec_elite_buckle` | `exec/exec_elite_buckle.mp3` (OpenAI Sound and game foley, mono 160 kbps). Grounded Elite executions, backplate folding |
@@ -281,7 +295,7 @@ One call, all layers start on the same audio frame.
 | `exec_elite_smash_1` | `exec/exec_elite_smash_1.mp3` (OpenAI Sound layers and the game's own foley, mixed by gpt-6.3-astra, 2026-12-27; mono 160 kbps). The grounded Elites' executions: first head smash, body thump |
 | `exec_elite_smash_2` | `exec/exec_elite_smash_2.mp3` (OpenAI Sound layers and the game's own foley, mixed by gpt-6.3-astra, 2026-12-27; mono 160 kbps). The grounded Elites' executions: second head smash, jaw crack |
 | `exec_elite_smash_3` | `exec/exec_elite_smash_3.mp3` (OpenAI Sound layers and the game's own foley, mixed by gpt-6.3-astra, 2026-12-27; mono 160 kbps). The grounded Elites' executions: third head smash and the catch |
-| `exec_elite_smash_4` | `exec/exec_elite_smash_4.mp3` (OpenAI Sound layers and the game's own foley, mixed by gpt-6.3-astra, 2026-12-27; mono 160 kbps). The grounded Elites' executions: the skull going, in the smash, the press and the slam |
+| `exec_elite_smash_4` | `exec/exec_elite_smash_4.mp3` (OpenAI Sound layers and the game's own foley, mixed by gpt-6.3-astra, 2026-12-27; mono 160 kbps). The grounded Elites' executions: the skull going, in the smash and the slam |
 | `exec_elite_stomp_1` | `exec/exec_elite_stomp_1.mp3` (OpenAI Sound layers and the game's own foley, mixed by gpt-6.3-astra, 2026-12-27; mono 160 kbps). The grounded Elites' executions: first stomp and the grip on the head |
 | `exec_elite_stomp_2` | `exec/exec_elite_stomp_2.mp3` (OpenAI Sound layers and the game's own foley, mixed by gpt-6.3-astra, 2026-12-27; mono 160 kbps). The grounded Elites' executions: second boot strike, bone and flesh |
 | `exec_elite_chest` | `exec/exec_elite_chest.mp3` (OpenAI Sound layers and the game's own foley, mixed by gpt-6.3-astra, 2026-12-27; mono 160 kbps). The grounded Elites' executions: boot driving into ribs |

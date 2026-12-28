@@ -32,11 +32,28 @@ xv = load('xv', 'exec-victim.py')
 CUT = 2.3
 # The slam takes hold of him about this long before its blow: nobody speaks sooner.
 LONGEST = 2.25
+# (what is spoken, what the feed shows of it). One insult each about vermin, the rest his own; no two voices share a line.
 LINES = {
-    'el1': ['Get your hands off me, vermin!', 'You dare lay hands on me, vermin!', 'Unhand me, you filthy vermin!'],
-    'el2': ['Get your hands off me, vermin!', 'Put me down, you little vermin!', 'Let go of me, you filthy vermin!'],
-    'el3': ['Get your hands off me, vermin!', 'Put me down, vermin!', 'Let go of me, vermin!'],
-    'el4': ['Get your hands off me, vermin!', 'Hands off the armor, vermin!', 'Put me down, you stupid vermin!'],
+    'el1': [('You dare lay hands on me, vermin!', 'You dare lay hands on me, ver—'),
+            ('I kneel to no one, heretic!', 'I kneel to no one, here—'),
+            ('You cannot break the faithful!', 'You cannot break the faith—'),
+            ('My brothers will hunt you forever!', 'My brothers will hunt you fore—'),
+            ('Put me down and die with honor!', 'Put me down and die with hon—')],
+    'el2': [('Get your hands off me, vermin!', 'Get your hands off me, ver—'),
+            ("I'm gonna rip your throat out, you bastard!", "I'm gonna rip your throat out, you bas—"),
+            ('Put me down and fight me, coward!', 'Put me down and fight me, cow—'),
+            ("Oh, you're dead! You're so dead, contractor!", "Oh, you're dead! You're so dead, contrac—"),
+            ('Quit squeezing, you stupid gorilla!', 'Quit squeezing, you stupid goril—')],
+    'el3': [('Let go of me, vermin!', 'Let go of me, ver—'),
+            ('Nobody lifts me! Nobody!', 'Nobody lifts me! Nobo—'),
+            ('Too heavy for you, weakling!', 'Too heavy for you, weak—'),
+            ("I'll crush your skull, insect!", "I'll crush your skull, ins—"),
+            ('Wrong man to pick up, stupid!', 'Wrong man to pick up, stu—')],
+    'el4': [('Put me down, you stupid vermin!', 'Put me down, you stupid ver—'),
+            ('Buy me a drink first, asshole!', 'Buy me a drink first, ass—'),
+            ('You know what this armor costs, buddy?', 'You know what this armor costs, bud—'),
+            ('You are making a very big mistake!', 'You are making a very big mis—'),
+            ("Seriously? You're hugging me, sweetheart?", "Seriously? You're hugging me, sweet—")],
 }
 NOTE = 'being hoisted off the ground by an enemy he despises: shouting, furious, strained, fast, outraged, no pauses'
 
@@ -48,11 +65,19 @@ ROUSED = {
     'el4': 'A cocky special-operations soldier suddenly hoisted off his feet, shouting in outrage and disbelief, strained, voice rising, fast',
 }
 
+_FIGHT = 'He is being crushed in a bear hug and lifted off his feet: he grunts, fights for breath and forces the words out in a hoarse furious scream, fast'
+STRUGGLE = {
+    'el1': f'A very deep, rough, booming male voice at the top of his lungs. {_FIGHT}.',
+    'el2': f'A raspy, vicious shock trooper. {_FIGHT}.',
+    'el3': f'A huge man, very low gravelly voice. {_FIGHT}.',
+    'el4': f'A cocky special-operations soldier. {_FIGHT}.',
+}
+
 
 def middle(x):
-    """Seconds to the middle of the last word, if that word is heard as vermin."""
+    """Seconds to the middle of the last word (the take's words are checked before this)."""
     _, words = xv.transcribe_words(ev.STT, x)
-    if not words or not words[-1]['word'].startswith('vermin'):
+    if not words:
         return None
     return (words[-1]['start'] + words[-1]['end']) / 2
 
@@ -61,6 +86,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--port', default='8080')
     ap.add_argument('--tries', type=int, default=10)
+    ap.add_argument('--first-take', type=int, default=0, help='other seeds than the takes already tried')
+    ap.add_argument('--struggle', action='store_true', help='more fight in it')
+    ap.add_argument('--force', action='store_true', help='make clips again that are there')
     ap.add_argument('--only', help='row id prefixes, comma separated')
     args = ap.parse_args()
     voices = ev.load_script()['voices']
@@ -68,16 +96,24 @@ def main():
     rows = []
     for voice, lines in LINES.items():
         v = voices[voice]
-        for n, text in enumerate(lines, 1):
+        for n, (text, shown) in enumerate(lines, 1):
             rid = f'ch.elite.grabbed.{voice}.{n}'
             if args.only and not any(rid.startswith(o) for o in args.only.split(',')):
                 continue
             out = os.path.join(ev.OUT, f'{rid}.{voice}.mp3')
+            row = dict(id=rid, faction='elite', concept='elGrabbed', criteria={}, unit=None, personality=None, morale_tier=ev.TIERS,
+                       text=shown, priority='critical', cooldown=0, radio=False, interruptible=True, emotion='defiant',
+                       channel='shout', direction=NOTE, voice=voice)
+            if os.path.exists(out) and not args.force:
+                rows.append(row | dict(hold=round(bl.measure(out)['dur'] + 0.1, 2)))
+                continue
             job = dict(id=rid, key='grabbed', voice=voice, text=text, file=os.path.basename(out),
                        row=dict(concept='elGrabbed', emotion='defiant', channel='shout', priority='critical'))
             good = []
-            for k in range(args.tries):
+            for k in range(args.first_take, args.first_take + args.tries):
                 direction = f'{ROUSED[voice]}.' if voice in ROUSED else f"{v.get('urgent', v['direction'])}; {NOTE}."
+                if args.struggle:
+                    direction = STRUGGLE[voice]
                 x = bl.pcm(servers.speak(text, voice_id=v['breeze'], instruction=direction, cfg=ev.CFG[k % len(ev.CFG)], seed=ev.seed_for(job, k)))
                 ok, score, why, heard = ev.check(x, job)
                 if not ok:
@@ -98,18 +134,18 @@ def main():
             m = bl.encode(y, out, -16.0, lead_in=CUT - mid)
             heard = middle(bl.decode(out))
             print(rid, 'take', k, 'lead', round(CUT - mid, 2), 'cut heard at', None if heard is None else round(heard, 2), 'lufs', round(m['lufs'], 1))
-            rows.append(dict(id=rid, faction='elite', concept='elGrabbed', criteria={}, unit=None, personality=None, morale_tier=ev.TIERS,
-                             text=text.replace('vermin!', 'ver—'), priority='critical', cooldown=0, radio=False, interruptible=True, emotion='defiant',
-                             channel='shout', hold=round(m['dur'] + 0.1, 2), direction=NOTE, voice=voice))
+            rows.append(row | dict(hold=round(m['dur'] + 0.1, 2)))
+    if args.only:
+        return
     with open(ev.LINES_JSON) as f:
         body = f.read().rstrip()
-    have = {r['id'] for r in json.loads(body)}
-    new = [r for r in rows if r['id'] not in have]
-    if new:
-        add = ''.join(',\n  ' + json.dumps(r, ensure_ascii=False, separators=(',', ':')) for r in new)
-        with open(ev.LINES_JSON, 'w') as f:
-            f.write(body[:-1].rstrip() + add + '\n]\n')
-    print('rows appended', len(new))
+    # These rows are the last of the table: written again whole, nothing before them moves.
+    lines = [l for l in body[:-1].rstrip().split('\n') if '"concept":"elGrabbed"' not in l]
+    lines[-1] = lines[-1].rstrip(',')
+    add = ''.join(',\n  ' + json.dumps(r, ensure_ascii=False, separators=(',', ':')) for r in rows)
+    with open(ev.LINES_JSON, 'w') as f:
+        f.write('\n'.join(lines) + add + '\n]\n')
+    print('rows', len(rows))
 
 
 if __name__ == '__main__':

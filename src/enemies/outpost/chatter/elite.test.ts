@@ -114,12 +114,13 @@ describe('the Elite Troops\' lines', () => {
     for (const key of KEYS) expect(conceptOpen(eliteConcept(key), 'mute'), key).toBe(false);
   });
 
-  it('are cut off in the last word when he is slammed: three a voice, at the end of the table, each with its clip', () => {
-    expect(GRABBED).toHaveLength(12);
-    for (const v of ELITE_VOICE_SUFFIXES) expect(eliteLineRows('grabbed', v), v).toHaveLength(3);
+  it('are cut off in the last word when he is slammed: five a voice, no line shared, at the end of the table, each with its clip', () => {
+    expect(GRABBED).toHaveLength(20);
+    expect(new Set(GRABBED.map(({ r }) => r.text)).size).toBe(20);
+    for (const v of ELITE_VOICE_SUFFIXES) expect(eliteLineRows('grabbed', v), v).toHaveLength(5);
     for (const { r, i } of GRABBED) {
       expect(i).toBeGreaterThan(ELITE.at(-1)!.i);
-      expect(r.text, r.id).toMatch(/ver—$/);
+      expect(r.text, r.id).toMatch(/[a-z]—$/);
       expect(manifest.has(`${r.id}.${r.voice}`), r.id).toBe(true);
       expect(conceptOpen(r.concept, 'down') && conceptOpen(r.concept, 'dying'), r.id).toBe(true);
     }
