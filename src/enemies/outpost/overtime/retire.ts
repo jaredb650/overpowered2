@@ -30,6 +30,7 @@ export function retireCommander(c: Commander, o: Outpost): readonly RetiredId[] 
   c.thrower.reset();
   c.barricades.reset();
   c.mortars.reset();
+  c.person?.exo?.hide();
   c.jam.reset();
   c.orders.reset();
   // His radio orders end with him: the next one is never due (a new run's `reset` puts it back).

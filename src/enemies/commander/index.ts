@@ -433,6 +433,8 @@ export class Commander {
       report = this.books.report(lead) ?? report;
     }
     this.lastRoom = report.room;
+    // He is coming down himself in two rounds: the suit is a big thing to load.
+    if (next >= FINAL_WAVE - 1 && !inFight) this.person.prepare();
     const seconds = base + 5;
     const briefing: Briefing = { wave, next, phase: phaseOf(next), report, adaptation, order, fielded: this.fielded, seconds };
     this.speaking = 0;

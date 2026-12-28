@@ -119,8 +119,13 @@ it.skipIf(!on)('plays a round', async () => {
   let unseen = 0;
   let last = '';
   let tellAt = 0;
+  let pilotAt = 0;
   const broken: Record<string, number> = {};
   ctx.events.on('enemy:broken', (b: any) => { broken[b.fate] = (broken[b.fate] ?? 0) + 1; });
+  const exoLog = { arrived: -1, moved: 0, seen: 0, far: 0, attacks: {} as Record<string, number>, y: [] as number[], stuck: 0, offNav: 0, nearest: 99 };
+  const exoAt = new THREE.Vector3();
+  let exoAttack = '';
+  ctx.events.on('commander:bark', (b: any) => say(`HE SAYS ${b.id}`));
   const stages = new Set<string>();
   const ambush = new Set<string>();
   const began = ctx.time.elapsed;
@@ -186,6 +191,26 @@ it.skipIf(!on)('plays a round', async () => {
       if (k.still) still += dt;
       if (c.cloakers.unseen(k.s)) unseen += dt;
     }
+    const exo = c.person.exo as any;
+    if (exo && exo.onRooftop) {
+      if (exoLog.arrived < 0) { exoLog.arrived = +(ctx.time.elapsed - began).toFixed(1); exoAt.copy(exo.position); }
+      const step = Math.hypot(exo.position.x - exoAt.x, exo.position.z - exoAt.z);
+      exoLog.moved += step;
+      if (step < 0.002) exoLog.stuck += dt;
+      exoAt.copy(exo.position);
+      if (exo.sees) exoLog.seen += dt;
+      exoLog.nearest = Math.min(exoLog.nearest, exo.position.distanceTo(player.position));
+      if (Number.isNaN(exo.position.x)) nan++;
+      const y = +exo.position.y.toFixed(0);
+      if (!exoLog.y.includes(y)) exoLog.y.push(y);
+      if (exo.attack !== exoAttack) { exoAttack = exo.attack; exoLog.attacks[exo.attack] = (exoLog.attacks[exo.attack] ?? 0) + 1; }
+      if (env.CMD_HURT && ctx.time.elapsed > killAt) { killAt = ctx.time.elapsed + 1; exo.applyHullDamage(Number(env.CMD_HURT)); if (exo.health <= 0) exo.triggerDeath(); }
+    }
+    const pilot = c.person as any;
+    if (pilot.pilotUid >= 0 && pilot.body?.alive && ctx.time.elapsed > pilotAt) {
+      if (pilotAt === 0) { pilotAt = ctx.time.elapsed + 5; say('he is on his knees'); }
+      else (manager as any).model.kill(pilot.body, (manager as any).statusDamage(pilot.body, 'smg', 'true', 999), 'chest', null);
+    }
     if (ctx.time.elapsed >= tellAt) {
       tellAt = ctx.time.elapsed + 8;
       say(`-- hostile ${outpost.hostile} | ${c.units.list.map(u => `${u.kind}${u.step}${u.arrived ? '@' : ''} d${u.s.e.dist.toFixed(0)}${u.s.sees ? ' sees' : ''}`).join(', ')}`);
@@ -199,7 +224,7 @@ it.skipIf(!on)('plays a round', async () => {
   const out = {
     map, bot, wave, seed, seconds: +(ctx.time.elapsed - began).toFixed(1), describe: c.describe(), firstTrap: +firstTrap.toFixed(1), jammedFor: +jam.toFixed(1),
     cloaked: +cloaked.toFixed(1), still: +still.toFixed(1), unseen: +unseen.toFixed(1), stages: [...stages], ambush: [...ambush], rooms: c.ambush.rooms?.map(r => `${r.doors.length} doors ${r.area} m2 at ${r.doors.map(d => `${d.x.toFixed(1)},${d.y},${d.z.toFixed(1)}`).join(' / ')}`) ?? null,
-    desperate: { ...outpost.desperate.stats }, thrown: thrown.filter(t => t.trail === 'marker').length, blasts, nan, phase: waves.phase, takes: (globalThis as any).TAKES ?? [], broken, log,
+    exo: exoLog, dead: c.person.dead, desperate: { ...outpost.desperate.stats }, thrown: thrown.filter(t => t.trail === 'marker').length, blasts, nan, phase: waves.phase, takes: (globalThis as any).TAKES ?? [], broken, log,
   };
   mkdirSync('tools/out/commander-sim', { recursive: true });
   writeFileSync(`tools/out/commander-sim/${env.CMD_NAME ?? `${map}-${bot}-${wave}`}.json`, JSON.stringify(out, null, 1));
