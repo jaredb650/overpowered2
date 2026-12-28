@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { Part } from '../build';
 import { patchNormals } from '../patchNormals';
-import { FleshField, Layer } from './field';
+import { FleshField, Layer, wave } from './field';
 import { WEB_SUB } from './fieldGlsl';
 import { gather, traceBand, traceEdge, type CutLoop, type CutPoint } from './trace';
 
@@ -35,46 +35,72 @@ export function waver(length: number, seed: number, waves: readonly (readonly [n
   });
   return s => {
     let v = 0;
-    for (const [k, ph, share] of w) v += Math.sin(s * k + ph) * share;
+    for (let i = 0; i < w.length; i++) { const q = w[i]!; v += wave(s * q[0] + q[1]) * q[2]; }
     return v;
   };
 }
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
+/** One working copy for every body: an edge is built from start to end of its own layers, and only what it used is kept. */
+class Grow<T extends Float32Array | Uint8Array | Int8Array | Uint32Array> {
+  length = 0;
+  constructor(public data: T, private readonly make: (n: number) => T) {}
+  room(n: number): void {
+    if (this.length + n <= this.data.length) return;
+    const next = this.make(Math.max(this.data.length * 2, this.length + n));
+    next.set(this.data as never);
+    this.data = next;
+  }
+  done(): T { return this.data.slice(0, this.length) as T; }
+}
+const floats = (n: number) => new Grow(new Float32Array(n), k => new Float32Array(k)), bytes = (n: number) => new Grow(new Uint8Array(n), k => new Uint8Array(k));
+
 export class FleshBuilder {
-  readonly position: number[] = [];
-  readonly bones: number[] = [];
-  readonly weights: number[] = [];
-  readonly flesh: number[] = [];
-  readonly tint: number[] = [];
-  readonly paint: number[] = [];
+  private readonly position = floats(9000);
+  private readonly bones = bytes(12000);
+  private readonly weights = floats(12000);
+  private readonly flesh = floats(12000);
+  private readonly tint = bytes(12000);
+  private readonly paint = floats(9000);
   /** Which way his skin faces there: how it all swells with him round a hit, whatever way each fibre lies. */
-  readonly out: number[] = [];
+  private readonly out = new Grow(new Int8Array(12000), k => new Int8Array(k));
+  private readonly index = new Grow(new Uint32Array(24000), k => new Uint32Array(k));
   /** Whether what is being added swells round a hit: his skin and clothes do, what lies under them does not. */
   swells = true;
-  readonly index: number[] = [];
   /** The lines each layer was cut along, for whatever hangs from them (gore/flaps.ts). */
   readonly loops: { layer: number; loop: CutLoop }[] = [];
+  count = 0;
 
-  get count(): number { return this.position.length / 3; }
+  triangle(a: number, b: number, c: number): void {
+    const x = this.index;
+    x.room(3);
+    x.data[x.length++] = a; x.data[x.length++] = b; x.data[x.length++] = c;
+  }
 
   vertex(p: CutPoint, x: number, y: number, z: number, code: number, u: number, v: number, seed: number): number {
-    this.position.push(x, y, z);
-    this.bones.push(...p.bones);
-    this.weights.push(...p.weights);
-    this.paint.push(p.uvx, p.uvy, p.atlas);
-    this.out.push(Math.round(p.nx * 127), Math.round(p.ny * 127), Math.round(p.nz * 127), this.swells ? 127 : 0);
+    const i = this.count++, a = i * 3, b = i * 4;
+    this.position.room(3); this.bones.room(4); this.weights.room(4); this.flesh.room(4); this.tint.room(4); this.paint.room(3); this.out.room(4);
+    this.position.length = this.paint.length = a + 3;
+    this.bones.length = this.weights.length = this.flesh.length = this.tint.length = this.out.length = b + 4;
+    const pos = this.position.data, bones = this.bones.data, weights = this.weights.data, flesh = this.flesh.data, tint = this.tint.data, paint = this.paint.data, out = this.out.data;
+    pos[a] = x; pos[a + 1] = y; pos[a + 2] = z;
+    for (let k = 0; k < 4; k++) { bones[b + k] = p.bones[k]!; weights[b + k] = p.weights[k]!; }
+    paint[a] = p.uvx; paint[a + 1] = p.uvy; paint[a + 2] = p.atlas;
+    out[b] = Math.round(p.nx * 127); out[b + 1] = Math.round(p.ny * 127); out[b + 2] = Math.round(p.nz * 127); out[b + 3] = this.swells ? 127 : 0;
+    flesh[b] = code; flesh[b + 2] = v;
     if (code === Flesh.muscle || code === Flesh.web) {
       // Its grain is that of the muscle it was: the fibres run on through the torn face, and end in it where it was torn across.
       const bx = p.ny * p.fz - p.nz * p.fy, by = p.nz * p.fx - p.nx * p.fz, bz = p.nx * p.fy - p.ny * p.fx, deep = (x - p.x) * p.nx + (y - p.y) * p.ny + (z - p.z) * p.nz;
-      this.flesh.push(code, x * bx + y * by + z * bz + deep * 0.8, v, x * p.fx + y * p.fy + z * p.fz);
-      this.tint.push(clamp(Math.abs(p.tx * p.fx + p.ty * p.fy + p.tz * p.fz) * 255, 0, 255), 0, 0, 0);
-      return this.count - 1;
+      flesh[b + 1] = x * bx + y * by + z * bz + deep * 0.8;
+      flesh[b + 3] = x * p.fx + y * p.fy + z * p.fz;
+      tint[b] = clamp(Math.abs(p.tx * p.fx + p.ty * p.fy + p.tz * p.fz) * 255, 0, 255);
+      tint[b + 1] = tint[b + 2] = tint[b + 3] = 0;
+      return i;
     }
-    this.flesh.push(code, u, v, seed);
-    this.tint.push(clamp(p.r * 255, 0, 255), clamp(p.g * 255, 0, 255), clamp(p.b * 255, 0, 255), p.kind);
-    return this.count - 1;
+    flesh[b + 1] = u; flesh[b + 3] = seed;
+    tint[b] = clamp(p.r * 255, 0, 255); tint[b + 1] = clamp(p.g * 255, 0, 255); tint[b + 2] = clamp(p.b * 255, 0, 255); tint[b + 3] = p.kind;
+    return i;
   }
 
   /** A profile swept round a loop: `at(i, out)` gives each station's metres into the hole and out of the body, and its `v`. */
@@ -90,24 +116,24 @@ export class FleshBuilder {
     }
     for (let i = 0; i < (closed ? n : n - 1); i++) for (let k = 0; k + 1 < stations; k++) {
       const a = first + i * stations + k, b = first + ((i + 1) % n) * stations + k;
-      this.index.push(a, b, a + 1, b, b + 1, a + 1);
+      this.triangle(a, b, a + 1); this.triangle(b, b + 1, a + 1);
     }
   }
 
   finish(): THREE.BufferGeometry | null {
     if (!this.index.length) return null;
-    const g = new THREE.BufferGeometry(), n = this.count;
-    const position = new Float32Array(this.position), index = n > 65535 ? new Uint32Array(this.index) : new Uint16Array(this.index);
+    const g = new THREE.BufferGeometry(), n = this.count, faces = this.index.done();
+    const position = this.position.done(), index = n > 65535 ? faces : Uint16Array.from(faces);
     const normal = new Float32Array(position.length);
     patchNormals(position, index, normal);
     g.setAttribute('position', new THREE.BufferAttribute(position, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
-    g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(this.bones), 4));
-    g.setAttribute('skinWeight', new THREE.BufferAttribute(new Float32Array(this.weights), 4));
-    g.setAttribute('aFlesh', new THREE.BufferAttribute(new Float32Array(this.flesh), 4));
-    g.setAttribute('aTint', new THREE.BufferAttribute(new Uint8Array(this.tint), 4));
-    g.setAttribute('aOut', new THREE.BufferAttribute(new Int8Array(this.out), 4, true));
-    g.setAttribute('aPaint', new THREE.BufferAttribute(new Float32Array(this.paint), 3));
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(this.bones.done(), 4));
+    g.setAttribute('skinWeight', new THREE.BufferAttribute(this.weights.done(), 4));
+    g.setAttribute('aFlesh', new THREE.BufferAttribute(this.flesh.done(), 4));
+    g.setAttribute('aTint', new THREE.BufferAttribute(this.tint.done(), 4));
+    g.setAttribute('aOut', new THREE.BufferAttribute(this.out.done(), 4, true));
+    g.setAttribute('aPaint', new THREE.BufferAttribute(this.paint.done(), 3));
     g.setIndex(new THREE.BufferAttribute(index, 1));
     return g;
   }
@@ -208,8 +234,8 @@ function stub(b: FleshBuilder, loop: CutLoop, seed: number): void {
   const mid = b.vertex(p[0]!, x - tx * 0.0055, y - ty * 0.0055, z - tz * 0.0055, Flesh.bone, 0, 1, seed);
   for (let i = 0; i < n; i++) {
     const a = first + i * rings, c = first + ((i + 1) % n) * rings;
-    for (let k = 0; k + 1 < rings; k++) b.index.push(a + k, c + k, a + k + 1, c + k, c + k + 1, a + k + 1);
-    b.index.push(a + rings - 1, c + rings - 1, mid);
+    for (let k = 0; k + 1 < rings; k++) { b.triangle(a + k, c + k, a + k + 1); b.triangle(c + k, c + k + 1, a + k + 1); }
+    b.triangle(a + rings - 1, c + rings - 1, mid);
   }
 }
 
@@ -232,7 +258,7 @@ function threads(b: FleshBuilder, loop: CutLoop, seed: number, every: number, re
     }
     for (let i = 0; i + 1 < rows; i++) for (let c = 0; c < 3; c++) {
       const a = first + i * 3 + c, d = first + i * 3 + (c + 1) % 3;
-      b.index.push(a, d, a + 3, d, d + 3, a + 3);
+      b.triangle(a, d, a + 3); b.triangle(d, d + 3, a + 3);
     }
   }
 }
@@ -265,8 +291,9 @@ export function* wallStages(b: FleshBuilder, skinG: THREE.BufferGeometry, inner:
   if (cloth.length) traceBand(skinG, tris, field, Layer.cloth, Layer.skin, 0.026, clothed, hidden, (p, q, r, fp, fq, fr) => {
     const put = (c: CutPoint, f: number) => b.vertex(c, c.x - c.nx * SKIN_UNDER, c.y - c.ny * SKIN_UNDER, c.z - c.nz * SKIN_UNDER, Flesh.under, c.x * 7 + c.z * 5, f, seed);
     const a = put(p, fp), d = put(q, fq), e = put(r, fr);
-    b.index.push(a, d, e);
+    b.triangle(a, d, e);
   });
+  if (cloth.length) yield;
   for (const loop of traceEdge(skinG, tris, field, { hidden, fine, outside: true, layer: () => Layer.skin }, step(1))) {
     const covered = loop.points[0]!.kind !== 0;
     skin(b, loop, seed++, covered ? SKIN_UNDER : 0);

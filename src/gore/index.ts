@@ -510,6 +510,7 @@ const PUNT_OUT_MAX = 8;
 const EMPTY_PLATES: readonly CorpsePlate[] = [];
 const _corpseLocalPt = new THREE.Vector3();
 const _under = new THREE.Vector3();
+const _m = new THREE.Matrix4();
 const _corpseLocalN = new THREE.Vector3();
 const _tugAt = new THREE.Vector3();
 const _flingPush = new THREE.Vector3();
@@ -2960,6 +2961,40 @@ export class Gore implements GoreSystem {
     const d = _v.setFromMatrixPosition(char.bones[0]!.matrixWorld).distanceTo(this.ctx.player?.position?.isVector3 === true ? this.ctx.player.position : _v);
     (char as { setLod?(level: number, force?: boolean): void }).setLod?.(this.mess.lodFor(body, d, GoreTuning.bodyLodNear, GoreTuning.bodyLodFar), true);
     return body;
+  }
+
+  /**
+   * Pouches, radios and rigs hang on the front of him by what is behind them. Where most of what one lies on has gone it
+   * comes away, or it would hang there in the air. A plate that still protects him has its own rules and stays.
+   */
+  private loseGear(o: FleshOwner): void {
+    const char = o as unknown as CharacterInstance & { props?: readonly { bone: number; object: THREE.Object3D }[] }, field = o.flesh.field;
+    if (!char.props || !field.any) return;
+    const plates = this.owned.get(char)?.plates ?? this.charPlates.get(char) ?? EMPTY_PLATES, inverses = char.mesh?.skeleton.boneInverses;
+    if (!inverses) return;
+    const off: THREE.Object3D[] = [];
+    for (const p of char.props) {
+      const mesh = p.object as THREE.Mesh, bone = char.bones[p.bone];
+      if (p.bone > CHEST || !mesh.isMesh || !mesh.visible || mesh.parent !== bone || plates.some(q => q.mesh === mesh && q.hp > 0)) continue;
+      const g = mesh.geometry;
+      if (!g.boundingBox) g.computeBoundingBox();
+      const box = g.boundingBox!;
+      mesh.updateMatrix();
+      let gone = 0;
+      for (let i = 0; i < 5; i++) {
+        _v.set(i === 1 ? 0.2 : i === 2 ? 0.8 : 0.5, i === 3 ? 0.2 : i === 4 ? 0.8 : 0.5, 0.5);
+        _v.set(box.min.x + (box.max.x - box.min.x) * _v.x, box.min.y + (box.max.y - box.min.y) * _v.y, box.min.z + (box.max.z - box.min.z) * _v.z)
+          .applyMatrix4(mesh.matrix).applyMatrix4(_m.copy(inverses[p.bone]!).invert());
+        if (field.edge(_v.x, _v.y, _v.z, 1, 1) < 0) gone++;
+      }
+      if (gone >= 3) off.push(mesh);
+    }
+    if (!off.length) return;
+    // Out the way the opening faces.
+    const s = field.sites[field.sites.length - 1]!;
+    _v.set(-s.ax, -s.ay, -s.az).transformDirection(char.bones[CHEST]!.matrixWorld).multiplyScalar(0.6);
+    _v.y += 0.3;
+    this.breaks.knockGear(_v.normalize(), off);
   }
 
   /** A baked body leaves the world: over the cap and out of sight, or swept. */
@@ -7522,7 +7557,7 @@ export class Gore implements GoreSystem {
     this.chunks.update(dt);
     this.fabric.update(dt);
     // This frame's hits are all in: the edges they made, then what hangs from them.
-    if (Gore13.solid && this.ctx.render?.camera) flushFlesh(this.ctx.render.camera.position, 2, o => this.flaps.opened(o as unknown as FlapHost));
+    if (Gore13.solid && this.ctx.render?.camera) flushFlesh(this.ctx.render.camera.position, now, 2, o => { this.flaps.opened(o as unknown as FlapHost); this.loseGear(o); });
     this.flaps.update(dt);
     this.sliced.update(dt);
     this.katana.update();

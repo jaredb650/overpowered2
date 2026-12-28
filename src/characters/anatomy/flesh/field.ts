@@ -13,10 +13,21 @@ export function isFleshWound(code: number, r: number): boolean {
     && !((code >> 3) & (WoundRegion.channel | WoundRegion.cranial)) && r >= FLESH_MIN;
 }
 
+/** Sine to a few parts in a hundred million, at a third of the cost: an edge asks for a hundred thousand of them. */
+export function wave(x: number): number {
+  let k = x * 0.15915494309189535;
+  k -= Math.floor(k + 0.5);
+  let t = k * 6.283185307179586;
+  if (t > 1.5707963267948966) t = 3.141592653589793 - t;
+  else if (t < -1.5707963267948966) t = -3.141592653589793 - t;
+  const q = t * t;
+  return t * (1 + q * (-0.16666666641626524 + q * (0.008333329385889463 + q * (-0.00019839334836096632 + q * 0.0000027181216275479))));
+}
+
 const wander = (x: number, y: number, z: number, ph: number): number =>
-  Math.sin(x * 2.1 + y * 1.3 + ph) * 0.45 + Math.sin(y * 3.7 - z * 2.9 + ph * 1.7) * 0.32 + Math.sin(z * 6.1 + x * 5.3 - ph * 2.3) * 0.23;
+  wave(x * 2.1 + y * 1.3 + ph) * 0.45 + wave(y * 3.7 - z * 2.9 + ph * 1.7) * 0.32 + wave(z * 6.1 + x * 5.3 - ph * 2.3) * 0.23;
 const fray = (x: number, y: number, z: number, ph: number): number =>
-  Math.sin(x * 171 + y * 83 + ph) * Math.sin(y * 137 - z * 191 + ph * 1.3);
+  wave(x * 171 + y * 83 + ph) * wave(y * 137 - z * 191 + ph * 1.3);
 const smin = (a: number, b: number, k: number): number => {
   const h = Math.max(k - Math.abs(a - b), 0) / k;
   return Math.min(a, b) - h * h * k * 0.25;
@@ -163,9 +174,9 @@ export class FleshField {
       best = smin(best, 0.0028 * fray(x, y, z, s.ph + layer) - inside, JOIN);
     }
     if (layer > 1 && best < 0.2) {
-      if (layer === 2) best += 0.011 * Math.sin(y * 61 + x * 23) * Math.sin(x * 37 + 0.6);
-      else if (layer === 3) best += 0.021 * Math.sin(y * 97 + Math.abs(x) * 21 + Math.sign(x) * 1.1) + 0.012 * Math.sin(x * 31 + y * 9);
-      else best += 0.009 * Math.sin(y * 113 + x * 53);
+      if (layer === 2) best += 0.011 * wave(y * 61 + x * 23) * wave(x * 37 + 0.6);
+      else if (layer === 3) best += 0.021 * wave(y * 97 + Math.abs(x) * 21 + Math.sign(x) * 1.1) + 0.012 * wave(x * 31 + y * 9);
+      else best += 0.009 * wave(y * 113 + x * 53);
     }
     return best;
   }

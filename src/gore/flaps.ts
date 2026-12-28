@@ -75,6 +75,7 @@ export interface FlapHost extends FleshOwner {
   readonly bones: readonly THREE.Object3D[];
   readonly mesh?: THREE.SkinnedMesh;
   readonly skinMaterial?: THREE.Material;
+  readonly rig?: { bones: readonly { hit?: { from: readonly number[]; to: readonly number[]; radius: number } | null }[] };
   readonly epoch?: number;
   readonly burn?: number;
   readonly fleshSource?: { skin: THREE.BufferGeometry; hidden: Uint8Array | undefined; material: THREE.Material; ribs?: readonly [number, number] };
@@ -82,6 +83,8 @@ export interface FlapHost extends FleshOwner {
 
 const a = new V(), b = new V(), c = new V(), d = new V(), e = new V(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new V();
 const down = new V(0, -1, 0);
+/** Upper arms, forearms, thighs and shins. */
+const LIMBS = [5, 6, 8, 9, 11, 12, 14, 15];
 const floorHit: RayHit = { point: new V(), normal: new V(), distance: 0, collider: null, surface: 'concrete' };
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 const mix = (x: number, y: number, t: number) => x + (y - x) * t;
@@ -181,7 +184,7 @@ export class Flap {
   parked = false;
 
   constructor(public host: FlapHost, public epoch: number, readonly kind: KindName, readonly bone: number, readonly roots: Root[], readonly wide: number, readonly long: number,
-      readonly thick: number, readonly angle: number, readonly seed: number, material: THREE.Material, corners: PatchCorner[] | undefined) {
+      readonly thick: number, readonly lean: boolean, readonly angle: number, readonly seed: number, material: THREE.Material, corners: PatchCorner[] | undefined) {
     const k = KIND[kind];
     // Rolled open: near the root it turns up off the hole, and past that it lies back over the edge.
     for (let r = 0; r < DOWN; r++) {
@@ -231,7 +234,7 @@ export class Flap {
         const fabric = kind === 'cloth' || kind === 'rubber' || kind === 'plate';
         const code = fabric ? Stuff.hem : kind === 'muscle' ? Stuff.muscle : kind === 'rib' ? Stuff.bone : Stuff.skin;
         // Down the section: skin side, pale edge, fat, and shreds of the muscle it was pulled off.
-        const at = fabric ? (face ? 0.55 : 0.08) : kind === 'rib' ? (v > 0.93 ? 0.75 : 0.12) : kind === 'muscle' ? mix(face ? 0.7 : 0.2, 0.42, edge) : face ? mix(0.62 + 0.24 * (0.5 + 0.5 * Math.sin(x * 4.3 + v * 5.9 + seed)), 0.45, edge) : mix(0.12, 0.42, edge);
+        const at = fabric ? (face ? 0.55 : 0.08) : kind === 'rib' ? (v > 0.93 ? 0.75 : 0.12) : kind === 'muscle' ? mix(face ? 0.7 : 0.2, 0.42, edge) : lean ? (face ? 0.24 + 0.05 * Math.sin(x * 4.3 + v * 5.9 + seed) : 0.12) : face ? mix(0.62 + 0.24 * (0.5 + 0.5 * Math.sin(x * 4.3 + v * 5.9 + seed)), 0.45, edge) : mix(0.12, 0.42, edge);
         flesh.set([code, x * wide * 0.5 + seed * 0.013, at, kind === 'muscle' ? v * long + seed : seed], o * 4);
         if (kind === 'muscle') tint.set([v > 0.9 ? 230 : 0, 0, 0, 0], o * 4);
         else tint.set([clamp(tone.r * 255, 0, 255), clamp(tone.g * 255, 0, 255), clamp(tone.b * 255, 0, 255), tone.kind], o * 4);
@@ -436,6 +439,33 @@ export class Flap {
     if (changed) { this.wake(); if (!this.holds) this.letGo(); }
   }
 
+  /** Out of the way of his arms and legs, which move against it. The trunk it hangs on is its own edge's business. */
+  private besideLimbs(): void {
+    const { rig, bones } = this.host, p = this.p;
+    if (!rig) return;
+    for (const i of LIMBS) {
+      const hit = rig.bones[i]?.hit, bone = bones[i];
+      if (!hit || !bone || i === this.bone || bone.scale.x < 0.01) continue;
+      c.set(hit.from[0]!, hit.from[1]!, hit.from[2]!).applyMatrix4(bone.matrixWorld);
+      d.set(hit.to[0]!, hit.to[1]!, hit.to[2]!).applyMatrix4(bone.matrixWorld);
+      const r = hit.radius * 0.82 + this.thick * 0.5, reach = r + Math.max(this.long, this.wide) + c.distanceTo(d) * 0.5;
+      if (a.addVectors(c, d).multiplyScalar(0.5).distanceToSquared(this.centre) > reach * reach) continue;
+      e.subVectors(d, c);
+      const span = Math.max(1e-6, e.lengthSq());
+      for (let k = ACROSS; k < NODES; k++) {
+        const o = k * 3;
+        a.set(p[o]!, p[o + 1]!, p[o + 2]!);
+        const t = clamp(b.subVectors(a, c).dot(e) / span, 0, 1);
+        b.copy(c).addScaledVector(e, t).sub(a).negate();
+        const l = b.length();
+        // One that starts inside a limb was never in front of it.
+        if (l >= r || l < r * 0.35) continue;
+        b.multiplyScalar((r - l) / l);
+        p[o] += b.x; p[o + 1] += b.y; p[o + 2] += b.z;
+      }
+    }
+  }
+
   /** One frame. `probe` may look for the floor. */
   step(ctx: Ctx, dt: number, probe: boolean): void {
     this.age += dt;
@@ -504,6 +534,7 @@ export class Flap {
           }
         }
       }
+      if (n === steps - 1) this.besideLimbs();
       for (let i = 0; i < NODES * 3; i++) v[i] = clamp((p[i]! - was[i]!) / h, -9, 9);
     }
     for (let i = 0; i < NODES * 3; i += 3) fastest = Math.max(fastest, v[i]! ** 2 + v[i + 1]! ** 2 + v[i + 2]! ** 2);
@@ -743,7 +774,9 @@ export class FlapField {
     if (long < 0.028) return null;
     const span = Math.hypot(roots[ACROSS - 1]!.p.x - roots[0]!.p.x, roots[ACROSS - 1]!.p.y - roots[0]!.p.y, roots[ACROSS - 1]!.p.z - roots[0]!.p.z);
     if (span < (name === 'rib' ? 0.006 : 0.016)) return null;
-    const seed = rnd() * 40, thick = k.thick * (fabric || name === 'rib' ? 1 : mix(0.8, 1.2, rnd()) * (mid.region > 1 ? 0.8 : 1) * clamp(wide / 0.05, 0.6, 1.1));
+    // One in five has left its fat on him and comes away as skin alone.
+    const lean = name === 'skin' && rnd() < 0.2;
+    const seed = rnd() * 40, thick = k.thick * (lean ? 0.5 : 1) * (fabric || name === 'rib' ? 1 : mix(0.8, 1.2, rnd()) * (mid.region > 1 ? 0.8 : 1) * clamp(wide / 0.05, 0.6, 1.1));
     // The surface that lay there, in the flap's own two directions.
     let corners: PatchCorner[] | undefined;
     const centre = [(roots[0]!.p.x + roots[3]!.p.x) / 2, (roots[0]!.p.y + roots[3]!.p.y) / 2, (roots[0]!.p.z + roots[3]!.p.z) / 2] as const;
@@ -766,7 +799,7 @@ export class FlapField {
     const random = Math.random;
     try {
       Math.random = ids;
-      const flap = new Flap(host, host.epoch ?? 0, name, mid.bones[0], roots, span, long, thick, mix(k.open[0], k.open[1], rnd()), seed, material, corners);
+      const flap = new Flap(host, host.epoch ?? 0, name, mid.bones[0], roots, span, long, thick, lean, mix(k.open[0], k.open[1], rnd()), seed, material, corners);
       flap.burst(mix(1.6, 3.4, rnd()) * (name === 'cloth' ? 1.25 : name === 'muscle' ? 0.7 : name === 'rib' ? 0.35 : 1));
       flap.sync();
       this.ctx.render.scene.add(flap.mesh);

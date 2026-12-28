@@ -17,11 +17,13 @@ export interface FleshFit {
   loops: readonly { layer: number; loop: CutLoop }[];
   /** Goes up at every rebuild, for whatever hangs from the edges. */
   version: number;
+  /** World seconds it was last finished. */
+  at: number;
   /** An edge still being built, a layer a turn. */
   job?: { b: FleshBuilder; run: Generator<void, void> };
 }
 
-export const newFleshFit = (): FleshFit => ({ mesh: null, key: '', field: new FleshField(), loops: [], version: 0 });
+export const newFleshFit = (): FleshFit => ({ mesh: null, key: '', field: new FleshField(), loops: [], version: 0, at: -Infinity });
 
 const ids = mulberry32(0x1392fe5);
 
@@ -44,22 +46,25 @@ export function fleshDue(o: FleshOwner): void {
  * Builds the edges that are out of date, `stages` layers of them a frame, the nearest body first and one body to its end
  * before the next: a grenade in a squad is spread over a few frames. Tells `done` which bodies have new edges.
  */
-export function flushFlesh(eye: THREE.Vector3, stages: number, done: (o: FleshOwner) => void): void {
+export function flushFlesh(eye: THREE.Vector3, now: number, stages: number, done: (o: FleshOwner) => void): void {
   // Alone he is done in two or three frames; with others waiting it is a layer a frame, so a squad never costs one.
   for (let left = due.size > 1 ? 1 : stages; due.size && left > 0;) {
     if (!working || !due.has(working)) {
       let best = Infinity;
       working = undefined;
       for (const o of due) {
+        // Under a stream of fire his edges are built again ten times a second, not with every round.
+        if (now >= o.flesh.at && now - o.flesh.at < 0.1) continue;
         const d = o.root.parent ? o.root.position.distanceToSquared(eye) : 1e9;
         if (d < best || !working) { best = d; working = o; }
       }
     }
-    const o = working!, before = o.flesh.version, busy = !!o.flesh.job;
+    if (!working) return;
+    const o: FleshOwner = working, before = o.flesh.version, busy = !!o.flesh.job;
     if (!o.fitSolidNow()) { left--; continue; }
     due.delete(o);
     working = undefined;
-    if (o.flesh.version !== before) { left--; done(o); } else if (busy) left--;
+    if (o.flesh.version !== before) { left--; o.flesh.at = now; done(o); } else if (busy) left--;
   }
 }
 
@@ -114,7 +119,8 @@ export function fitFlesh(fit: FleshFit, inside: THREE.SkinnedMesh, skin: THREE.B
     } else {
       const mesh = fit.mesh = new THREE.SkinnedMesh(geometry, material);
       mesh.name = 'solid-flesh';
-      mesh.castShadow = true;
+      // The body's own backing casts the shadow of the hole (backing.ts). A lip's would not be missed.
+      mesh.castShadow = false;
       mesh.receiveShadow = true;
       mesh.renderOrder = inside.renderOrder;
       mesh.bind(inside.skeleton, new THREE.Matrix4());
