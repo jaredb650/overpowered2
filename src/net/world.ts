@@ -41,6 +41,7 @@ import { Moves } from './world/moves';
 import { Pods, type PodEvent } from './world/pods';
 import { SpotterNet } from './world/spotter';
 import { VillainProps } from './world/villainProps';
+import { CommanderExoNet } from './world/commanderExo';
 import { Props } from './world/props';
 import { RemoteFire } from './world/remoteFire';
 import { WATCHED } from '../weapons/watch';
@@ -106,6 +107,7 @@ export class CoopWorld {
   private readonly garrison: Allies;
   private readonly fort: Fort;
   private readonly villainProps: VillainProps;
+  private readonly commanderExo: CommanderExoNet;
   private readonly spotterNet: SpotterNet;
   private readonly crowd: Crowd;
   private readonly time: Clock;
@@ -177,6 +179,7 @@ export class CoopWorld {
     this.garrison = new Allies(w, this.enemies, this.targeting);
     this.fort = new Fort(w, this.targeting);
     this.villainProps = new VillainProps(w, this.targeting);
+    this.commanderExo = new CommanderExoNet(w, this.enemies);
     this.spotterNet = new SpotterNet(w, this.claims);
     // Every player, for the host's soldiers and their Commander; what a guest tells the host of itself.
     this.crowd = new Crowd(w, this.targeting, () => this.claims.applying);
@@ -192,7 +195,7 @@ export class CoopWorld {
     const moves = new Moves(w, this.enemies), identity = new Identity(w, this.enemies);
     this.eliteNet = new EliteNet(w, this.enemies, this.credit);
     this.enemies.override = enemy => this.eliteNet.posture(enemy);
-    this.modules = [this.late, this.capture, this.vehicles, this.driveables, this.dogfight, this.garrison, this.fort, this.villainProps, this.spotterNet, this.crowd, this.targeting, this.claims, this.credit, this.hits, this.shots, this.props, this.fireNet, this.attacks, this.warnings, this.calls, this.hook, this.tiamatNet, this.overtimeAir, this.overtimeTroops, this.overtimeStrikes, this.overtimeBosses, this.duelists, this.overtimeMachines, this.overtimeTankDrop, w.later, this.time, moves, identity, this.eliteNet, implants, this.enemies];
+    this.modules = [this.late, this.capture, this.vehicles, this.driveables, this.dogfight, this.garrison, this.fort, this.villainProps, this.commanderExo, this.spotterNet, this.crowd, this.targeting, this.claims, this.credit, this.hits, this.shots, this.props, this.fireNet, this.attacks, this.warnings, this.calls, this.hook, this.tiamatNet, this.overtimeAir, this.overtimeTroops, this.overtimeStrikes, this.overtimeBosses, this.duelists, this.overtimeMachines, this.overtimeTankDrop, w.later, this.time, moves, identity, this.eliteNet, implants, this.enemies];
     this.parts = [...this.modules, this.booms, this.pods, sonar];
     // Guest: the host's `sync` means it has this player in the world: everything said once is said again (context.ts `resay`).
     this.team.onSynced = () => {
@@ -318,7 +321,7 @@ export class CoopWorld {
   /** Host: what lies in the shared world now, for a guest who was loading, joined late or came back: pods, dropped guns, what is broken. */
   private catchUp(id: string): void {
     // Each on its own: one that fails must not cost the guest the others.
-    for (const part of [this.pods, this.guns, this.props, this.fireNet, this.fort, this.villainProps, this.spotterNet, this.crowd, this.capture, this.vehicles, this.driveables, this.dogfight, this.calls, this.hook, this.time, this.tiamatNet, this.overtimeAir, this.overtimeTroops, this.overtimeStrikes, this.overtimeBosses, this.duelists, this.overtimeMachines, this.overtimeTankDrop, this.eliteNet]) {
+    for (const part of [this.pods, this.guns, this.props, this.fireNet, this.fort, this.villainProps, this.commanderExo, this.spotterNet, this.crowd, this.capture, this.vehicles, this.driveables, this.dogfight, this.calls, this.hook, this.time, this.tiamatNet, this.overtimeAir, this.overtimeTroops, this.overtimeStrikes, this.overtimeBosses, this.duelists, this.overtimeMachines, this.overtimeTankDrop, this.eliteNet]) {
       try { part.catchUp(id); } catch (error) { console.warn('[coop] A catch-up for an arriving guest failed', error); }
     }
   }

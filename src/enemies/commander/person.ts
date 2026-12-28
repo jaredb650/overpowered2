@@ -11,6 +11,7 @@ import { CommanderBoss, COMMANDER_BOSS_CONFIG, type BossFoe } from '../../campai
 import { MapGround, type MapNav } from '../../campaign/outpost/bossGround';
 import { ACTIVE } from '../../contracts/select';
 import { CG } from '../../core/contracts';
+import { isGuest } from '../../core/coop';
 import { chance, pick } from '../../core/math';
 import type { OvertimeBossHud } from '../../ui/state';
 import { swapEnemyArchetype } from '../outpost/overtime/models';
@@ -123,7 +124,7 @@ export class Person {
   /** Builds the suit and has its shaders ready, in the break before he is needed: it is a big model to meet for the first time in a fight. */
   prepare(): void {
     const { ctx } = this.c.w;
-    if (this.exo || !this.c.manager.vehicles || MISSION_ID !== null) return;
+    if (this.exo || !this.c.manager?.vehicles || MISSION_ID !== null) return;
     void ctx.characters?.load?.(['outpost_commander', 'trooper'] as never)?.catch?.(() => {});
     const { physics, world } = ctx;
     this.exo = new CommanderBoss(ctx, this.c.manager.vehicles, {
@@ -180,6 +181,11 @@ export class Person {
     return !this.dead && !!this.exo && this.exo.stage !== 'hidden';
   }
 
+  /** The man on his knees, by uid, or -1. */
+  get pilot(): number {
+    return this.pilotUid;
+  }
+
   /** The bar at the top of the screen while he is in the suit. */
   hud(): OvertimeBossHud | null {
     const h = this.exo?.hudState;
@@ -233,6 +239,8 @@ export class Person {
   /** Thrown clear of it: the man himself, on his knees, for whoever wants him. False while there is no room for one more body. */
   private landed(at: THREE.Vector3): boolean {
     const { manager, o, w } = this.c;
+    // A co-op guest's copy: the man is the host's, and comes as every enemy does (net/world/commanderExo.ts).
+    if (isGuest(w.ctx)) return true;
     const e = manager.spawn('trooper', at);
     if (!e) return false;
     const s = soldierOf(e)!;
