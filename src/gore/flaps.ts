@@ -153,6 +153,9 @@ export class Flap {
   private readonly corners: PatchCorner[] = [];
   age = 0;
   still = 0;
+  /** Seconds since it was last knocked or he last moved with any force. */
+  private calm = 0;
+  private drift = 0;
   asleep = false;
   /** Loose: nothing holds it any more. */
   free = false;
@@ -344,7 +347,7 @@ export class Flap {
   }
 
   wake(): void {
-    this.still = 0;
+    this.still = this.calm = 0;
     if (!this.asleep) return;
     this.asleep = false;
     this.restAt = 0;
@@ -415,6 +418,9 @@ export class Flap {
         a.subVectors(this.rootAt[1]!, this.last);
         if (a.lengthSq() > 0.45 ** 2) for (let i = 0; i < NODES * 3; i += 3) { p[i] += a.x; p[i + 1] += a.y; p[i + 2] += a.z; }
       }
+      const moved = a.length() / Math.max(dt, 0.004);
+      if (this.lastReady && moved > 0.4) this.calm = 0;
+      this.drift = this.lastReady ? moved : 0;
       this.last.copy(this.rootAt[1]!);
       this.lastReady = true;
     }
@@ -423,10 +429,12 @@ export class Flap {
       a.copy(this.centre); a.y += 0.2;
       this.floor = ctx.physics?.raycastInto?.(a, down, 1.6, CG.World, floorHit) && floorHit.normal.y > 0.4 ? floorHit.point.y : -Infinity;
     }
+    // The longer since anything moved it, the deader it hangs.
+    const calm = 1 + 5 * smooth(0.7, 2.4, this.calm += dt);
     const steps = clamp(Math.ceil(dt * 120), 1, 5), h = Math.min(dt, 0.05) / steps, open = smooth(0, 0.16, this.age), clear = this.thick * 0.55;
     let fastest = 0;
     for (let n = 0; n < steps; n++) {
-      const damp = Math.exp(-k.damp * h);
+      const damp = Math.exp(-k.damp * calm * h);
       for (let i = 0; i < NODES; i++) {
         const o = i * 3, r = Math.floor(i / ACROSS), j = i % ACROSS;
         was[o] = p[o]!; was[o + 1] = p[o + 1]!; was[o + 2] = p[o + 2]!;
@@ -477,11 +485,11 @@ export class Flap {
       this.pose[o + 1] += (a.dot(this.into) - this.pose[o + 1]!) * keep;
       this.pose[o + 2] += (a.dot(this.out) - this.pose[o + 2]!) * keep;
     }
-    this.still = fastest < 0.0028 ? this.still + dt : 0;
+    this.still = Math.sqrt(fastest) < 0.055 + this.drift * 1.3 && this.drift < 0.3 ? this.still + dt : 0;
     if (this.still > FlapTuning.settle && this.age > 0.9) this.sleep();
   }
 
-  private sleep(): void {
+  sleep(): void {
     this.asleep = true;
     this.sync();
     if (this.free) return;
@@ -490,14 +498,14 @@ export class Flap {
   }
 
   /** Settled on a body that moves again: it rides its bone, and wakes if he moves with any force. */
-  ride(dt: number): void {
+  ride(dt: number, may: boolean): void {
     this.age += dt;
     if (this.free) return;
     const bone = this.host.bones[this.bone];
     if (!bone || !this.frame()) return;
     a.subVectors(this.rootAt[1]!, this.last);
     this.last.copy(this.rootAt[1]!);
-    if (a.lengthSq() > (0.35 * Math.max(dt, 0.004)) ** 2) { this.wake(); return; }
+    if (may && a.lengthSq() > (0.4 * Math.max(dt, 0.004)) ** 2) { this.wake(); return; }
     m.copy(bone.matrixWorld).multiply(this.sleepMatrix);
     this.mesh.matrix.copy(m); this.mesh.matrixWorldNeedsUpdate = true;
     if (this.front) { this.front.matrix.copy(m); this.front.matrixWorldNeedsUpdate = true; }
@@ -563,6 +571,21 @@ export class FlapField {
     return !Gore13.flaps ? 0 : r?.dynamicResolution?.starved ? Math.min(1, at) : at;
   }
 
+  /** One of each at load, wherever he is, so that the first real one compiles nothing. */
+  warm(host: FlapHost): void {
+    const source = host.fleshSource;
+    if (!Gore13.flaps || !source || !host.mesh) return;
+    const rnd = mulberry32(5), tris = gather(source.skin, host.flesh.field);
+    for (const name of ['skin', 'cloth', 'muscle'] as const) {
+      const loop = host.flesh.loops.filter(l => l.layer === KIND[name].layer).sort((x, y) => y.loop.length - x.loop.length)[0]?.loop;
+      const flap = loop && this.cut(host, loop, loop.points.length >> 1, name, tris, source, source.material, rnd);
+      if (!flap) continue;
+      flap.mesh.frustumCulled = false;
+      if (flap.front) flap.front.frustumCulled = false;
+      this.flaps.push(flap);
+    }
+  }
+
   /** `host`'s edges are new: what hung from edge that has gone lets go, and long new edge is given flaps. */
   opened(host: FlapHost): void {
     for (const f of this.flaps) if (f.host === host && !f.free && f.epoch === (host.epoch ?? 0)) f.recheck(host.flesh);
@@ -578,6 +601,8 @@ export class FlapField {
     const rnd = mulberry32(Math.round(Math.abs(host.flesh.field.sites[0]!.ph) * 977) + host.flesh.version * 131);
     host.root.updateMatrixWorld(true);
     let tris: number[] | undefined;
+    // At most three on one hit: the ones that show. More of the edge may still give others on the next.
+    let cuts = 3;
     for (const name of ['skin', 'cloth', 'muscle'] as const) {
       const kind = KIND[name], loops = host.flesh.loops.filter(l => l.layer === kind.layer && l.loop.length > (name === 'muscle' ? 0.2 : 0.13)).sort((x, y) => y.loop.length - x.loop.length);
       let length = 0;
@@ -585,14 +610,14 @@ export class FlapField {
       const fresh = length - spent.length[kind.layer]!;
       if (fresh < 0.09) continue;
       spent.length[kind.layer] = length;
-      let want = Math.min(3, Math.floor(fresh / (name === 'skin' ? 0.17 : name === 'cloth' ? 0.2 : 0.3) + rnd() * 0.6));
+      let want = Math.min(name === 'skin' ? 2 : 1, cuts, Math.floor(fresh / (name === 'skin' ? 0.17 : name === 'cloth' ? 0.2 : 0.3) + rnd() * 0.6));
       for (const { loop } of loops) {
         while (want > 0 && own < FlapTuning.perBody) {
           const at = this.choose(host, loop, name, rnd);
           if (at < 0) break;
           tris ??= gather(source.skin, host.flesh.field);
           const flap = this.cut(host, loop, at, name, tris, source, material, rnd);
-          want--;
+          want--; cuts--;
           if (!flap) continue;
           while (this.flaps.length >= max) this.remove(this.weakest(eye));
           this.flaps.push(flap);
@@ -664,7 +689,7 @@ export class FlapField {
     if (name === 'cloth' || (name === 'skin' && mid.kind === 0)) {
       corners = [];
       const shape = (v: number) => clamp((1 - 0.38 * v ** 1.6) * (1 + 0.10 * Math.sin(v * 7.7 + seed) + 0.06 * Math.sin(v * 17.3 + seed * 3)), 0.3, 1.05) * 0.96;
-      tracePatch(source.skin, tris, source.hidden, 0.014, [mid.nx, mid.ny, mid.nz], (x, y, z, out) => {
+      tracePatch(source.skin, tris, source.hidden, 0.03, [mid.nx, mid.ny, mid.nz], (x, y, z, out) => {
         const dx = x - centre[0], dy = y - centre[1], dz = z - centre[2];
         out[0] = (dx * sx + dy * sy + dz * sz) / (span / 2);
         out[1] = (dx * mid.tx + dy * mid.ty + dz * mid.tz) / long;
@@ -674,7 +699,7 @@ export class FlapField {
       let mean = 0;
       for (const q of corners) mean += q.h / corners.length;
       for (const q of corners) q.h = clamp(q.h - mean, -0.02, 0.02) * 0.25;
-      if (corners.length > 5400) corners.length = 5400;
+      if (corners.length > 1200) corners.length = 1200;
     }
     const random = Math.random;
     try {
@@ -735,8 +760,11 @@ export class FlapField {
         else if (!f.asleep) f.still = FlapTuning.settle;
         continue;
       }
-      if (f.asleep) { f.ride(dt); if (f.asleep) continue; }
-      if (live-- <= 0) { if (f.age < 0.05) f.sync(); continue; }
+      // Past the number that can be solved, or far enough off, it goes with him as it lies.
+      const spare = live > 0 && away < 11 ** 2;
+      if (f.asleep) { f.ride(dt, spare); if (f.asleep) continue; }
+      if (!spare && f.age > 0.05) { f.sleep(); continue; }
+      live--;
       f.step(this.ctx, dt, i === this.cursor || f.free || f.age < 0.03);
       if (!f.asleep) f.sync();
     }

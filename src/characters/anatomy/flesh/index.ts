@@ -4,7 +4,7 @@ import { Gore13 } from '../../../core/gore13';
 import { mulberry32 } from '../../../core/math';
 import { FleshField } from './field';
 import type { CutLoop } from './trace';
-import { buildWalls } from './walls';
+import { FleshBuilder, wallStages } from './walls';
 
 export { FleshField, Layer } from './field';
 export type { CutLoop, CutPoint } from './trace';
@@ -17,6 +17,8 @@ export interface FleshFit {
   loops: readonly { layer: number; loop: CutLoop }[];
   /** Goes up at every rebuild, for whatever hangs from the edges. */
   version: number;
+  /** An edge still being built, a layer a turn. */
+  job?: { b: FleshBuilder; run: Generator<void, void> };
 }
 
 export const newFleshFit = (): FleshFit => ({ mesh: null, key: '', field: new FleshField(), loops: [], version: 0 });
@@ -26,10 +28,12 @@ const ids = mulberry32(0x1392fe5);
 /** A body or a loose limb whose solid edges are out of date. */
 export interface FleshOwner {
   readonly flesh: FleshFit;
-  fitSolidNow(): void;
+  /** Does a part of the work. True once it is done. */
+  fitSolidNow(): boolean;
   readonly root: THREE.Object3D;
 }
 const due = new Set<FleshOwner>();
+let working: FleshOwner | undefined;
 
 /** What is open on `o` may have changed. Nine pellets on one frame are one new edge, so the work waits for the frame's end. */
 export function fleshDue(o: FleshOwner): void {
@@ -37,25 +41,32 @@ export function fleshDue(o: FleshOwner): void {
 }
 
 /**
- * Builds the edges that are out of date, the nearest first, at most `max` a frame: a grenade in a squad is spread over a
- * few. Tells `done` which bodies have new edges.
+ * Builds the edges that are out of date, `stages` layers of them a frame, the nearest body first and one body to its end
+ * before the next: a grenade in a squad is spread over a few frames. Tells `done` which bodies have new edges.
  */
-export function flushFlesh(eye: THREE.Vector3, max: number, done: (o: FleshOwner) => void): void {
-  if (!due.size) return;
-  let left = max;
-  while (due.size && left > 0) {
-    let next: FleshOwner | undefined, best = Infinity;
-    for (const o of due) {
-      const d = o.root.parent ? o.root.position.distanceToSquared(eye) : 1e9;
-      if (d < best || !next) { best = d; next = o; }
+export function flushFlesh(eye: THREE.Vector3, stages: number, done: (o: FleshOwner) => void): void {
+  // Alone he is done in two or three frames; with others waiting it is a layer a frame, so a squad never costs one.
+  for (let left = due.size > 1 ? 1 : stages; due.size && left > 0;) {
+    if (!working || !due.has(working)) {
+      let best = Infinity;
+      working = undefined;
+      for (const o of due) {
+        const d = o.root.parent ? o.root.position.distanceToSquared(eye) : 1e9;
+        if (d < best || !working) { best = d; working = o; }
+      }
     }
-    due.delete(next!);
-    const before = next!.flesh.version;
-    next!.fitSolidNow();
-    if (next!.flesh.version === before) continue;
-    left--;
-    done(next!);
+    const o = working!, before = o.flesh.version, busy = !!o.flesh.job;
+    if (!o.fitSolidNow()) { left--; continue; }
+    due.delete(o);
+    working = undefined;
+    if (o.flesh.version !== before) { left--; done(o); } else if (busy) left--;
   }
+}
+
+/** Everything that is waiting, now: for a still picture, a test, or a body about to be taken apart. */
+export function finishFlesh(o: FleshOwner): void {
+  while (!o.fitSolidNow()) void 0;
+  due.delete(o);
 }
 
 /**
@@ -63,27 +74,34 @@ export function flushFlesh(eye: THREE.Vector3, max: number, done: (o: FleshOwner
  * @param extras Float offset of its extra texels in `data`. @param hidden Bones that have been taken off.
  */
 export function fitFlesh(fit: FleshFit, inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, inner: THREE.BufferGeometry | null, material: THREE.Material | null | undefined,
-    data: Float32Array, extras: number, lod: number, hidden?: Uint8Array): void {
-  if (!Gore13.solid || !material) return;
-  if (lod > 1) { if (fit.mesh) fit.mesh.visible = false; return; }
+    data: Float32Array, extras: number, lod: number, hidden?: Uint8Array): boolean {
+  if (!Gore13.solid || !material) return true;
+  if (lod > 1) { if (fit.mesh) fit.mesh.visible = false; return true; }
   fit.field.load(data, extras);
   let gone = '';
   if (hidden) for (let i = 0; i < hidden.length; i++) if (hidden[i]) gone += `${i},`;
-  const key = fit.field.any ? `${fit.field.key}|${gone}|${skin.uuid}` : '';
+  const key = fit.field.any ? `${fit.field.key}|${gone}|${skin.uuid}|${inner?.uuid}` : '';
   if (fit.mesh) fit.mesh.visible = fit.field.any;
-  if (key === fit.key) return;
-  fit.key = key;
+  if (key === fit.key && !fit.job) return true;
+  if (key !== fit.key) {
+    fit.key = key;
+    const b = new FleshBuilder();
+    fit.job = fit.field.any ? { b, run: wallStages(b, skin, inner, fit.field, hidden) } : undefined;
+    // A lone bullet hole is little enough to do at once.
+    if (fit.job && !fit.job.run.next().done) return false;
+  } else if (fit.job && !fit.job.run.next().done) return false;
+  const walls = fit.job?.b;
+  fit.job = undefined;
   fit.version++;
   // Three numbers its objects from the game's own random stream: these take theirs elsewhere, so a wound changes no dice.
   const dice = Math.random;
   try {
     Math.random = ids;
-    const walls = fit.field.any ? buildWalls(skin, inner, fit.field, hidden) : null;
     fit.loops = walls?.loops ?? [];
     const geometry = walls?.finish() ?? null;
     if (!geometry) {
       if (fit.mesh) { fit.mesh.geometry.dispose(); fit.mesh.removeFromParent(); fit.mesh = null; }
-      return;
+      return true;
     }
     if (fit.mesh) {
       fit.mesh.geometry.dispose();
@@ -98,6 +116,7 @@ export function fitFlesh(fit: FleshFit, inside: THREE.SkinnedMesh, skin: THREE.B
       Object.defineProperty(mesh, 'boundingSphere', Object.getOwnPropertyDescriptor(inside, 'boundingSphere')!);
     }
     if (fit.mesh.parent !== inside) inside.add(fit.mesh);
+    return true;
   } finally {
     Math.random = dice;
   }

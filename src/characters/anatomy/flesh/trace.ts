@@ -76,12 +76,33 @@ export function regionAt(g: THREE.BufferGeometry, i: number, hidden?: Uint8Array
 
 export interface TraceOptions {
   hidden?: Uint8Array;
-  /** Longest side of a triangle left on the line, metres. */
+  /** Longest side of a triangle left on the line, metres, round an opening of a radius of a tenth; less round a smaller one. */
   fine: number;
+  /** Leaves out the back of cloth and kit: only the outside of him has an edge. */
+  outside?: boolean;
   /** Which triangles belong to this layer, by the index of their last corner. */
   only?(vertex: number): boolean;
   /** The layer a triangle is cut by, by the index of its last corner. */
   layer(vertex: number): LayerId;
+}
+
+/** How fine a line round an opening of radius `r` has to be drawn. */
+const fineness = (fine: number, r: number): number => Math.min(fine, Math.sqrt(0.0034 * r));
+
+let mx = 0, my = 0, mz = 0;
+/** One look at the middle of a triangle settles most of them: too far from the line to be crossed by it. */
+function missed(src: Source, i: number, field: FleshField, region: number, outer: LayerId, inner: LayerId, outside: boolean): boolean {
+  const p = src.position, a = src.index[i]! * 3, b = src.index[i + 1]! * 3, c = src.index[i + 2]! * 3;
+  mx = (p[a]! + p[b]! + p[c]!) / 3; my = (p[a + 1]! + p[b + 1]! + p[c + 1]!) / 3; mz = (p[a + 2]! + p[b + 2]! + p[c + 2]!) / 3;
+  const r = Math.sqrt(Math.max((p[a]! - mx) ** 2 + (p[a + 1]! - my) ** 2 + (p[a + 2]! - mz) ** 2, (p[b]! - mx) ** 2 + (p[b + 1]! - my) ** 2 + (p[b + 2]! - mz) ** 2,
+    (p[c]! - mx) ** 2 + (p[c + 1]! - my) ** 2 + (p[c + 2]! - mz) ** 2)) * 1.4 + 0.004;
+  if (!field.focus(mx, my, mz, r) || field.edge(mx, my, mz, region, outer) > r) return true;
+  if (outside) {
+    const ux = p[b]! - p[a]!, uy = p[b + 1]! - p[a + 1]!, uz = p[b + 2]! - p[a + 2]!, vx = p[c]! - p[a]!, vy = p[c + 1]! - p[a + 1]!, vz = p[c + 2]! - p[a + 2]!;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz) || 1;
+    if (!field.faces(mx, my, mz, nx / l, ny / l, nz / l)) return true;
+  }
+  return field.edge(mx, my, mz, region, inner) < -r;
 }
 
 /** Which triangles of a geometry an opening could reach, gathered once for every layer cut from it. */
@@ -192,18 +213,27 @@ function cross(a: number, b: number): number {
 }
 
 /** Every line this layer is cut along on `g`, resampled to steps of about `step` metres. */
-export function traceEdge(g: THREE.BufferGeometry, tris: readonly number[], field: FleshField, o: TraceOptions, step: (region: number) => number): CutLoop[] {
+export function traceEdge(g: THREE.BufferGeometry, tris: readonly number[], field: FleshField, o: TraceOptions, step: (size: number) => number): CutLoop[] {
   used = 0;
   const src: Source = { position: g.attributes.position!.array, index: g.index!.array, geometry: g };
-  const next = new Map<number, number>(), place = new Map<number, number>(), into = new Set<number>();
-  const regions = new Map<number, number>(), layers = new Map<number, LayerId>();
+  // Places on the line, numbered as they are met: what follows each, whether anything leads to it, and what was known there.
+  const ids = new Map<number, number>(), next: number[] = [], into: boolean[] = [], place: number[] = [], regions: number[] = [], sizes: number[] = [];
+  let anyLayer: LayerId = 1;
+  const name = (corner: number, region: number, size: number): number => {
+    const key = pid[corner]!;
+    let id = ids.get(key);
+    if (id === undefined) { ids.set(key, id = place.length); next.push(-1); into.push(false); place.push(corner); regions.push(region); sizes.push(size); }
+    return id;
+  };
   for (let t = 0; t < tris.length; t++) {
     const i = tris[t]!, last = src.index[i + 2]!;
     if (o.only && !o.only(last)) continue;
     const region = regionAt(g, last, o.hidden);
     if (!region) continue;
-    const layer = o.layer(last), a = corners(src, i, t, field, region, layer);
-    refine(field, region, layer, o.fine, t, a, a + 1, a + 2, (a, b, c) => {
+    const layer = o.layer(last);
+    if (missed(src, i, field, region, layer, layer, !!o.outside)) continue;
+    const size0 = field.size, fine = fineness(o.fine, size0), a = corners(src, i, t, field, region, layer);
+    refine(field, region, layer, fine, t, a, a + 1, a + 2, (a, b, c) => {
       const sa = pf[a]! < 0, sb = pf[b]! < 0, sc = pf[c]! < 0;
       if (sa === sb && sb === sc) return;
       // Turn it so that `a` is the corner alone on its side of the line.
@@ -211,34 +241,32 @@ export function traceEdge(g: THREE.BufferGeometry, tris: readonly number[], fiel
       let from = cross(a, b), to = cross(a, c);
       // The hole always lies to the left of the line.
       if (!(pf[a]! < 0)) { const x = from; from = to; to = x; }
-      const kf = pid[from]!, kt = pid[to]!;
-      if (kf === kt) return;
-      next.set(kf, kt);
-      into.add(kt);
-      place.set(kf, from); place.set(kt, to);
-      regions.set(kf, region); regions.set(kt, region);
-      layers.set(kf, layer); layers.set(kt, layer);
+      if (pid[from] === pid[to]) return;
+      const kf = name(from, region, size0), kt = name(to, region, size0);
+      next[kf] = kt;
+      into[kt] = true;
+      anyLayer = layer;
     });
   }
+  field.blur();
   const loops: CutLoop[] = [];
-  const seen = new Set<number>();
+  const seen = new Uint8Array(place.length);
   const follow = (start: number, closed: boolean) => {
     const chain: number[] = [];
-    let k: number | undefined = start;
-    while (k !== undefined && !seen.has(k)) { seen.add(k); chain.push(k); k = next.get(k); }
-    if (chain.length >= 4) {
-      const loop = resample(src, tris, chain, place, regions, closed && k === start, step(regions.get(start)!));
-      if (loop) loops.push(loop);
-    }
+    let k = start;
+    while (k >= 0 && !seen[k]) { seen[k] = 1; chain.push(k); k = next[k]!; }
+    if (chain.length < 4) return;
+    const loop = resample(src, tris, chain, place, regions, closed && k === start, step(sizes[start]!));
+    if (loop) loops.push(loop);
   };
-  for (const k of next.keys()) if (!into.has(k)) follow(k, false);
-  for (const k of next.keys()) if (!seen.has(k)) follow(k, true);
-  for (const loop of loops) aim(loop, field, o, layers.values().next().value ?? 1);
+  for (let k = 0; k < place.length; k++) if (!into[k] && next[k]! >= 0) follow(k, false);
+  for (let k = 0; k < place.length; k++) if (!seen[k]) follow(k, true);
+  for (const loop of loops) aim(loop, field, o, anyLayer);
   return loops;
 }
 
-function resample(src: Source, tris: readonly number[], chain: number[], place: Map<number, number>, regions: Map<number, number>, closed: boolean, step: number): CutLoop | null {
-  const n = chain.length, run = new Float64Array(n + 1), at = chain.map(k => place.get(k)!);
+function resample(src: Source, tris: readonly number[], chain: number[], place: readonly number[], regions: readonly number[], closed: boolean, step: number): CutLoop | null {
+  const n = chain.length, run = new Float64Array(n + 1), at = chain.map(k => place[k]!);
   for (let i = 1; i <= n; i++) {
     const a = at[i - 1]!, b = at[i % n]!;
     run[i] = run[i - 1]! + (i === n && !closed ? 0 : Math.hypot(px[a]! - px[b]!, py[a]! - py[b]!, pz[a]! - pz[b]!));
@@ -257,7 +285,7 @@ function resample(src: Source, tris: readonly number[], chain: number[], place: 
     read(src, tris, a, 1 - t, q);
     settle(q);
     q.s = s;
-    q.region = regions.get(chain[j]!)!;
+    q.region = regions[chain[j]!]!;
     points.push(q);
   }
   return { points, closed, length };
@@ -306,12 +334,15 @@ export function traceBand(g: THREE.BufferGeometry, tris: readonly number[], fiel
     const i = tris[t]!, last = src.index[i + 2]!;
     if (!only(last)) continue;
     const region = regionAt(g, last, hidden);
-    if (!region) continue;
+    if (!region || missed(src, i, field, region, outer, inner, true)) continue;
     const first = corners(src, i, t, field, region, outer);
-    if (pf[first]! > 0.03 && pf[first + 1]! > 0.03 && pf[first + 2]! > 0.03) continue;
-    refine(field, region, outer, fine, t, first, first + 1, first + 2, (a, b, c) => {
+    const near = (v: number) => pg[v] = field.edge(px[v]!, py[v]!, pz[v]!, region, inner);
+    near(first); near(first + 1); near(first + 2);
+    // Wholly between the two edges it goes in as it is. Only what an edge crosses is split.
+    const whole = Math.max(pf[first]!, pf[first + 1]!, pf[first + 2]!) < -0.002 && Math.min(pg[first]!, pg[first + 1]!, pg[first + 2]!) > 0.002;
+    refine(field, region, outer, whole ? 1 : fine, t, first, first + 1, first + 2, (a, b, c) => {
       if (pf[a]! > 0 && pf[b]! > 0 && pf[c]! > 0) return;
-      for (const v of [a, b, c]) pg[v] = field.edge(px[v]!, py[v]!, pz[v]!, region, inner);
+      near(a); near(b); near(c);
       if (pg[a]! < 0 && pg[b]! < 0 && pg[c]! < 0) return;
       let poly = clip([a, b, c], v => -pf[v]!);
       poly = clip(poly, v => pg[v]!);
@@ -327,6 +358,7 @@ export function traceBand(g: THREE.BufferGeometry, tris: readonly number[], fiel
       for (let k = 1; k + 1 < points.length; k++) emit(points[0]!, points[k]!, points[k + 1]!, pg[poly[0]!]!, pg[poly[k]!]!, pg[poly[k + 1]!]!);
     });
   }
+  field.blur();
 }
 
 /** Keeps the part of a polygon where `keep` is over 0. */

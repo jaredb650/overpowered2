@@ -1581,8 +1581,8 @@ export class Character implements CharacterInstance {
     if (this.a.def.rig === 'humanoid') fleshDue(this);
   }
 
-  fitSolidNow(): void {
-    if (this.inside) fitFlesh(this.flesh, this.inside, this.a.model.lods[0]!, this.inside.geometry, this.a.fleshMaterial, this.data, this.extras, this.lod, this.hidden);
+  fitSolidNow(): boolean {
+    return !this.inside || fitFlesh(this.flesh, this.inside, this.a.model.lods[0]!, this.inside.geometry, this.a.fleshMaterial, this.data, this.extras, this.lod, this.hidden);
   }
 
   /** What hangs off a torn edge is made of the same flesh as the edge (gore/flaps.ts), and cut from the same skin. */
@@ -3096,8 +3096,8 @@ export class SeveredPart implements SeveredLimb {
 
   private solidOn = false;
 
-  fitSolidNow(): void {
-    if (this.inside) fitFlesh(this.flesh, this.inside, this.mesh.geometry, this.inside.geometry, this.a.fleshMaterial, this.data, this.extras, this.solidOn ? 0 : 2);
+  fitSolidNow(): boolean {
+    return !this.inside || fitFlesh(this.flesh, this.inside, this.mesh.geometry, this.inside.geometry, this.a.fleshMaterial, this.data, this.extras, this.solidOn ? 0 : 2);
   }
 
   get fleshSource() { return this.a.flapMaterial ? { skin: this.mesh.geometry, hidden: undefined, material: this.a.flapMaterial } : undefined; }

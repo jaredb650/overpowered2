@@ -43,6 +43,11 @@ export class FleshField {
   readonly sites: Site[] = [];
   /** Changes whenever what is open does: two fields with one key cut the same. */
   key = '';
+  /** The opening the last `edge` asked about was nearest to. */
+  private at = -1;
+  /** The openings that can matter to the triangle being worked on (`focus`), and how many. */
+  private readonly close: Site[] = [];
+  private focused = false;
 
   /** @param extras Float offset of the body's extra texels in its bone texture. */
   load(d: Float32Array, extras: number): this {
@@ -76,6 +81,24 @@ export class FleshField {
     this.key += `${s.shape},${s.x.toFixed(4)},${s.y.toFixed(4)},${s.z.toFixed(4)},${s.half.toFixed(4)},${s.r.toFixed(4)},${s.depth.toFixed(3)},${s.regions};`;
   }
 
+  /**
+   * Looks only at openings that reach into a ball, until `blur`. The edge itself is the same: what is left out is farther off
+   * than any two openings pull on each other. False if none does.
+   */
+  focus(x: number, y: number, z: number, r: number): boolean {
+    this.close.length = 0;
+    this.focused = true;
+    for (const s of this.sites) {
+      const q = (s.shape ? s.reach : 1.75 * s.r + 0.03) + r;
+      if ((x - s.x) ** 2 + (y - s.y) ** 2 + (z - s.z) ** 2 < q * q) this.close.push(s);
+    }
+    return this.close.length > 0;
+  }
+
+  blur(): void {
+    this.focused = false;
+  }
+
   get any(): boolean {
     return this.sites.length > 0;
   }
@@ -92,9 +115,11 @@ export class FleshField {
   /** Metres outside the nearest edge of `layer`; under 0, it has gone. */
   edge(x: number, y: number, z: number, region: number, layer: LayerId): number {
     const share = SHARE[layer]!, add = layer === 4 ? EXTRA[3]! : EXTRA[layer]!, deep = DEEP[layer]!;
-    let best = 1;
-    for (let i = 0; i < this.sites.length; i++) {
-      const s = this.sites[i]!;
+    let best = 1, first = 1;
+    this.at = -1;
+    const sites = this.focused ? this.close : this.sites;
+    for (let i = 0; i < sites.length; i++) {
+      const s = sites[i]!;
       if (!(s.regions & region)) continue;
       const dx = x - s.x, dy = y - s.y, dz = z - s.z, d2 = dx * dx + dy * dy + dz * dz;
       const along = dx * s.ax + dy * s.ay + dz * s.az;
@@ -102,10 +127,17 @@ export class FleshField {
         if (d2 > s.own * s.own * 4 + 0.05 || s.depth < deep) continue;
         const back = layer < 2 ? Math.max(0.07, s.own * 0.6) : region > 1 ? 0.012 + s.r * 0.75 : layer === 2 ? 0.05 + s.r * 0.35 : 0.035 + s.r * 0.3;
         const past = Math.max(-along - ABOVE, along - back, 0);
-        const rl = s.r * share + add, k = 1 / s.r;
+        const rl = s.r * share + add, k = 1 / s.r, plain = Math.sqrt(Math.max(0, d2 - along * along)) + past * 2 - rl;
+        // Tracing a line, only what is near it has to be exact: farther off than it can wander, its side is all that matters.
+        if (this.focused && Math.abs(plain) > rl * (layer === 0 ? 0.46 : 0.24) + 0.017) {
+          if (plain < first) { first = plain; this.at = i; }
+          best = smin(best, plain, Math.min(JOIN, s.r * 0.5));
+          continue;
+        }
         const rag = layer === 0 ? 0.3 * wander(dx * 2.2 * k, dy * 2.2 * k, dz * 2.2 * k, s.ph) + 0.16 * wander(dx * 4.1 * k, dy * 4.1 * k, dz * 4.1 * k, s.ph + 2)
           : 0.24 * s.ragged * wander(dx * k, dy * k, dz * k, s.ph + layer * 0.9);
-        const f = Math.sqrt(Math.max(0, d2 - along * along)) + past * 2 - rl * (1 + rag) + Math.min(0.0032, s.r * 0.09) * fray(x, y, z, s.ph + layer);
+        const f = plain - rl * rag + Math.min(0.0032, s.r * 0.09) * fray(x, y, z, s.ph + layer);
+        if (f < first) { first = f; this.at = i; }
         best = smin(best, f, Math.min(JOIN, s.r * 0.5));
         continue;
       }
@@ -127,6 +159,7 @@ export class FleshField {
       const feather = shape === OpenShape.band ? Math.min(0.07, Math.max(0.035, s.r * 0.95)) : Math.min(0.04, Math.max(0.012, s.r * 0.45));
       if (layer > 1) inside -= feather * (cut - OpenDepth.skin) / Math.max(s.depth - OpenDepth.skin, 0.01) * (shape === OpenShape.bore ? 0.45 : 0.8);
       if (layer === 0) inside += 0.005;
+      if (-inside < first) { first = -inside; this.at = i; }
       best = smin(best, 0.0028 * fray(x, y, z, s.ph + layer) - inside, JOIN);
     }
     if (layer > 1 && best < 0.2) {
@@ -135,5 +168,22 @@ export class FleshField {
       else best += 0.009 * Math.sin(y * 113 + x * 53);
     }
     return best;
+  }
+
+  /** How wide the opening is that the last `edge` found nearest: what its edge has to be drawn as fine as. */
+  get size(): number {
+    return this.at < 0 ? 0.05 : (this.focused ? this.close : this.sites)[this.at]!.r;
+  }
+
+  /** Whether a surface facing that way, at the place last asked about, is the outside of him there and not the back of his kit. */
+  faces(x: number, y: number, z: number, nx: number, ny: number, nz: number): boolean {
+    if (this.at < 0) return true;
+    const s = (this.focused ? this.close : this.sites)[this.at]!;
+    // Down a bullet's hole only what it went in through is seen: not every shirt under every vest needs a rim.
+    if (!s.shape && s.r < 0.04 && (x - s.x) * s.ax + (y - s.y) * s.ay + (z - s.z) * s.az > 0.011 + s.r * 0.5) return false;
+    if (!s.shape || s.shape - 1 === OpenShape.patch) return nx * s.ax + ny * s.ay + nz * s.az < 0.25;
+    const dx = x - s.x, dy = y - s.y, dz = z - s.z, t = dx * s.ax + dy * s.ay + dz * s.az;
+    if (s.shape - 1 === OpenShape.bore) return (nx * s.ax + ny * s.ay + nz * s.az) * Math.sign(t || 1) > -0.25;
+    return nx * (dx - s.ax * t) + ny * (dy - s.ay * t) + nz * (dz - s.az * t) > 0;
   }
 }

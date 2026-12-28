@@ -10,7 +10,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import { FacialTrauma, type FaceSnapshot } from './facialTrauma';
 import { PeelField } from './peelField';
 import { FlapField, type FlapHost } from './flaps';
-import { flushFlesh } from '../characters/anatomy/flesh';
+import { finishFlesh, flushFlesh, type FleshOwner } from '../characters/anatomy/flesh';
 
 import { headImpact, localHeadOutcome, roundTrauma, type HeadImpact } from './headTrauma';
 import { supported } from './support';
@@ -5075,6 +5075,34 @@ export class Gore implements GoreSystem {
     }
   }
 
+  /**
+   * One man shot open under the floor for a single frame at load. Everything an open body is drawn with (the cut skin, what
+   * is under it, its solid edges, what hangs from them, and the shadow of it all) is compiled then and not on the first hit.
+   */
+  private warmWound(library: NonNullable<Ctx['characters']>, id: string): void {
+    const scene = this.ctx.render?.scene;
+    if (!scene || !this.ctx.render.camera || this.ctx.game?.state !== 'boot') return;
+    const hurt = library.spawn(id), host = hurt as unknown as FlapHost;
+    hurt.root.position.set(0, -500, 0);
+    scene.add(hurt.root);
+    hurt.root.updateMatrixWorld(true);
+    const bone = hurt.bones[CHEST]!, at = new THREE.Vector3(0.03, 0.1, 0.13).applyMatrix4(bone.matrixWorld);
+    hurt.wound({ kind: WoundKind.crater, bone: CHEST, point: at, dir: new THREE.Vector3(0, 0, -1), radius: 0.1, depth: 0.09, ragged: 1 });
+    if (host.flesh) finishFlesh(host as FleshOwner);
+    this.flaps.warm(host);
+    hurt.root.traverse(o => { o.frustumCulled = false; });
+    const mesh = host.flesh?.mesh, last = mesh ?? hurt.mesh;
+    if (!last) { hurt.release(); return; }
+    last.onAfterRender = () => {
+      last.onAfterRender = () => {};
+      queueMicrotask(() => {
+        this.flaps.clear();
+        hurt.root.traverse(o => { o.frustumCulled = true; });
+        hurt.release();
+      });
+    };
+  }
+
   private warmArchetype(id: string, warmFleshShader: boolean, warmMachineShader: boolean): 'flesh' | 'machine' | 'other' {
     if (this.kits.has(id)) return 'other';
     const library = this.ctx.characters;
@@ -5118,6 +5146,7 @@ export class Gore implements GoreSystem {
       }
       if (warmFleshShader) {
         this.sliced.warm(kit.waist[0]!.side, char.skinMaterial);
+        if (Gore13.solid) this.warmWound(library, id);
         // The far batch too: its arrays are made and its program is linked here, not on the first body baked in a fight.
         const source = char as unknown as Partial<FarSource>;
         if (source.farMaterial && typeof source.bakeFar === 'function') this.far.warm(source as FarSource);

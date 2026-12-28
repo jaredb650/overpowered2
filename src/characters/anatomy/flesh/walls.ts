@@ -234,42 +234,55 @@ function threads(b: FleshBuilder, loop: CutLoop, seed: number, every: number, re
 const SKIN_UNDER = 0.0026;
 
 /**
- * Everything solid round what `field` says is gone. `skinG` is the body's own surface, `inner` what is under it; `far` leaves
- * out what cannot be seen past a few metres.
+ * Everything solid round what `field` says is gone, a layer at a time: it stops after each so that the work can be spread
+ * over a few frames. `skinG` is the body's own surface, `inner` what is under it; `far` leaves out what cannot be seen past
+ * a few metres.
  */
-export function buildWalls(skinG: THREE.BufferGeometry, inner: THREE.BufferGeometry | null, field: FleshField, hidden?: Uint8Array, far = false): FleshBuilder {
-  const b = new FleshBuilder();
-  if (!field.any || !skinG.index) return b;
-  let small = Infinity;
-  for (const s of field.sites) small = Math.min(small, s.r);
-  const fine = clamp(small * 0.3, 0.0035, 0.009) * (far ? 2 : 1), step = (scale: number) => () => clamp(small * 0.22, 0.0024, 0.0062) * scale * (far ? 2.2 : 1);
+export function* wallStages(b: FleshBuilder, skinG: THREE.BufferGeometry, inner: THREE.BufferGeometry | null, field: FleshField, hidden?: Uint8Array, far = false): Generator<void, void> {
+  if (!field.any || !skinG.index) return;
+  // Drawn as fine as each opening needs: a bullet's rim in 3 mm steps, a blown chest in 7.
+  const fine = far ? 0.022 : 0.011, step = (scale: number) => (size: number) => clamp(0.0027 + size * 0.05, 0.0032, 0.0075) * scale * (far ? 2.2 : 1);
   const mat = skinG.attributes.aMat, clothed = (v: number) => (mat ? (Math.round(mat.getW(v) * 255) & 3) !== 0 : false);
   const tris = gather(skinG, field);
-  if (!tris.length) return b;
+  if (!tris.length) return;
   let seed = Math.abs(field.sites[0]!.ph) % 97;
-  const cloth = traceEdge(skinG, tris, field, { hidden, fine, only: clothed, layer: () => Layer.cloth }, step(1));
-  for (const loop of cloth) { hem(b, loop, seed++); b.loops.push({ layer: Layer.cloth, loop }); if (!far) threads(b, loop, seed, 0.02, 0.017, 0.0006, Flesh.hem, 0); }
+  const cloth = traceEdge(skinG, tris, field, { hidden, fine, outside: true, only: clothed, layer: () => Layer.cloth }, step(1.15));
+  for (const loop of cloth) {
+    // A strap or a buckle cut through leaves a stub, not a hem.
+    if (loop.length < 0.035) continue;
+    hem(b, loop, seed++);
+    b.loops.push({ layer: Layer.cloth, loop });
+    if (!far && loop.length > 0.1) threads(b, loop, seed, 0.028, 0.017, 0.0006, Flesh.hem, 0);
+  }
+  yield;
   // Skin under the shirt, bared round the hole in it.
-  traceBand(skinG, tris, field, Layer.cloth, Layer.skin, fine * 1.4, clothed, hidden, (p, q, r, fp, fq, fr) => {
+  if (cloth.length) traceBand(skinG, tris, field, Layer.cloth, Layer.skin, 0.026, clothed, hidden, (p, q, r, fp, fq, fr) => {
     const put = (c: CutPoint, f: number) => b.vertex(c, c.x - c.nx * SKIN_UNDER, c.y - c.ny * SKIN_UNDER, c.z - c.nz * SKIN_UNDER, Flesh.under, c.x * 7 + c.z * 5, f, seed);
     const a = put(p, fp), d = put(q, fq), e = put(r, fr);
     b.index.push(a, d, e);
   });
-  for (const loop of traceEdge(skinG, tris, field, { hidden, fine, layer: () => Layer.skin }, step(1))) {
+  for (const loop of traceEdge(skinG, tris, field, { hidden, fine, outside: true, layer: () => Layer.skin }, step(1))) {
     const covered = loop.points[0]!.kind !== 0;
     skin(b, loop, seed++, covered ? SKIN_UNDER : 0);
     b.loops.push({ layer: Layer.skin, loop });
-    if (!far && loop.length > 0.05) threads(b, loop, seed, 0.026, Math.min(0.03, loop.length * 0.08), 0.0011, Flesh.strand, 0.004);
+    if (!far && loop.length > 0.07) threads(b, loop, seed, 0.03, Math.min(0.03, loop.length * 0.08), 0.0011, Flesh.strand, 0.004);
   }
-  if (!inner?.index) return b;
+  if (!inner?.index) return;
+  yield;
   const part = inner.attributes.aTint!, under = gather(inner, field);
   const is = (code: number) => (v: number) => part.getW(v) === code;
   for (const loop of traceEdge(inner, under, field, { hidden, fine, only: is(Part.muscle), layer: () => Layer.muscle }, step(1.1))) {
     muscle(b, loop, seed++);
     b.loops.push({ layer: Layer.muscle, loop });
-    if (!far && loop.length > 0.06) threads(b, loop, seed, 0.024, Math.min(0.034, loop.length * 0.09), 0.0016, Flesh.strand, 0.006);
+    if (!far && loop.length > 0.09) threads(b, loop, seed, 0.028, Math.min(0.034, loop.length * 0.09), 0.0016, Flesh.strand, 0.006);
   }
-  for (const loop of traceEdge(inner, under, field, { hidden, fine, only: is(WEB_PART), layer: () => Layer.web }, step(1))) { web(b, loop, seed++); b.loops.push({ layer: Layer.web, loop }); }
-  if (!far) for (const loop of traceEdge(inner, under, field, { hidden, fine: 0.005, only: is(Part.bone), layer: () => Layer.bone }, () => 0.0035)) stub(b, loop, seed++);
+  yield;
+  for (const loop of traceEdge(inner, under, field, { hidden, fine, only: is(WEB_PART), layer: () => Layer.web }, step(1.1))) { web(b, loop, seed++); b.loops.push({ layer: Layer.web, loop }); }
+  if (!far) for (const loop of traceEdge(inner, under, field, { hidden, fine: 0.0075, only: is(Part.bone), layer: () => Layer.bone }, () => 0.0042)) stub(b, loop, seed++);
+}
+
+export function buildWalls(skinG: THREE.BufferGeometry, inner: THREE.BufferGeometry | null, field: FleshField, hidden?: Uint8Array, far = false): FleshBuilder {
+  const b = new FleshBuilder();
+  for (const _ of wallStages(b, skinG, inner, field, hidden, far)) void _;
   return b;
 }

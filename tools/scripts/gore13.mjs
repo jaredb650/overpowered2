@@ -49,7 +49,7 @@ Object.assign(CASES, {
 /** yaw and pitch round the bone, metres off, and how far up the bone to look. */
 export const VIEWS = {
   front: [0, 0.05, 0.95], left: [1.0, 0.1, 0.95], right: [-1.0, 0.1, 0.95], graze: [1.42, 0.0, 0.9], above: [0.25, 0.75, 0.9], back: [Math.PI, 0.05, 0.95],
-  close: [0.25, 0.08, 0.5], m1: [0.35, 0.1, 1], m3: [0.35, 0.1, 3], m6: [0.35, 0.1, 6], m10: [0.35, 0.1, 10],
+  close: [0.25, 0.08, 0.5], limb: [0.55, 0.1, 0.62], limb2: [-0.6, 0.2, 0.62], under: [0.3, -0.5, 0.7], m1: [0.35, 0.1, 1], m3: [0.35, 0.1, 3], m6: [0.35, 0.1, 6], m10: [0.35, 0.1, 10],
 };
 
 export async function before(page) {
