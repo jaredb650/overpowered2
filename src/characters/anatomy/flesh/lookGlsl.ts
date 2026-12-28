@@ -1,0 +1,107 @@
+/**
+ * What solid flesh looks like (gore 13): one palette for the cross-sections, for what hangs off them and for the layers
+ * under the skin. Nothing in it is black. Depth is drawn by the form, by the light and by layers of different colours
+ * lying over each other: a pale skin edge, cream and yellow fat in lobes, muscle in strands from deep red to pink, bone.
+ * Blood is a glaze over that, thin on the ridges and pooled in the grooves, never a coat that hides it.
+ */
+/** Needs `tDetail`. Colours are linear. */
+export const FLESH_LOOK = /* glsl */ `
+struct Op2Flesh { vec3 alb; float rough; float h; float wet; };
+// Blood lying on it: \`lie\` 0 on a ridge to 1 in a groove, \`cover\` how bloody it is.
+void op2Glaze(inout Op2Flesh f, float lie, float cover) {
+  float k = clamp(smoothstep(0.2, 0.95, lie * 0.75 + cover * 0.45) * cover, 0.0, 0.86);
+  f.alb = mix(f.alb, f.alb * vec3(0.86, 0.10, 0.09) + vec3(0.115, 0.0022, 0.003), k);
+  f.rough = mix(f.rough, 0.17, k);
+  f.wet = max(f.wet, k);
+}
+// Muscle: \`along\` metres along its fibres, \`across\` metres across them.
+Op2Flesh op2Muscle(float along, float across, vec4 micro, vec4 macro) {
+  vec4 a = texture2D(tDetail, vec2(across * 21.0 + macro.r * 0.16, along * 2.1 + macro.a * 0.3));
+  vec4 b = texture2D(tDetail, vec2(across * 58.0 + 0.37, along * 5.2 + 0.11));
+  float strand = smoothstep(0.24, 0.78, a.a * 0.62 + b.r * 0.38);
+  float pale = smoothstep(0.60, 0.86, b.a * 0.55 + a.r * 0.45);
+  Op2Flesh f;
+  f.alb = mix(vec3(0.215, 0.013, 0.014), vec3(0.47, 0.066, 0.053), strand);
+  // The thin silver sheath round each bundle, and fat run in between them.
+  f.alb = mix(f.alb, vec3(0.63, 0.26, 0.20), pale * 0.46);
+  f.alb = mix(f.alb, vec3(0.70, 0.47, 0.23), smoothstep(0.65, 0.78, macro.a * 0.72 + micro.a * 0.28) * 0.42);
+  f.rough = mix(0.30, 0.40, strand);
+  f.h = (strand - 0.5) * 0.0021 + (b.r - 0.5) * 0.0006;
+  f.wet = 0.35;
+  op2Glaze(f, 1.0 - strand, 0.42);
+  return f;
+}
+// Fat: lobes the size of a pea, cream to yellow, with red threads between them.
+Op2Flesh op2Fat(vec2 uv, vec4 micro, vec4 macro) {
+  vec4 a = texture2D(tDetail, uv * 15.0 + 0.21), b = texture2D(tDetail, uv * 37.0 + 0.63);
+  float lobe = smoothstep(0.28, 0.72, a.a * 0.6 + b.a * 0.4);
+  Op2Flesh f;
+  f.alb = mix(vec3(0.60, 0.235, 0.105), vec3(0.83, 0.62, 0.32), lobe);
+  f.alb = mix(f.alb, vec3(0.86, 0.68, 0.48), smoothstep(0.62, 0.8, b.r) * 0.4);
+  f.rough = mix(0.36, 0.27, lobe);
+  f.h = (lobe - 0.4) * 0.0026 + (b.a - 0.5) * 0.0007;
+  f.wet = 0.5;
+  op2Glaze(f, 1.0 - lobe, 0.34 + 0.3 * smoothstep(0.5, 0.7, macro.r));
+  return f;
+}
+// Skin cut through: the skin itself, pale, then its fat, then the dark sheath it lay on. \`v\` 0 outside to 1 underneath.
+Op2Flesh op2Section(float u, float v, vec3 own, vec4 micro, vec4 macro) {
+  float w = v + (macro.a - 0.5) * 0.20 + (micro.a - 0.5) * 0.07;
+  Op2Flesh fat = op2Fat(vec2(u, v * 0.024), micro, macro), f;
+  vec3 derm = mix(vec3(0.66, 0.335, 0.265), vec3(0.79, 0.52, 0.425), micro.r);
+  f.alb = mix(own, derm, smoothstep(0.04, 0.17, w));
+  f.rough = mix(0.5, 0.3, smoothstep(0.04, 0.2, w));
+  f.h = (micro.a - 0.5) * 0.0007;
+  f.wet = 0.3;
+  op2Glaze(f, 0.25 + 0.7 * macro.r, 0.46);
+  float into = smoothstep(0.25, 0.37, w);
+  f.alb = mix(f.alb, fat.alb, into); f.rough = mix(f.rough, fat.rough, into); f.h = mix(f.h, fat.h, into); f.wet = mix(f.wet, fat.wet, into);
+  Op2Flesh red = op2Muscle(v * 0.024, u, micro, macro);
+  float out_ = smoothstep(0.68, 0.86, w);
+  f.alb = mix(f.alb, red.alb, out_); f.rough = mix(f.rough, red.rough, out_); f.h = mix(f.h, red.h, out_);
+  return f;
+}
+Op2Flesh op2Bone(float v, vec4 micro, vec4 macro) {
+  Op2Flesh f;
+  float pores = smoothstep(0.36, 0.66, micro.a * 0.7 + macro.r * 0.3);
+  vec3 hard = mix(vec3(0.66, 0.54, 0.38), vec3(0.86, 0.78, 0.62), micro.r), marrow = mix(vec3(0.33, 0.035, 0.022), vec3(0.62, 0.23, 0.12), pores);
+  float core = smoothstep(0.5, 0.72, v + (micro.g - 0.5) * 0.12);
+  f.alb = mix(hard, marrow, core);
+  f.rough = mix(0.5, 0.3, core);
+  f.h = (pores - 0.5) * 0.0013 * core;
+  f.wet = 0.2 + 0.4 * core;
+  op2Glaze(f, macro.a, 0.36);
+  return f;
+}
+`;
+
+/**
+ * How flesh is lit. This game's nights are blue, and red under blue light is black, so the brightness that reaches it is
+ * given back in its own colour, warm; and a little light always gets into it and out again, more where it is thin or
+ * turned to the eye. Needs `op2Lit` 0..1 (how open to the air it is) and `op2Char`.
+ */
+export const FLESH_LIGHT = /* glsl */ `
+{
+  float raw = 1.0 - op2Char;
+  float facing = saturate(dot(normal, normalize(vViewPosition)));
+  vec3 lit = (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) / max(material.diffuseColor, vec3(0.004));
+  float lum = min(dot(lit, vec3(0.2126, 0.7152, 0.0722)), 0.62);
+  float shade = mix(0.62, 1.0, op2Lit);
+  reflectedLight.directDiffuse *= shade; reflectedLight.indirectDiffuse *= shade;
+  // A hard lamp a metre away does not bleach it.
+  float hot = dot(reflectedLight.directDiffuse / max(material.diffuseColor, vec3(0.02)), vec3(0.2126, 0.7152, 0.0722));
+  reflectedLight.directDiffuse /= 1.0 + hot * 0.22;
+  vec3 warm = material.diffuseColor * vec3(1.0, 0.84, 0.80);
+  reflectedLight.indirectDiffuse += warm * (lum * 0.95 * (0.5 + 0.5 * facing) * shade + (0.055 + 0.075 * facing) * shade) * raw;
+  float spec = max(reflectedLight.directSpecular.r, max(reflectedLight.directSpecular.g, reflectedLight.directSpecular.b));
+  reflectedLight.directSpecular *= (0.55 + 0.45 * op2Lit) / (1.0 + spec * 1.6);
+  reflectedLight.directSpecular += vec3(1.0, 0.86, 0.8) * (pow(facing, 34.0) * op2Wet * (0.05 + lum * 0.24) * raw);
+  // Burnt: it gives next to nothing back.
+  if (op2Char > 0.0) {
+    vec3 all = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + reflectedLight.directSpecular + reflectedLight.indirectSpecular;
+    float bright = dot(all, vec3(0.2126, 0.7152, 0.0722)), keep = mix(1.0, 0.035 * (1.0 - exp(-bright / 0.035)) / max(bright, 1e-5), op2Char);
+    reflectedLight.directDiffuse *= keep; reflectedLight.indirectDiffuse *= keep; reflectedLight.directSpecular *= keep; reflectedLight.indirectSpecular *= keep;
+  }
+}
+`;
+

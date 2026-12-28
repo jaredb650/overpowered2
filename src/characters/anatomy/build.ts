@@ -27,6 +27,8 @@ import type { FaceFit } from '../../core/contracts';
 import type { LoadedModel } from '../model';
 import { Gore5 } from '../../core/gore5';
 import { Gore6 } from '../../core/gore6';
+import { Gore13 } from '../../core/gore13';
+import { WEB_SUB } from './flesh/fieldGlsl';
 import { fitVolumes, type VolumeShape } from './volumeShape';
 import { HumanoidBone as B, type RigDef } from '../rig';
 
@@ -37,7 +39,7 @@ export const FacePart = { leftEye: 7, rightEye: 8, jaw: 9, lining: 10, gape: 11 
 export type OrganName = keyof typeof Organ;
 
 /** Inside the skin, measured at the widest gear, with room left for what is on top of the ribs. */
-const CAGE_FIT = 0.8;
+const CAGE_FIT = Gore13.solid ? 0.765 : 0.8;
 /** The inner body against that same measure. */
 const FLESH_FIT = 0.9;
 
@@ -453,6 +455,94 @@ function addTrunk(g: Builder, slices: readonly Slice[], y0: number, y1: number, 
       g.index.push(a, c, b, b, c, d);
     }
   }
+}
+
+/**
+ * The trunk as muscles (gore 13). One surface, raised into the masses that lie on a man: two chest muscles with a groove
+ * between them and a hard lower edge, the belly in two columns of blocks, the flanks, the fingers over the ribs, the wide
+ * muscles of the back, the ones down the spine and those up to the neck. `aIn` is how much meat there is, straight in to
+ * the ribs, which is how thick its solid edge is where it is torn (flesh/walls.ts). `aFibre.y` past 50 is which way it
+ * runs: 100 and the angle from level.
+ */
+function addMasses(g: Builder, slices: readonly Slice[], y0: number, y1: number, hips: V3, spine: V3, chest: V3, neck: V3, scale: number): void {
+  const rings = g.n(46, 20), sides = g.n(64, 28), first = g.count, firstIndex = g.index.length;
+  const low = hips[1] - 0.09 * scale, high = neck[1] + 0.02 * scale, H = scale;
+  const dome = (x: number) => Math.sqrt(Math.max(0, 1 - x));
+  const pecY = mix(chest[1], neck[1], 0.47), beltY = hips[1] + 0.01 * H, ribY = chest[1] - 0.035 * H;
+  const mass = (y: number, u: number, front: boolean): { up: number; run: number } => {
+    const k = Math.abs(u), s = Math.sign(u) || 1;
+    let up = 0, run = 0;
+    const take = (h: number, angle: number) => { if (h > up) { up = h; run = angle; } };
+    if (front) {
+      const py = (y - pecY) / (0.088 * H);
+      take(0.0185 * dome(((k - 0.47) / 0.44) ** 2 + py * py) ** 0.75, s * (0.12 - py * 0.42));
+      if (y < chest[1] + 0.01 * H) {
+        const column = dome(((k - 0.19) / 0.18) ** 2), block = Math.abs(Math.sin((y - beltY) / (0.064 * H) * Math.PI)) ** 0.45;
+        take(0.0115 * column * (0.3 + 0.7 * block) * smooth(low, beltY + 0.02 * H, y), Math.PI / 2);
+      }
+      take(0.0075 * bell(y, (beltY + ribY) / 2, 0.11 * H) * smooth(0.36, 0.5, k) * (0.8 + 0.2 * Math.sin(y * 84 / H + k * 9)), s * 0.95);
+      take(0.0085 * smooth(0.66, 0.84, k) * bell(y, chest[1] + 0.005 * H, 0.075 * H) * Math.max(0, Math.sin(y * 112 / H + k * 7)) ** 0.6, -s * 0.7);
+      take(0.006 * smooth(neck[1] - 0.09 * H, neck[1] - 0.03 * H, y) * smooth(0.12, 0.4, k), s * 0.5);
+    } else {
+      take(0.0125 * dome(((k - 0.15) / 0.17) ** 2) * (1 - 0.5 * smooth(chest[1] + 0.05 * H, neck[1], y)), Math.PI / 2);
+      take(0.0125 * dome(((k - 0.66) / 0.42) ** 2 + ((y - chest[1] + 0.01 * H) / (0.125 * H)) ** 2) ** 0.8, -s * 0.6);
+      take(0.0115 * dome((k / 0.62) ** 2 + ((y - neck[1] + 0.03 * H) / (0.13 * H)) ** 2) ** 0.8, s * 0.55);
+      take(0.006 * bell(y, beltY + 0.02 * H, 0.08 * H), -s * 0.8);
+    }
+    return { up: up * H, run };
+  };
+  for (let r = 0; r < rings; r++) {
+    const y = mix(low, high, r / (rings - 1)), s = sliceAt(slices, y0, y1, y), end = r === 0 || r === rings - 1 ? 0.6 : 1;
+    const hx = s.halfX, hz = (s.front - s.back) * 0.5, cz = (s.front + s.back) * 0.5;
+    const bind: Bind = y < spine[1] ? [B.hips, B.spine, Math.max(0, (y - hips[1]) / (spine[1] - hips[1]))] : y < chest[1] ? [B.spine, B.chest, (y - spine[1]) / (chest[1] - spine[1]) * 0.7] : [B.chest, B.chest, 0];
+    const thin = 0.05 + 0.6 * smooth(chest[1] - 0.1 * scale, chest[1] + 0.02 * scale, y);
+    for (let k = 0; k < sides; k++) {
+      const a = (k / sides) * Math.PI * 2, c = Math.cos(a), d = Math.sin(a);
+      const n = unit([c / hx, 0, d / hz]), m = mass(y, c, d >= 0);
+      const x = c * hx * 0.835 * end + n[0] * m.up, z = d * hz * 0.835 * end + n[2] * m.up;
+      // Straight in to the cage, or through the belly's wall where there is none.
+      const cage = cageAt(slices, y0, y1, y, chest, neck, scale), over = 1 - Math.min(0.97, 1 / Math.hypot(x / cage.rx, z / cage.rz));
+      const depth = Math.max(Math.hypot(x, z) * over, (0.009 + 0.011 * smooth(chest[1] - 0.05 * H, chest[1] - 0.12 * H, y)) * H);
+      const l = Math.hypot(x, z) || 1;
+      g.vertex([x, y, cz + z], n, bind, Part.muscle, RED_MEAT, [-x / l * depth, 0, -z / l * depth], 0.5, 100 + m.run, thin);
+    }
+  }
+  for (let r = 0; r + 1 < rings; r++) for (let k = 0; k < sides; k++) {
+    const a = first + r * sides + k, b = first + r * sides + ((k + 1) % sides), c = a + sides, d = b + sides;
+    g.index.push(a, c, b, b, c, d);
+  }
+  g.smooth(first, firstIndex);
+}
+
+/** Half width and half depth of the inside of the rib cage at a height: what the ribs are bent round, a little within them. */
+function cageAt(slices: readonly Slice[], y0: number, y1: number, y: number, chest: V3, neck: V3, scale: number): { rx: number; rz: number; cz: number } {
+  const s = sliceAt(slices, y0, y1, y), top = neck[1] - 0.05 * scale, bottom = chest[1] - 0.08 * scale;
+  const t = clamp01((top - y) / (top - bottom)), taper = mix(0.68, 1, Math.min(1, (t + 0.1) * 2));
+  // Under the ribs it is the lining of the belly, drawn in a little.
+  const fit = CAGE_FIT * 0.968 * mix(1, 0.94, smooth(bottom, bottom - 0.08 * scale, y));
+  return { rx: s.halfX * fit * taper, rz: (s.front - s.back) * 0.5 * fit, cz: (s.front + s.back) * 0.5 };
+}
+
+/**
+ * The meat between the ribs, and behind it the lining of the chest and belly: a closed bag the ribs lie half sunk in. It is
+ * what shows between two ribs from in front, and the red far wall of an opened body from inside.
+ */
+function addWeb(g: Builder, slices: readonly Slice[], y0: number, y1: number, hips: V3, spine: V3, chest: V3, neck: V3, scale: number): void {
+  const rings = g.n(34, 16), sides = g.n(44, 22), first = g.count, firstIndex = g.index.length;
+  const low = hips[1] - 0.05 * scale, high = neck[1] - 0.012 * scale;
+  for (let r = 0; r < rings; r++) {
+    const t = r / (rings - 1), y = mix(low, high, t), c = cageAt(slices, y0, y1, y, chest, neck, scale), end = Math.min(1, Math.min(t, 1 - t) / 0.06 + 0.15);
+    const bind: Bind = y < spine[1] ? [B.hips, B.spine, Math.max(0, (y - hips[1]) / (spine[1] - hips[1]))] : y < chest[1] ? [B.spine, B.chest, (y - spine[1]) / (chest[1] - spine[1]) * 0.7] : [B.chest, B.chest, 0];
+    for (let k = 0; k < sides; k++) {
+      const a = (k / sides) * Math.PI * 2, x = Math.cos(a) * c.rx * end, z = Math.sin(a) * c.rz * end, l = Math.hypot(x, z) || 1;
+      g.vertex([x, y, c.cz + z], unit([x, 0, z]), bind, Part.muscle + WEB_SUB * 8, RED_MEAT, [-x / l * 0.006, 0, -z / l * 0.006], 0.5, 100 + (Math.cos(a) > 0 ? 0.35 : -0.35), 0.4);
+    }
+  }
+  for (let r = 0; r + 1 < rings; r++) for (let k = 0; k < sides; k++) {
+    const a = first + r * sides + k, b = first + r * sides + ((k + 1) % sides), c = a + sides, d = b + sides;
+    g.index.push(a, c, b, b, c, d);
+  }
+  g.smooth(first, firstIndex);
 }
 
 interface BoneShape {
@@ -1121,7 +1211,10 @@ export function buildInterior(model: LoadedModel, rig: RigDef, bind: readonly TH
   const y0 = hips[1] - 0.12 * scale;
   const y1 = neck[1] + 0.02 * scale;
   const slices = measure.slices ?? torsoSlices(pos, owner, y0, y1, 12);
-  addTrunk(g, slices, y0, y1, hips, spine, chest, neck, scale);
+  if (Gore13.solid) {
+    addMasses(g, slices, y0, y1, hips, spine, chest, neck, scale);
+    addWeb(g, slices, y0, y1, hips, spine, chest, neck, scale);
+  } else addTrunk(g, slices, y0, y1, hips, spine, chest, neck, scale);
   addCage(g, slices, y0, y1, chest, neck, scale);
   addSpine(g, hips, chest, neck, head, slices, y0, y1, scale);
   addPelvis(g, hips, sliceAt(slices, y0, y1, hips[1]), rnd, scale);

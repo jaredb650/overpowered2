@@ -1,0 +1,261 @@
+/**
+ * The solid edges of an opened body (gore 13). `traceEdge` says where each layer stops; this gives every one of those
+ * lines a real cross-section: a lip that rolls out over what is left of the surface, a face as deep as the layer is
+ * thick, and a foot tucked back under it so that no eye ever gets behind it. Cloth is a thin torn hem, skin carries its
+ * fat, muscle is a wall of bundles down to the bone, the meat between the ribs a thin sheet, and a broken rib a hollow
+ * end with marrow in it. All of it is skinned with the weights of the mesh it was cut from.
+ */
+import * as THREE from 'three';
+import { Part } from '../build';
+import { patchNormals } from '../patchNormals';
+import { FleshField, Layer } from './field';
+import { WEB_SUB } from './fieldGlsl';
+import { gather, traceBand, traceEdge, type CutLoop, type CutPoint } from './trace';
+
+/** What a vertex is made of, in `aFlesh.x`. */
+export const Flesh = { hem: 0, under: 1, skin: 2, muscle: 3, web: 4, bone: 5, strand: 6 } as const;
+const WEB_PART = Part.muscle + WEB_SUB * 8;
+
+/** Metres of a 1.85 m man, before the wander along the edge: the spec's own targets. */
+export const THICK = {
+  hem: 0.0022,
+  /** Skin with its fat: on the trunk, on a limb. */
+  skin: 0.0125,
+  limb: 0.0095,
+  web: 0.0065,
+  /** The most a muscle's wall is deep, whatever it is over. */
+  muscle: 0.04,
+} as const;
+
+/** A wander round a closed line: whole waves only, so it meets itself. */
+export function waver(length: number, seed: number, waves: readonly (readonly [number, number])[]): (s: number) => number {
+  const w = waves.map(([size, share], i) => {
+    const h = Math.sin(seed * (12.9898 + i * 3.17) + i * 78.233) * 43758.5453;
+    return [Math.max(1, Math.round(length / size)) * 2 * Math.PI / length, (h - Math.floor(h)) * 6.2832, share] as const;
+  });
+  return s => {
+    let v = 0;
+    for (const [k, ph, share] of w) v += Math.sin(s * k + ph) * share;
+    return v;
+  };
+}
+const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+
+export class FleshBuilder {
+  readonly position: number[] = [];
+  readonly bones: number[] = [];
+  readonly weights: number[] = [];
+  readonly flesh: number[] = [];
+  readonly tint: number[] = [];
+  readonly index: number[] = [];
+  /** The lines each layer was cut along, for whatever hangs from them (gore/flaps.ts). */
+  readonly loops: { layer: number; loop: CutLoop }[] = [];
+
+  get count(): number { return this.position.length / 3; }
+
+  vertex(p: CutPoint, x: number, y: number, z: number, code: number, u: number, v: number, seed: number): number {
+    this.position.push(x, y, z);
+    this.bones.push(...p.bones);
+    this.weights.push(...p.weights);
+    this.flesh.push(code, u, v, seed);
+    this.tint.push(clamp(p.r * 255, 0, 255), clamp(p.g * 255, 0, 255), clamp(p.b * 255, 0, 255), p.kind);
+    return this.count - 1;
+  }
+
+  /** A profile swept round a loop: `at(i, out)` gives each station's metres into the hole and out of the body, and its `v`. */
+  sweep(loop: CutLoop, code: number, stations: number, seed: number, at: (i: number, s: number, out: Float64Array) => void, sink = 0): void {
+    const { points, closed } = loop, n = points.length, row = new Float64Array(stations * 3), first = this.count;
+    for (let i = 0; i < n; i++) {
+      const p = points[i]!;
+      at(i, p.s, row);
+      for (let k = 0; k < stations; k++) {
+        const t = row[k * 3]!, o = row[k * 3 + 1]! - sink;
+        this.vertex(p, p.x + p.tx * t + p.nx * o, p.y + p.ty * t + p.ny * o, p.z + p.tz * t + p.nz * o, code, p.s, row[k * 3 + 2]!, seed);
+      }
+    }
+    for (let i = 0; i < (closed ? n : n - 1); i++) for (let k = 0; k + 1 < stations; k++) {
+      const a = first + i * stations + k, b = first + ((i + 1) % n) * stations + k;
+      this.index.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+
+  finish(): THREE.BufferGeometry | null {
+    if (!this.index.length) return null;
+    const g = new THREE.BufferGeometry(), n = this.count;
+    const position = new Float32Array(this.position), index = n > 65535 ? new Uint32Array(this.index) : new Uint16Array(this.index);
+    const normal = new Float32Array(position.length);
+    patchNormals(position, index, normal);
+    g.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(this.bones), 4));
+    g.setAttribute('skinWeight', new THREE.BufferAttribute(new Float32Array(this.weights), 4));
+    g.setAttribute('aFlesh', new THREE.BufferAttribute(new Float32Array(this.flesh), 4));
+    g.setAttribute('aTint', new THREE.BufferAttribute(new Uint8Array(this.tint), 4));
+    g.setIndex(new THREE.BufferAttribute(index, 1));
+    return g;
+  }
+}
+
+/** A torn hem: the cloth's own edge turned over, a couple of millimetres thick, frayed. */
+function hem(b: FleshBuilder, loop: CutLoop, seed: number): void {
+  const lift = waver(loop.length, seed, [[0.05, 0.5], [0.021, 0.35], [0.009, 0.25]]), pull = waver(loop.length, seed + 3, [[0.034, 0.5], [0.012, 0.5]]);
+  const plate = loop.points[loop.points.length >> 1]!.kind === 2;
+  const t = plate ? 0.0034 : THICK.hem;
+  b.sweep(loop, Flesh.hem, 6, seed, (_i, s, o) => {
+    const l = (plate ? 0.0015 : 0.0035) * (0.5 + 0.5 * lift(s)), f = plate ? 0.001 : 0.0045 * pull(s);
+    o.set([-0.006, 0.0004, 0, -0.001 + f * 0.3, t * 0.7 + l, 0.25, 0.0022 + f, t * 0.45 + l, 0.45, 0.002 + f, -t * 0.4 + l * 0.5, 0.65, -0.002, -t, 0.85, -0.009, -t - 0.0015, 1]);
+  });
+}
+
+/** Skin and the fat it carries. `sink` puts it under the cloth. */
+function skin(b: FleshBuilder, loop: CutLoop, seed: number, sink: number): void {
+  const small = clamp(loop.length / 0.34, 0.34, 1);
+  const deep = waver(loop.length, seed, [[0.09, 0.5], [0.04, 0.35], [0.017, 0.2]]), curl = waver(loop.length, seed + 1, [[0.075, 0.6], [0.028, 0.4]]);
+  const lobe = waver(loop.length, seed + 2, [[0.016, 0.6], [0.0095, 0.4]]);
+  b.sweep(loop, Flesh.skin, 9, seed, (i, s, o) => {
+    const limb = loop.points[i]!.region > 1;
+    const h = (limb ? THICK.limb : THICK.skin) * small * (1 + 0.34 * deep(s));
+    // Where it curls it stands off the body and rolls back over the skin that is left.
+    const c = (0.5 + 0.5 * curl(s)) * 0.62 * h, f = lobe(s) * h * 0.16;
+    o.set([
+      -h * 0.75, 0.0007 + c * 0.25, 0,
+      -h * 0.28, h * 0.17 + c, 0.1,
+      h * 0.14, h * 0.13 + c * 0.9, 0.2,
+      h * 0.36 + f * 0.4, -h * 0.12 + c * 0.5, 0.33,
+      h * 0.5 + f, -h * 0.4 + c * 0.2, 0.5,
+      h * 0.44 - f * 0.7, -h * 0.68, 0.67,
+      h * 0.22 + f * 0.5, -h * 0.93, 0.82,
+      -h * 0.35, -h * 1.12, 0.93,
+      -h * 0.35 - 0.013, -h * 1.12 - 0.003, 1,
+    ]);
+  }, sink);
+}
+
+/** A wall of muscle, in bundles, from its own surface down to what it lies on. */
+function muscle(b: FleshBuilder, loop: CutLoop, seed: number): void {
+  const wide = loop.length / 6.283;
+  const big = waver(loop.length, seed, [[0.11, 0.5], [0.05, 0.4]]), bundle = Math.max(3, Math.round(loop.length / 0.0125)) * Math.PI / loop.length;
+  const uneven = waver(loop.length, seed + 1, [[0.031, 0.5], [0.014, 0.5]]), hang = waver(loop.length, seed + 2, [[0.06, 0.55], [0.022, 0.45]]);
+  b.sweep(loop, Flesh.muscle, 10, seed, (i, s, o) => {
+    const p = loop.points[i]!;
+    const d = Math.min(clamp(p.thick * 0.95, 0.009, THICK.muscle), wide * 0.75 + 0.004) * (1 + 0.16 * big(s));
+    // Rounded bundles side by side, each torn off at its own length.
+    const r = Math.abs(Math.sin(s * bundle + 0.7 * uneven(s))) ** 0.7, out = (0.0052 * r + 0.0032 * uneven(s)) * clamp(d / 0.018, 0.4, 1.2);
+    const lip = clamp(hang(s), 0, 1) * d * 0.4;
+    o.set([
+      -d * 0.45, -0.0008, 0,
+      -d * 0.12, 0.0015 + out * 0.5, 0.07,
+      d * 0.1 + out * 0.6 + lip * 0.5, 0.0004 + out * 0.3, 0.16,
+      d * 0.2 + out + lip, -d * 0.18, 0.3,
+      d * 0.17 + out * 1.1 + lip * 0.8, -d * 0.38, 0.45,
+      d * 0.08 + out * 0.6 + lip * 0.2, -d * 0.55, 0.58,
+      d * 0.17 + out * 0.95, -d * 0.72, 0.72,
+      d * 0.13 + out * 0.5, -d * 0.9, 0.85,
+      -d * 0.12, -d * 1.04, 0.94,
+      -d * 0.3 - 0.012, -d * 1.08, 1,
+    ]);
+  });
+}
+
+/** What is left between two ribs: a thin wet sheet with a torn, rounded edge. */
+function web(b: FleshBuilder, loop: CutLoop, seed: number): void {
+  const w = waver(loop.length, seed, [[0.026, 0.5], [0.011, 0.5]]);
+  b.sweep(loop, Flesh.web, 6, seed, (_i, s, o) => {
+    const t = THICK.web * (1 + 0.3 * w(s)), f = 0.0035 * w(s * 1.0);
+    o.set([-0.005, 0.0008, 0, 0.0005 + f, t * 0.28, 0.2, 0.0032 + f, -t * 0.12, 0.45, 0.0028 + f, -t * 0.6, 0.65, -0.001, -t, 0.85, -0.009, -t - 0.001, 1]);
+  });
+}
+
+/** A rib or breastbone broken off: a jagged ring of hard bone round a sunk, porous middle. */
+function stub(b: FleshBuilder, loop: CutLoop, seed: number): void {
+  const p = loop.points, n = p.length;
+  if (loop.length > 0.16 || !loop.closed) return;
+  let x = 0, y = 0, z = 0, tx = 0, ty = 0, tz = 0;
+  for (const q of p) { x += q.x / n; y += q.y / n; z += q.z / n; }
+  // Along the bone toward the part that has gone.
+  for (const q of p) { tx += q.tx; ty += q.ty; tz += q.tz; }
+  const l = Math.hypot(tx, ty, tz) || 1;
+  tx /= l; ty /= l; tz /= l;
+  const ragged = waver(loop.length, seed, [[0.014, 0.6], [0.0065, 0.5]]), first = b.count, rings = 4;
+  for (let i = 0; i < n; i++) {
+    const q = p[i]!, j = ragged(q.s) * 0.0042 + 0.0022;
+    const at = (k: number, along: number) => [x + (q.x - x) * k + tx * along, y + (q.y - y) * k + ty * along, z + (q.z - z) * k + tz * along] as const;
+    b.vertex(q, ...at(1.03, -0.002), Flesh.bone, q.s, 0, seed);
+    b.vertex(q, ...at(0.97, j), Flesh.bone, q.s, 0.25, seed);
+    b.vertex(q, ...at(0.68, j * 0.7), Flesh.bone, q.s, 0.55, seed);
+    b.vertex(q, ...at(0.5, -0.0035), Flesh.bone, q.s, 0.8, seed);
+  }
+  const mid = b.vertex(p[0]!, x - tx * 0.0055, y - ty * 0.0055, z - tz * 0.0055, Flesh.bone, 0, 1, seed);
+  for (let i = 0; i < n; i++) {
+    const a = first + i * rings, c = first + ((i + 1) % n) * rings;
+    for (let k = 0; k + 1 < rings; k++) b.index.push(a + k, c + k, a + k + 1, c + k, c + k + 1, a + k + 1);
+    b.index.push(a + rings - 1, c + rings - 1, mid);
+  }
+}
+
+/** Loose fibres standing out of a torn edge, each its own thin tapering cord with a droop. */
+function threads(b: FleshBuilder, loop: CutLoop, seed: number, every: number, reach: number, thick: number, code: number, sink: number): void {
+  const n = loop.points.length, count = Math.min(26, Math.floor(loop.length / every));
+  for (let k = 0; k < count; k++) {
+    const h = (j: number) => { const v = Math.sin((k + 1) * 127.1 + j * 311.7 + seed * 74.7) * 43758.5453; return v - Math.floor(v); };
+    if (h(0) < 0.3) continue;
+    const p = loop.points[Math.floor((k + h(1)) / count * n) % n]!, len = reach * (0.35 + h(2) * h(2)), r = thick * (0.6 + 0.7 * h(3));
+    const sx = p.ny * p.tz - p.nz * p.ty, sy = p.nz * p.tx - p.nx * p.tz, sz = p.nx * p.ty - p.ny * p.tx, side = (h(4) - 0.5) * 1.3, up = 0.15 + h(5) * 0.7;
+    const first = b.count, rows = 5;
+    for (let i = 0; i < rows; i++) {
+      const t = i / (rows - 1), w = r * (1 - t * 0.82), a = len * t, lift = a * up * (1 - t * 0.9) - sink - 0.001, drop = len * t * t * 0.55;
+      const x = p.x + (p.tx + sx * side) * a + p.nx * lift, y = p.y + (p.ty + sy * side) * a + p.ny * lift - drop, z = p.z + (p.tz + sz * side) * a + p.nz * lift;
+      for (let c = 0; c < 3; c++) {
+        const g = c * 2.0944, ca = Math.cos(g) * w, sa = Math.sin(g) * w;
+        b.vertex(p, x + sx * ca + p.nx * sa, y + sy * ca + p.ny * sa, z + sz * ca + p.nz * sa, code, t, c / 3, seed + k);
+      }
+    }
+    for (let i = 0; i + 1 < rows; i++) for (let c = 0; c < 3; c++) {
+      const a = first + i * 3 + c, d = first + i * 3 + (c + 1) % 3;
+      b.index.push(a, d, a + 3, d, d + 3, a + 3);
+    }
+  }
+}
+
+const SKIN_UNDER = 0.0026;
+
+/**
+ * Everything solid round what `field` says is gone. `skinG` is the body's own surface, `inner` what is under it; `far` leaves
+ * out what cannot be seen past a few metres.
+ */
+export function buildWalls(skinG: THREE.BufferGeometry, inner: THREE.BufferGeometry | null, field: FleshField, hidden?: Uint8Array, far = false): FleshBuilder {
+  const b = new FleshBuilder();
+  if (!field.any || !skinG.index) return b;
+  let small = Infinity;
+  for (const s of field.sites) small = Math.min(small, s.r);
+  const fine = clamp(small * 0.3, 0.0035, 0.009) * (far ? 2 : 1), step = (scale: number) => () => clamp(small * 0.22, 0.0024, 0.0062) * scale * (far ? 2.2 : 1);
+  const mat = skinG.attributes.aMat, clothed = (v: number) => (mat ? (Math.round(mat.getW(v) * 255) & 3) !== 0 : false);
+  const tris = gather(skinG, field);
+  if (!tris.length) return b;
+  let seed = Math.abs(field.sites[0]!.ph) % 97;
+  const cloth = traceEdge(skinG, tris, field, { hidden, fine, only: clothed, layer: () => Layer.cloth }, step(1));
+  for (const loop of cloth) { hem(b, loop, seed++); b.loops.push({ layer: Layer.cloth, loop }); if (!far) threads(b, loop, seed, 0.02, 0.017, 0.0006, Flesh.hem, 0); }
+  // Skin under the shirt, bared round the hole in it.
+  traceBand(skinG, tris, field, Layer.cloth, Layer.skin, fine * 1.4, clothed, hidden, (p, q, r, fp, fq, fr) => {
+    const put = (c: CutPoint, f: number) => b.vertex(c, c.x - c.nx * SKIN_UNDER, c.y - c.ny * SKIN_UNDER, c.z - c.nz * SKIN_UNDER, Flesh.under, c.x * 7 + c.z * 5, f, seed);
+    const a = put(p, fp), d = put(q, fq), e = put(r, fr);
+    b.index.push(a, d, e);
+  });
+  for (const loop of traceEdge(skinG, tris, field, { hidden, fine, layer: () => Layer.skin }, step(1))) {
+    const covered = loop.points[0]!.kind !== 0;
+    skin(b, loop, seed++, covered ? SKIN_UNDER : 0);
+    b.loops.push({ layer: Layer.skin, loop });
+    if (!far && loop.length > 0.05) threads(b, loop, seed, 0.026, Math.min(0.03, loop.length * 0.08), 0.0011, Flesh.strand, 0.004);
+  }
+  if (!inner?.index) return b;
+  const part = inner.attributes.aTint!, under = gather(inner, field);
+  const is = (code: number) => (v: number) => part.getW(v) === code;
+  for (const loop of traceEdge(inner, under, field, { hidden, fine, only: is(Part.muscle), layer: () => Layer.muscle }, step(1.1))) {
+    muscle(b, loop, seed++);
+    b.loops.push({ layer: Layer.muscle, loop });
+    if (!far && loop.length > 0.06) threads(b, loop, seed, 0.024, Math.min(0.034, loop.length * 0.09), 0.0016, Flesh.strand, 0.006);
+  }
+  for (const loop of traceEdge(inner, under, field, { hidden, fine, only: is(WEB_PART), layer: () => Layer.web }, step(1))) { web(b, loop, seed++); b.loops.push({ layer: Layer.web, loop }); }
+  if (!far) for (const loop of traceEdge(inner, under, field, { hidden, fine: 0.005, only: is(Part.bone), layer: () => Layer.bone }, () => 0.0035)) stub(b, loop, seed++);
+  return b;
+}

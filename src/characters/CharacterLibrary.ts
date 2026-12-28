@@ -11,6 +11,8 @@ import { createInteriorMaterial as createInteriorMaterialLegacy } from './anatom
 import { BloodSurfacePool, buildWalkMesh } from './anatomy/bloodSurface';
 import { createInteriorMaterial } from './anatomy/interior';
 import { createBackingMaterial } from './anatomy/backing';
+import { createFleshMaterial } from './anatomy/flesh/look';
+import { Gore13 } from '../core/gore13';
 import { WoundKind } from './anatomy/wounds';
 import { createCharacterMaterial, characterDetail, type SurfaceOptions } from './material';
 import { parseModel, type LoadedModel } from './model';
@@ -327,6 +329,8 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     const interiorMaterial = under ? createInteriorMaterial(this.ctx, this.detail!, n * 4) : fleshy ? createInteriorMaterialLegacy(this.ctx, this.detail!, n * 4) : null;
     const backingMaterial = fleshy ? createBackingMaterial(n * 4, this.detail!) : null;
 
+    const fleshMaterial = under && Gore13.solid ? createFleshMaterial(this.ctx, this.detail!, n * 4) : null;
+
     // Models outside the boot cast (such as lab-only characters) can still build anatomy on demand.
     let measureBuilt = false;
     let measureCache: ReturnType<typeof measureBody> | null = null;
@@ -383,7 +387,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
       get flesh() { return getMeasure()?.flesh ?? null; },
       get volumes() { return getMeasure()?.volumes; },
       get walkMesh() { return getWalkMesh(); },
-      bloodPool: this.bloodPool, interiorMaterial, backingMaterial, time: this.ctx.time, boneCount: n, bindInverses, bindPositions, children,
+      bloodPool: this.bloodPool, interiorMaterial, backingMaterial, fleshMaterial, time: this.ctx.time, boneCount: n, bindInverses, bindPositions, children,
       free: [], active: new Set(), freeLimbs: [], activeLimbs: [],
       warmedAnatomy: false,
       warmAnatomy() {

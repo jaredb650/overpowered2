@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
 import { mulberry32 } from '../core/math';
 import { DevFlags } from '../core/devflags';
+import { Gore13 } from '../core/gore13';
 import { Gore4 } from '../core/gore4';
 import { Gore6 } from '../core/gore6';
 import { RESPONSE_BEGIN, RESPONSE_FIND, RESPONSE_FRAGMENT, RESPONSE_SKIN, RESPONSE_VERTEX, ROAD_SKIN } from './anatomy/materialResponse';
@@ -64,6 +65,7 @@ varying float vWoundNear;
 #define OP2_WEARS
 varying vec4 vWear;
 flat varying int vRegion;
+${Gore13.solid ? 'flat varying int vCutLayer;' : ''}
 ${OPENS ? 'varying float vOpenNear;' : ''}
 #endif
 `;
@@ -104,6 +106,7 @@ const VERT_MAIN = /* glsl */ `
 #ifdef OP2_WEARS
 vWear = op2Wear();
 vRegion = op2Region();
+${Gore13.solid ? '// Cloth and plate are torn wider than the skin under them.\nvCutLayer = mod(floor(aMat.a * 255.0 + 0.5), 4.0) < 0.5 ? 1 : 0;' : ''}
 ${CHAR_LOOK ? 'transformed += op2BurnShrink(position, normal, aMat.g);' : ''}
 #define OP2_RESPONSE_PARAMS ${EXTRA_PARAMS}
 ${HEAT_BUCKLE}
@@ -217,6 +220,7 @@ ${RESPONSE_FRAGMENT}
 #define OP2_WEARS
 varying vec4 vWear;
 flat varying int vRegion;
+${Gore13.solid ? 'flat varying int vCutLayer;' : ''}
 ${OPENS ? `varying float vOpenNear;
 ${Gore6.punctures ? `#ifdef OP2_WOUNDS
 #define OP2_OLD_MOUTH
@@ -526,6 +530,46 @@ ${CHAR_LOOK ? `      float skullHollow = 0.0;
 `;
 
 /**
+ * Round a solid opening (gore 13, anatomy/flesh): the surface stops on the shared edge, under the lip built there. Outside
+ * it, it is wet with blood, thinning out unevenly and running down; it is never ringed with black. Where no hole can be cut
+ * (far off) what lies in the hole is painted.
+ */
+const SOLID_EDGE = /* glsl */ `
+  #ifdef OP2_WEARS
+  float op2SolidNear = vOpenNear;
+  #ifdef OP2_WOUNDS
+  op2SolidNear = max(op2SolidNear, vWoundNear);
+  #endif
+  if (op2SolidNear > 0.0) {
+    float fe = op2FleshEdge(vBind, vRegion, vCutLayer);
+    if (fe < 0.0) {
+      #if defined(OP2_WOUND_DISCARD) && !defined(OP2_FAR)
+      discard;
+      #else
+      float deepIn = smoothstep(0.0, 0.035, -fe), strand = texture2D(tDetail, vec2(vBind.x * 13.0 + vBind.z * 9.0, vBind.y * 2.4)).a;
+      vec3 meat = mix(vec3(0.21, 0.013, 0.014), vec3(0.47, 0.07, 0.055), smoothstep(0.3, 0.7, strand));
+      float bar = smoothstep(0.35, 0.8, sin((vBind.y + abs(vBind.x) * 0.22) * 150.0)) * smoothstep(0.03, 0.05, -fe) * step(0.5, float(vRegion == 1));
+      sAlb = mix(mix(vec3(0.72, 0.42, 0.26), meat, deepIn), vec3(0.68, 0.55, 0.40), bar * 0.8);
+      sRough = 0.3; sMetal = 0.0; sH = 0.0; sBare = max(sBare, 0.9);
+      sWoundH -= 0.004 * deepIn;
+      #endif
+    } else if (fe < 0.13) {
+      float run = texture2D(tDetail, vec2(vBind.x * 4.1 + vBind.z * 3.3, vBind.y * 0.25)).a;
+      float reach = 0.016 + 0.05 * macro.r + 0.055 * smoothstep(0.42, 0.7, run);
+      float soak = (1.0 - smoothstep(reach * 0.25, reach, fe + (micro.a - 0.5) * 0.010)) * (1.0 - smoothstep(0.35, 0.55, min(burn, 1.0)));
+      float thick = 1.0 - smoothstep(0.0, 0.017, fe + (macro.a - 0.5) * 0.012);
+      vec3 red = sAlb * vec3(0.42, 0.055, 0.05) + mix(vec3(0.105, 0.0026, 0.0034), vec3(0.17, 0.0045, 0.005), thick);
+      sAlb = mix(sAlb, red * sDried, soak * 0.94);
+      sRough = mix(sRough, mix(mix(0.36, 0.16, thick), 0.62, sDry), soak);
+      sMetal *= 1.0 - soak * 0.85;
+      sH *= 1.0 - soak * 0.6;
+      sBare = max(sBare, soak * mix(0.4, 0.75, thick) * (1.0 - sDry * 0.5));
+    }
+  }
+  #endif
+`;
+
+/**
  * What fire does to a surface, for a body (per instance, from its texels) and for the kit it carries (`charred`, below).
  * Ahead of the burn front, skin blisters and scalds angry crimson with weeping gloss. Behind it: crusty carbonized black
  * skin and grey ash flaking, splitting open into dark seared fissures with only a subtle dull cherry-red coal while actively
@@ -795,6 +839,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
   }
   #endif
 
+  ${Gore13.solid ? SOLID_EDGE : ''}
   #ifdef OP2_WOUNDS
   ${CONTACT_FOLD}
   if (vWoundNear > 0.0${Gore6.punctures && OPENS ? ' || op2OldMouth.w > 0.0' : ''}) {
@@ -896,6 +941,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
         if (kind == OP2_SEAR) {
           scorch = max(scorch, smoothstep(1.8, 0.85, (dist + past * 2.0) / max(radius, 0.008) + tear * 0.25));
         }
+        ${Gore13.solid ? '// Cut and drawn by its solid edge (SOLID_EDGE).\n        if (op2IsFlesh(code, t1.w + float(code >> OP2_TEAR_SHIFT) * OP2_TEAR_STEP)) continue;' : ''}
         float wander = mix(tear, tearBig, smoothstep(0.02, 0.06, t1.w));
         float m = dist + past * 2.0 - radius * (1.0 + wander * mix(0.1, 0.55, ragged)) + tearFine * mix(0.3, 1.0, ragged);
         if (kind == OP2_CRATER) m -= radius * op2Lobes(off, axis, t0.xyz) * smoothstep(0.035, 0.055, radius);

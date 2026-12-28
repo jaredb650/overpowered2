@@ -11,6 +11,7 @@
  */
 import * as THREE from 'three';
 import { DevFlags } from '../../core/devflags';
+import { Gore13 } from '../../core/gore13';
 import { BURN_SHRINK_VERTEX, CAVITY_VERTEX, EXTRA_PARAMS, OPEN_COMMON, OPEN_PATCHES, OPEN_PINCH_VERTEX, WOUND_COMMON, WOUND_REGION, WOUND_VERTEX_LOOP } from './glsl';
 
 /** The far wall shrinks with the skin of a burnt body (material.ts, the charred look), or it would stand out round it. */
@@ -92,6 +93,7 @@ if (vWoundNear > 0.0) {
     int kind = code & 7;
     if (((code >> 3) & vRegion) == 0 || kind > OP2_GASH) continue;
     vec4 t1 = op2Extra(base + 1);
+    ${Gore13.solid ? 'if (op2IsFlesh(code, t1.w + float(code >> OP2_TEAR_SHIFT) * OP2_TEAR_STEP)) continue;' : ''}
     float depth = length(t2.xyz);
     vec3 axis = t2.xyz / max(depth, 1e-4);
     float along, radius;
@@ -101,6 +103,7 @@ if (vWoundNear > 0.0) {
     if (dist + op2SlotEnds(along, OP2_SKIN_ABOVE, op2SkinBelow(t1.w)) * 2.0 < radius) discard;
   }
 }
+${Gore13.solid ? 'if (op2FleshEdge(vBind, vRegion, vOpenNear.y > 0.5 ? 0 : 1) < 0.0) discard;' : ''}
 ${OPENS ? `if (vOpenNear.x > 0.0) {
   // Open where the skin is open: the far wall of a stripped limb has gone with the near one, and a bore comes out.
   float under;
@@ -110,8 +113,8 @@ ${OPENS ? `if (vOpenNear.x > 0.0) {
   // It has some form too: what faces the eye is a little lighter than what turns away.
   float burnt = smoothstep(0.0, 0.9, op2Extra(${EXTRA_PARAMS}).z);
   float turn = clamp(vFacing / max(length(vViewAt), 1e-4), 0.0, 1.0);
-  vec3 wall = mix(vec3(0.014, 0.002, 0.002), vec3(0.04, 0.005, 0.005), turn);
-  wall = mix(wall, vec3(0.075, 0.009, 0.009), smoothstep(0.0, OP2_OPEN_SKIN, open));
+  ${Gore13.solid ? 'vec3 wall = mix(vec3(0.05, 0.006, 0.006), vec3(0.11, 0.013, 0.012), turn);' : `vec3 wall = mix(vec3(0.014, 0.002, 0.002), vec3(0.04, 0.005, 0.005), turn);
+  wall = mix(wall, vec3(0.075, 0.009, 0.009), smoothstep(0.0, OP2_OPEN_SKIN, open));`}
   diffuseColor.rgb = mix(wall, vec3(0.006, 0.005, 0.005), burnt);
 }` : ''}
 `;
@@ -120,7 +123,8 @@ export function createBackingMaterial(extraBase: number, detail: THREE.Texture |
   // Offset as the shared depth pass offsets, or a wounded body would shadow itself differently from a healthy one.
   const material = new THREE.MeshBasicMaterial({ side: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 2 });
   // Nothing in there has any light to speak of.
-  material.color.setRGB(0.012, 0.001, 0.001);
+  if (Gore13.solid) material.color.setRGB(0.07, 0.008, 0.007);
+  else material.color.setRGB(0.012, 0.001, 0.001);
   material.allowOverride = false;
   material.onBeforeCompile = shader => {
     shader.uniforms.uExtraBase = { value: extraBase };
