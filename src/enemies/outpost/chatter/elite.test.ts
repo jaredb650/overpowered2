@@ -28,7 +28,9 @@ const ADVISORS_ONLY: ReadonlySet<EliteKey> = new Set<EliteKey>(['advisorKick', '
 const says = (key: EliteKey, voice: EliteVoiceSuffix): boolean => (voice === 'el4' ? !NOT_ADVISORS.has(key) : !ADVISORS_ONLY.has(key));
 /** The first Elite row: everything before it is what co-op already sends by index. */
 const FIRST = 4022;
-const ELITE = RULES.map((r, i) => ({ r, i })).filter(({ r }) => r.faction === 'elite');
+/** What one says off his feet in the body slam (tools/voice/elite-grabbed.py) came later: at the end of the table, a line shared by the voices. */
+const GRABBED = RULES.map((r, i) => ({ r, i })).filter(({ r }) => r.concept === 'elGrabbed');
+const ELITE = RULES.map((r, i) => ({ r, i })).filter(({ r }) => r.faction === 'elite' && r.concept !== 'elGrabbed');
 const manifest = new Set((JSON.parse(readFileSync('public/audio/chatter/manifest.json', 'utf8')) as { clips: string[] }).clips);
 
 describe('the Elite Troops\' lines', () => {
@@ -110,6 +112,17 @@ describe('the Elite Troops\' lines', () => {
     }
     // A throat or lung wound still takes his voice.
     for (const key of KEYS) expect(conceptOpen(eliteConcept(key), 'mute'), key).toBe(false);
+  });
+
+  it('are cut off in the last word when he is slammed: three a voice, at the end of the table, each with its clip', () => {
+    expect(GRABBED).toHaveLength(12);
+    for (const v of ELITE_VOICE_SUFFIXES) expect(eliteLineRows('grabbed', v), v).toHaveLength(3);
+    for (const { r, i } of GRABBED) {
+      expect(i).toBeGreaterThan(ELITE.at(-1)!.i);
+      expect(r.text, r.id).toMatch(/ver—$/);
+      expect(manifest.has(`${r.id}.${r.voice}`), r.id).toBe(true);
+      expect(conceptOpen(r.concept, 'down') && conceptOpen(r.concept, 'dying'), r.id).toBe(true);
+    }
   });
 
   it('are said once each: no two rows share their words, and every one has a delivery note', () => {

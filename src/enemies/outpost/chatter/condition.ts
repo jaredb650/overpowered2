@@ -85,7 +85,7 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
   aid: ['rescue', 'dragStart', 'treating', 'revived', 'cantStandLie', 'escortGo', 'pressure', 'dazedReply'],
   patient: ['rescueReply', 'dragYelp', 'dontLie', 'propReply'],
   captive: ['captiveTell', 'captiveLie', 'captiveNone', 'cuffed', 'lifted', 'recruitJoin', 'recruitSorry'],
-  act: ['elGrabbed', 'lastStand', 'fakeOut', 'holdout', 'selfEnd', EXEC_VICTIM, 'lastGroup', 'lastGroupReply', 'lastCharge', 'lastRadio', 'giveUpAll'],
+  act: ['lastStand', 'fakeOut', 'holdout', 'selfEnd', EXEC_VICTIM, 'lastGroup', 'lastGroupReply', 'lastCharge', 'lastRadio', 'giveUpAll'],
   banter: ['taunt', 'revenge'],
   /** Coming back to it after a rung bell, and answering a friend's check. */
   recover: ['cleared', 'youGoodReply', 'thanks', 'checkInReply', 'rallyReply', 'healedCheer', 'strayOk'],
@@ -105,7 +105,7 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
     'elAdaptSniper', 'elAdaptMelee', 'elAdaptVertical', 'elAdaptCamp', 'elAdaptAir', 'elAdaptShield', 'elAdvisorKick',
     'elAdvisorDive', 'elAdvisorSmoke', 'elAdvisorLast', 'elAdvisorTeamWiped',
     'elPreach', 'elPreacherDown', 'elDirectorLock', 'elDirectorMark', 'elDirectorDown', 'elGunSetup', 'elGunSet', 'elEyeLock',
-    'elEyeFlush', 'elEyeDown', 'elTwinsLink', 'elTwinFrenzy', 'elTwinSpent',
+    'elEyeFlush', 'elEyeDown', 'elTwinsLink', 'elTwinFrenzy', 'elTwinSpent', 'elGrabbed',
   ],
 };
 
