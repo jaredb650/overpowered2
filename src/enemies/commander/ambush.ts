@@ -162,9 +162,9 @@ export class Ambush {
     return bestScore > -Infinity;
   }
 
-  /** He is waiting for the doors, not for a target. */
-  holds(s: Soldier): boolean {
-    return this.state === 'set' && this.men.includes(s) && !!this.room && this.inside(this.room, s.e.position, 0);
+  /** He is one of the two it is for, and it has not gone off: he waits for the doors, not for a target. */
+  wants(s: Soldier): boolean {
+    return this.state !== 'idle' && this.men.includes(s);
   }
 
   update(now: number): void {
@@ -210,6 +210,9 @@ export class Ambush {
 
   /** Somebody died. If it was in the room, that is what the doors were waiting for. */
   onDeath(at: THREE.Vector3): void {
-    if (this.state === 'shut' && this.room && this.inside(this.room, at, 0)) this.opened = true;
+    const r = this.room;
+    if (this.state !== 'shut' || !r || Math.abs(at.y - r.y) > 2.4) return;
+    // A step's grace: he may have fallen against a wall or over a desk, which is no floor of anybody's.
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (r.floor.has(key(at.x + i, at.z + j))) this.opened = true;
   }
 }

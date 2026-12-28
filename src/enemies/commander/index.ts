@@ -336,15 +336,15 @@ export class Commander {
     this.sendTeams(wave);
     const plans = plansFor(this.teams);
     // His teams come on top of the wave (they used to come out of it, and half of a late one stood about at posts). An ordinary squad
-    // opens the round, then a team after each, so the fight is on before the special men walk in; only the sappers go first.
+    // opens the round, then a team after each, so the fight is on before the special men walk in; only the sappers and the cloakers go first, who have somewhere to be.
     const squads: EnemyId[][] = [];
     const table: (SquadPlan | null)[] = [];
     const send = (members: readonly EnemyId[], plan: SquadPlan | null): void => {
       squads.push([...members].slice(0, MAX_SQUAD));
       table.push(plan);
     };
-    const first = plans.filter(p => p.jobs[0] === 'sapper');
-    const rest = plans.filter(p => p.jobs[0] !== 'sapper');
+    const first = plans.filter(p => p.jobs[0] === 'sapper' || p.jobs[0] === 'cloaker');
+    const rest = plans.filter(p => p.jobs[0] !== 'sapper' && p.jobs[0] !== 'cloaker');
     for (const p of first) send(p.members, p);
     for (const squad of base) {
       send(squad, null);

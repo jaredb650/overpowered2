@@ -13,6 +13,8 @@ import type { Unit } from './units';
 
 /** He opens fire when a player is this near and in sight. */
 export const SPRING_AT = 9;
+/** Near enough to touch: there is no hiding from that. */
+const BUMP = 2.2;
 /** Nobody waits for ever. */
 const WAIT_LIMIT = 70;
 /** With every player this far off for this long he goes and finds them. */
@@ -96,10 +98,10 @@ export class Cloakers {
       u.until = now + WAIT_LIMIT;
       u.sawAt = now;
     }
-    const near = e.dist < SPRING_AT && e.hasLos;
-    // In the room with the doors he waits for the doors (ambush.ts), unless somebody finds him first.
-    const held = c.ambush.holds(s);
-    if (e.health < e.maxHealth || (near && !held) || now >= u.until) {
+    // On his way to the room with the doors, or in it, he lets you go by and waits for the doors (ambush.ts), unless you walk into him.
+    const held = c.ambush.wants(s);
+    const near = e.dist < (held ? BUMP : SPRING_AT) && e.hasLos;
+    if (e.health < e.maxHealth || near || now >= u.until) {
       this.spring(s.squad);
       return;
     }
