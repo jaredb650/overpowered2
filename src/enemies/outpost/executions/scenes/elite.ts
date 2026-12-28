@@ -65,6 +65,7 @@ class Goal implements GrappleGoal {
   max = 6;
   hold = 0;
   add: THREE.Vector3 | null = null;
+  put = 0;
   readonly knock = new V();
   constructor(readonly bone: number) {}
 }
@@ -110,32 +111,168 @@ class Hold {
     this.heading.copy(this.F).multiplyScalar(Math.cos(deg * RAD)).addScaledVector(this.R, Math.sin(deg * RAD));
   }
   /**
-   * All of him swung round to `deg`, the short way, as the player settles over him: face down and laid out straight, his legs
-   * out behind him. He was only ever taken by the head once, and a man lying the wrong way was folded over his own legs.
+   * Turned over on to his face from however he fell, his crown brought round to `deg`: only his trunk and his head are turned,
+   * the short way about his own length, and his arms and legs come after them as they will. One that ends across his neck,
+   * under his face or folded beneath him is taken out of the way (`clearLimbs`); the rest lie where they drop, so no two lie
+   * alike. The scene's clock waits for it (`waitAt`), so a man already on his face costs next to nothing. True while it lasts.
    */
-  layOut(t: number, until: number, deg: number, headAt: THREE.Vector3, roll = 0): void {
-    const from = Number.isNaN(this.was) ? deg : this.was;
-    const turn = ((deg - from + 540) % 360 + 360) % 360 - 180;
-    this.head(from + turn * THREE.MathUtils.smoothstep(t, 0, until * 0.85));
-    // Eased from however he lay: this frame's share of what is left of the way. Turned over a little off the floor.
-    const done = THREE.MathUtils.smoothstep(t, 0, until * 0.9);
-    const share = done >= 1 ? 1 : (done - this.lain) / (1 - this.lain);
-    this.lain = done;
-    _p.copy(headAt).addScaledVector(this.heading, -0.66 * this.s);
-    _p.y = this.spot.y + (0.15 + 0.12 * Math.sin(Math.PI * done)) * this.s;
-    this.api.ctx.gore.stretchOut?.(this.api.char, _p, this.turn(0, 0, this.flat), this.turn(0, roll, this.face), share);
+  turnOver(dt: number, deg: number, headAt: THREE.Vector3, headRoll = 0): boolean {
+    if (this.settled) return false;
+    if (this.clock === 0) this.takeStock(deg);
+    this.clock += dt;
+    const u = THREE.MathUtils.clamp((this.clock - this.lead) / this.lasts, 0, 1);
+    const p = u * u * (3 - 2 * u);
+    this.over = p;
+    this.head(this.from + this.swing * p);
+    // On his side he is as high as he is wide; nothing of it at either end.
+    const lift = Math.min(1, p * 6) * Math.abs(Math.sin(this.rolled * (1 - p) * RAD)) * 0.24 * this.s;
+    for (const [bone, back, roll] of [[HB.head, 0, this.rolled], [HB.chest, 0.36, this.rolled], [HB.hips, 0.66, this.rolledHips]] as const) {
+      const start = this.starts[bone]!;
+      _p.copy(headAt).addScaledVector(this.heading, -back * this.s);
+      _p.y = this.spot.y + 0.14 * this.s;
+      _p.lerpVectors(start.p, _p, p);
+      _p.y += lift;
+      const g = this.put(bone, _p, 1, 60, 3);
+      this.turn(0, roll * (1 - p) + (bone === HB.head ? headRoll * p : 0), g.q);
+      // Whatever bend he lay in goes in the first of it; the turn itself is about his length.
+      g.turn = g.q.slerp(start.q, 1 - Math.min(1, p * 3));
+      // Carried through it: driven, he stuck on his own arm half way and fell back.
+      g.put = p > 0 ? 0.85 : 0;
+    }
+    if (p > 0.4) this.clearLimbs(u, dt);
+    // Taken hold of, plates and all, and down on his front.
+    const { audio } = this.api.ctx;
+    if (this.shoved && u > 0 && !this.heard) this.heard = 1, audio.play('exec_elite_haul', { position: this.starts[HB.chest]!.p, volume: 0.5 });
+    if (this.shoved && p > 0.86 && this.heard === 1) {
+      this.heard = 2;
+      audio.play('ragdoll_armor_thud', { position: _p, volume: 0.7 });
+      audio.play('exec_elite_shift', { position: _p, volume: 0.35 });
+    }
+    if (u >= 1) {
+      this.settled = true;
+      this.sinceOver = 0;
+      this.free(...LIMBS);
+      for (const b of LIMBS) this.goal(b).put = 0;
+    }
+    return !this.settled;
   }
-  private lain = 0;
-  private readonly flat = new THREE.Quaternion();
-  private readonly face = new THREE.Quaternion();
-  /** His legs straight out behind his hips along the floor. */
+  /** How he lies now: how far over he has to go, about his own length and round. */
+  private takeStock(deg: number): void {
+    const { bones } = this.api.char;
+    this.from = Number.isNaN(this.was) ? deg : this.was;
+    this.swing = ((deg - this.from + 540) % 360 + 360) % 360 - 180;
+    this.head(this.from);
+    for (const b of [HB.head, HB.chest, HB.hips]) this.starts[b] = { p: new V().setFromMatrixPosition(bones[b]!.matrixWorld), q: bones[b]!.getWorldQuaternion(new THREE.Quaternion()) };
+    const flat = this.turn(0, 0, new THREE.Quaternion()).invert();
+    const about = (b: number): number => {
+      _z.set(0, 0, 1).applyQuaternion(this.starts[b]!.q).applyQuaternion(flat);
+      return Math.atan2(_z.x, _z.z) / RAD;
+    };
+    this.rolled = about(HB.chest);
+    this.rolledHips = this.rolled + ((about(HB.hips) - this.rolled + 540) % 360 + 360) % 360 - 180;
+    const far = Math.max(Math.abs(this.rolled) / 180, Math.abs(this.swing) / 300);
+    this.shoved = far > 0.14;
+    this.lead = this.shoved ? 0.13 : 0.02;
+    this.lasts = 0.14 + 0.38 * far;
+    // The shoulder that comes up and over is the one to take him by.
+    const up = (roll: number): number => _x.set(1, 0, 0).applyQuaternion(this.turn(0, roll, this.scratch)).y;
+    this.rises = up(this.rolled * 0.8) > up(this.rolled) ? 1 : -1;
+  }
+  /** Arms and legs that lie where they would spoil it: put out to their own side, each time a little differently. */
+  private clearLimbs(u: number, dt: number): void {
+    const { bones, rig } = this.api.char;
+    const share = Math.min(1, dt / Math.max(dt, (1 - u) * this.lasts));
+    for (const [root, mid, end, near, sx, k] of [
+      [HB.upperArmL, HB.foreArmL, HB.handL, HB.chest, 1, 0], [HB.upperArmR, HB.foreArmR, HB.handR, HB.chest, -1, 1],
+      [HB.thighL, HB.shinL, HB.footL, HB.hips, 1, 2], [HB.thighR, HB.shinR, HB.footR, HB.hips, -1, 3],
+    ] as const) {
+      const arm = near === HB.chest, body = bones[near]!, inv = this.inv.copy(body.matrixWorld).invert();
+      const elbow = _a.setFromMatrixPosition(bones[mid]!.matrixWorld).applyMatrix4(inv).divideScalar(this.s);
+      const tip = _b.setFromMatrixPosition(bones[end]!.matrixWorld).applyMatrix4(inv).divideScalar(this.s);
+      const bad = arm
+        ? sx * elbow.x < 0.17 || sx * tip.x < 0.03 || (tip.y > 0.3 && sx * tip.x < 0.2)
+        : elbow.y > -0.24 || sx * elbow.x < -0.06 || tip.y > -0.2;
+      if (bad) this.fixed[k] = true;
+      if (!this.fixed[k]) continue;
+      const a = arm ? (-38 + 112 * this.luck[k]!) * RAD : (66 + 20 * this.luck[k]!) * RAD, b = a + (arm ? 50 * (this.luck[k + 4]! - 0.3) : 26 * (this.luck[k + 4]! - 0.4)) * RAD;
+      body.getWorldQuaternion(this.scratch);
+      const joint = _p.fromArray(rig.bones[root]!.offset).applyMatrix4(body.matrixWorld);
+      for (const [bone, next, ang] of [[root, mid, a], [mid, end, b]] as const) {
+        const rest = _x.fromArray(rig.bones[next]!.offset), long = rest.length();
+        _y.set(sx * Math.cos(ang), -Math.sin(ang), 0);
+        const g = this.put(bone, joint, 1, 0, 0);
+        g.turn = g.q.setFromUnitVectors(rest.divideScalar(long), _y).premultiply(this.scratch);
+        g.put = share;
+        joint.addScaledVector(_y.applyQuaternion(this.scratch), long);
+      }
+    }
+  }
+  private settled = false;
+  private heard = 0;
+  private clock = 0;
+  private from = 0;
+  private swing = 0;
+  private rolled = 0;
+  private rolledHips = 0;
+  private lead = 0;
+  private lasts = 0;
+  private over = 0;
+  private sinceOver = 0;
+  private shoved = false;
+  /** 1: his left shoulder comes up; -1: his right. */
+  private rises: 1 | -1 = 1;
+  private readonly starts: { p: THREE.Vector3; q: THREE.Quaternion }[] = [];
+  private readonly fixed = [false, false, false, false];
+  private readonly luck = Array.from({ length: 12 }, () => Math.random());
+  private readonly scratch = new THREE.Quaternion();
+  private readonly inv = new THREE.Matrix4();
+  /** Still being turned over: the scene's clock waits. */
+  get turning(): boolean {
+    return !this.settled;
+  }
+  /** 0..1: the hand or the boot that turns him is on him. */
+  private get onHim(): number {
+    if (!this.shoved) return 0;
+    return this.settled ? 1 - THREE.MathUtils.smoothstep(this.sinceOver, 0, 0.16) : THREE.MathUtils.smoothstep(this.clock, 0.02, this.lead);
+  }
+  /** The player's hand on the shoulder that comes over, hauling it. */
+  haulOver(dt: number): void {
+    const w = this.onHim;
+    if (this.settled) this.sinceOver += dt;
+    if (w <= 0) return;
+    const { bones } = this.api.char;
+    const chest = _x.setFromMatrixPosition(bones[HB.chest]!.matrixWorld), at = new V().setFromMatrixPosition(bones[this.rises > 0 ? HB.upperArmL : HB.upperArmR]!.matrixWorld);
+    const side = _y.subVectors(at, this.spot).dot(this.R) > 0 ? 'R' : 'L';
+    const face = chest.sub(at).addScaledVector(UP, -0.1).normalize().clone();
+    at.addScaledVector(face, -0.09 * this.s);
+    this.palmAt(side, at, face, _z.copy(this.heading).multiplyScalar(this.heading.dot(this.F) >= 0 ? 1 : -1).clone(), w);
+  }
+  /** The boot under his ribs that heaves him over, taking over the leg's own `sole`, `toe` and `top` while it lasts. */
+  bootOver(dt: number, sole: THREE.Vector3, toe: THREE.Vector3, top: THREE.Vector3): void {
+    const w = this.onHim;
+    if (this.settled) this.sinceOver += dt;
+    if (w <= 0) return;
+    const { bones } = this.api.char;
+    const chest = _x.setFromMatrixPosition(bones[HB.chest]!.matrixWorld);
+    // Out from under him on the side that comes up.
+    const out = _y.setFromMatrixPosition(bones[this.rises > 0 ? HB.upperArmL : HB.upperArmR]!.matrixWorld).sub(chest).setY(0);
+    if (out.lengthSq() < 0.01) out.crossVectors(this.heading, UP).multiplyScalar(this.rises);
+    out.normalize();
+    _z.copy(chest).addScaledVector(out, (0.26 - 0.12 * this.over) * this.s).addScaledVector(this.heading, -0.12 * this.s);
+    _z.y = this.spot.y + (0.06 + 0.24 * Math.sin(Math.PI * Math.min(1, this.over * 1.1))) * this.s;
+    sole.lerp(_z, w);
+    toe.lerp(_z.copy(out).multiplyScalar(-0.85).addScaledVector(UP, 0.5), w).normalize();
+    top.lerp(_z.copy(UP).multiplyScalar(0.85).addScaledVector(out, 0.5), w).normalize();
+  }
+  /** His legs out behind his hips along the floor, neither of them quite straight nor alike. */
   legs(hips: THREE.Vector3, hold: number, wide = 0.12): void {
     _y.crossVectors(this.heading, UP);
-    for (const [shin, foot, side] of [[HB.shinL, HB.footL, -1], [HB.shinR, HB.footR, 1]] as const) {
-      for (const [bone, back] of [[shin, 0.46], [foot, 0.86]] as const) {
-        _x.copy(hips).addScaledVector(this.heading, -back * this.s).addScaledVector(_y, side * wide);
+    for (const [shin, foot, side, k] of [[HB.shinL, HB.footL, -1, 8], [HB.shinR, HB.footR, 1, 9]] as const) {
+      const splay = wide * (0.7 + 1.5 * this.luck[k]!), bend = 0.16 * this.luck[k + 2]!;
+      for (const [bone, back, off] of [[shin, 0.45, splay], [foot, 0.86 - 0.7 * bend, splay * 1.25 - bend * 0.4]] as const) {
+        _x.copy(hips).addScaledVector(this.heading, -back * this.s).addScaledVector(_y, side * off);
         _x.y = this.spot.y + 0.09 * this.s;
-        this.put(bone, _x, hold, 13, 9);
+        this.put(bone, _x, hold, 11, 7);
       }
     }
   }
@@ -157,6 +294,7 @@ class Hold {
     g.hold = hold;
     g.rate = rate;
     g.max = max;
+    g.put = 0;
     g.turn = undefined;
     return g;
   }
@@ -296,6 +434,9 @@ class Hold {
   }
 }
 type V3 = readonly [number, number, number];
+const LIMBS = [HB.upperArmL, HB.foreArmL, HB.upperArmR, HB.foreArmR, HB.thighL, HB.shinL, HB.thighR, HB.shinR] as const;
+/** Where the clocks of the four scenes wait for him to be on his face. */
+const ON_HIS_FACE = 0.42;
 
 const holds = new WeakMap<SceneApi, Hold>();
 const holdOf = (api: SceneApi): Hold => {
@@ -445,7 +586,7 @@ interface SmashState { hold: Hold }
 const smashes = new WeakMap<SceneApi, SmashState>();
 
 const smash: ExecScene = {
-  ...base, id: 'eliteSmash', crown: 180, fov: 74, follow: 0.07,
+  ...base, id: 'eliteSmash', waitAt: ON_HIS_FACE, crown: 180, fov: 74, follow: 0.07,
   length: SMASH.length, killAt: H4, drawAt: SMASH.draw, levelOutAt: SMASH.loose + 0.06,
   aimAfter: true,
   framing: framed(0.66, 'head', 0.84),
@@ -482,6 +623,7 @@ const smash: ExecScene = {
   ],
   kill: { type: 'melee', region: 'head', at: 'head', dir: [0, -1, 0], force: 20, over: 100 },
   hooks: {
+    wait: api => holdOf(api).turning,
     begin(api) {
       const hold = holdOf(api);
       inHand(api);
@@ -514,11 +656,10 @@ const smash: ExecScene = {
       const pitch = at(smashPitch, t), chest = at(smashChest, t);
       // Struck, he is the floor's for a moment: the hands ride the bounce.
       const struck = SMASH.hits.some(x => within(t, x + 0.02, x + 0.12));
-      const haul = t < SMASH.grab;
       h.world(at(smashD, t), strain(t, lifting ? 0.006 : 0), at(smashY, t) * h.s, _a);
       const falling = SMASH.hits.some(x => within(t, x - 0.22, x + 0.02));
-      if (haul) h.layOut(t, SMASH.grab, 180, _a);
-      else if (t < SMASH.loose) {
+      const turning = h.turnOver(dt, 180, _a.clone());
+      if (!turning && t < SMASH.loose) {
         h.head(180);
         h.set(HB.head, _a, pitch, struck ? strain(t, 14) : 0, struck ? 0.9 : 0.95, falling ? 60 : 16, falling ? 20 : 4.5);
         h.axis(chest, _b).multiplyScalar(-0.36 * h.s).add(_a);
@@ -527,15 +668,16 @@ const smash: ExecScene = {
         // Flat on his belly from the waist down, his legs out behind him on the far side.
         h.world(0.7 + (0.7 - 0.2 * Math.sin(Math.max(0, chest) * RAD)) * h.s, 0, 0.13 * h.s, _b);
         h.set(HB.hips, _b, 0, 0, struck ? 0.12 : 0.45, 12, 5);
-        h.legs(_b, struck ? 0 : 0.3, 0.15);
+        h.legs(_b, struck ? 0 : 0.14, 0.15);
         // He is not done: his hands come up for the wrists that have him. Not after the third.
         const fight = lifting && t < H3 ? 0.4 : 0;
         for (const [bone, side] of [[HB.handL, 1], [HB.handR, -1]] as const) {
           _b.copy(_a).addScaledVector(h.F, 0.02).addScaledVector(h.R, side * (0.27 + strain(t + side, 0.02))).addScaledVector(UP, -0.06);
           h.put(bone, _b, fight, 9, 4);
         }
-      } else h.freeAll();
+      } else if (!turning) h.freeAll();
       h.drive(dt);
+      h.haulOver(dt);
       h.elbows(grip * (struck ? 0.6 : falling ? 0.15 : lifting ? 0.42 : 0.3));
       const head = api.char.bones[HB.head]!;
       // Palms over the crown and down its back, on either side: they push it down and pull it up by the same grip.
@@ -583,7 +725,7 @@ const bootD: Track = [
 ];
 
 const press: ExecScene = {
-  ...base, id: 'elitePress', crown: 120, fov: 76, follow: 0.08,
+  ...base, id: 'elitePress', waitAt: ON_HIS_FACE, crown: 120, fov: 76, follow: 0.08,
   length: PRESS.length, killAt: PRESS.pop, drawAt: PRESS.draw, levelOutAt: PRESS.off,
   aimAfter: true,
   allowed: f => f.headWhole && f.armL,
@@ -619,7 +761,7 @@ const press: ExecScene = {
     { t: PRESS.grab, sound: 'exec_elite_clasp', at: 'midChest', volume: 0.37, on: { plate: 'chest' } },
     { t: PRESS.on + 0.15, sound: 'exec_elite_haul', at: 'midChest', volume: 0.36, on: { plate: 'chest' } },
     { t: PRESS.pop - 1, sound: 'exec_elite_strain', at: 'midChest', volume: 0.46, on: { plate: 'chest' } },
-    { t: 0.3, call: 'pack' }, { t: PRESS.s1, call: 'first' }, { t: PRESS.s1, shake: 0.34 }, { t: PRESS.s1, kick: [-0.05, 0] }, { t: PRESS.s1 - 0.02, sound: 'exec_elite_stomp_1', at: 'head', volume: 0.58 },
+    { t: 0.44, call: 'pack' }, { t: PRESS.s1, call: 'first' }, { t: PRESS.s1, shake: 0.34 }, { t: PRESS.s1, kick: [-0.05, 0] }, { t: PRESS.s1 - 0.02, sound: 'exec_elite_stomp_1', at: 'head', volume: 0.58 },
     { t: PRESS.s1 + 0.05, sound: 'vox_pain', at: 'head', volume: 0.5, pitch: 0.98 },
     { t: 1.1, sound: 'gear_rustle', at: 'player', volume: 0.8, pitch: 0.98 }, { t: PRESS.s2 - 0.16, sound: 'katana_dash', at: 'player', volume: 0.45, pitch: 0.94 },
     { t: PRESS.s2, call: 'second' }, { t: PRESS.s2, shake: 0.85 }, { t: PRESS.s2, kick: [-0.11, 0.02] }, { t: PRESS.s2, fov: [7, 0.2] },
@@ -644,6 +786,7 @@ const press: ExecScene = {
   ],
   kill: { type: 'melee', region: 'head', at: 'head', dir: [0, -1, 0], force: 10, over: 100 },
   hooks: {
+    wait: api => holdOf(api).turning,
     begin(api) {
       const hold = holdOf(api);
       const { bones } = api.char;
@@ -734,8 +877,8 @@ const press: ExecScene = {
       h.world(0.78, 0.05, (0.13 - 0.045 * give) * h.s, _a);
       const firm = t > PRESS.on ? 0.95 : 0.35;
       const stamped = within(t, PRESS.s1, PRESS.s1 + 0.08) || within(t, PRESS.s2, PRESS.s2 + 0.1);
-      if (t < 0.45) h.layOut(t, 0.45, 120, _a, -78);
-      else if (t < PRESS.off) {
+      const turning = h.turnOver(dt, 120, _a.clone(), -78);
+      if (!turning && t < PRESS.off) {
         h.head(120);
         h.set(HB.head, _a, 0, -78, stamped ? 1 : firm, stamped ? 30 : 14, 6);
         _b.copy(_a).addScaledVector(h.heading, -0.36 * h.s);
@@ -745,14 +888,14 @@ const press: ExecScene = {
           h.set(HB.chest, _b, -4 * haulUp, (16 + 8 * yank) * haulUp, stamped ? 0.1 : 0.75, 13, 5);
           _b.addScaledVector(h.heading, -0.36 * h.s).y = h.spot.y + 0.13 * h.s;
           h.set(HB.hips, _b, 0, 0, stamped ? 0 : 0.3, 10, 5);
-          h.legs(_b, stamped ? 0 : 0.12, 0.16);
+          h.legs(_b, stamped ? 0 : 0.08, 0.16);
         } else {
           // Flat again without the arm to hang by, and out of the way of what is left of his head.
           _b.addScaledVector(h.F, 0.1).y = h.spot.y + 0.13 * h.s;
           h.set(HB.chest, _b, 0, 0, 0.45, 9, 4);
           h.free(HB.hips, HB.shinL, HB.shinR, HB.footL, HB.footR);
         }
-      } else h.freeAll();
+      } else if (!turning) h.freeAll();
       const grip = gripOf(t, PRESS.grab, PRESS.drop), gripR = gripOf(t, PRESS.grab, PRESS.drop - 0.12);
       // By the wrist, straight up past the player's hip from his shoulder, a little further than the arm is long: taut the whole
       // time, and longer with every heave as what holds it together goes.
@@ -818,7 +961,7 @@ const press: ExecScene = {
       }
 
       // The boot: knee and toes the one way, up in front of him and driven down on it; thrown off when the arm goes, and again.
-      if (t < 0.2 || t > PRESS.off + 0.2) return void (t > PRESS.off && api.ctx.viewmodel.cancelKick?.());
+      if (t < 0.06 || t > PRESS.off + 0.2) return void (t > PRESS.off && api.ctx.viewmodel.cancelKick?.());
       const helmet = t < PRESS.s2 ? 0.03 : 0;
       // It sticks, and goes, and sticks: each crack drops the boot, the last of them furthest.
       const sunk = give * 0.6 + 0.4 * THREE.MathUtils.smoothstep(t, PRESS.pop - 0.5, PRESS.pop) * give;
@@ -837,6 +980,7 @@ const press: ExecScene = {
       if (bug) soleW.addScaledVector(_b.copy(h.F).multiplyScalar(Math.cos(0.2)).addScaledVector(h.R, Math.sin(0.2)).sub(toeW), 0.12);
       topW.copy(UP).addScaledVector(toeW, -0.35 * cocked).normalize();
       toeW.addScaledVector(UP, 0.35 * cocked).normalize();
+      h.bootOver(dt, soleW, toeW, topW);
       // The knee goes where the toes go.
       // Leaning out to the side of it to haul: the eye goes, the hip over the boot does not.
       const lean = THREE.MathUtils.smoothstep(t, PRESS.grab, PRESS.on) * (1 - THREE.MathUtils.smoothstep(t, PRESS.pop, PRESS.back));
@@ -996,11 +1140,11 @@ const neckW = new V(), stubW = new V(), vel = new V();
 const ripBoot: Track = [[0.16, 0.1], [RIP.wind, 0.66, 'out'], [RIP.wind + 0.07, 0.68], [RIP.stomp, 0, 'hit']];
 
 const rip: ExecScene = {
-  ...base, id: 'eliteHeadRip', crown: 0, fov: 76, follow: 0.1,
+  ...base, id: 'eliteHeadRip', waitAt: ON_HIS_FACE, crown: 0, fov: 76, follow: 0.1,
   length: RIP.length, killAt: RIP.tear, drawAt: RIP.draw, levelOutAt: RIP.toss + 0.06,
   framing: framed(0.6, 'head', 0.34),
   camera: [
-    { t: 0 }, { t: RIP.wind + 0.05, drop: -0.22, pitch: 0.08 }, { t: RIP.stomp, drop: 0.14, pitch: -0.08 }, { t: RIP.stomp + 0.12, drop: 0.2, pitch: -0.05 },
+    { t: 0, drop: -0.1 }, { t: 0.2, drop: -0.38 }, { t: ON_HIS_FACE, drop: -0.34 }, { t: RIP.wind + 0.05, drop: -0.22, pitch: 0.08 }, { t: RIP.stomp, drop: 0.14, pitch: -0.08 }, { t: RIP.stomp + 0.12, drop: 0.2, pitch: -0.05 },
     { t: RIP.open, drop: 0.2, pitch: 0.02 }, { t: RIP.smack, drop: 0.3 }, { t: RIP.fwd, drop: 0.36, pitch: -0.05 }, { t: RIP.back, drop: 0.12, pitch: 0.12 }, { t: RIP.back + 0.14, drop: 0.16, pitch: 0.06 },
     ...HEAVES.flatMap((c, i) => [{ t: c + 0.1, drop: 0.12 - 0.03 * i, pitch: 0.08 + 0.02 * i, yaw: i % 2 ? 0.05 : -0.05 }, { t: c + 0.32, drop: 0.2 - 0.03 * i, pitch: 0.04 + 0.02 * i, yaw: i % 2 ? 0.02 : -0.02 }]).filter(k => k.t < RIP.out),
     { t: RIP.out - 0.06, drop: 0.06, pitch: 0.22 }, { t: RIP.out + 0.14, drop: -0.2, pitch: 1.07, yaw: -0.04 }, { t: RIP.out + 0.24, drop: -0.12, pitch: 1.0, yaw: 0.04 }, { t: RIP.out + 0.42, drop: 0.12, pitch: 0.6 }, { t: RIP.bring, drop: -0.04, pitch: 0.54 }, { t: RIP.dip, drop: 0, pitch: 0.5 },
@@ -1023,7 +1167,7 @@ const rip: ExecScene = {
     { t: RIP.out - 0.64, sound: 'exec_elite_shift', at: 'midChest', volume: 0.65, on: { plate: 'chest' } },
     { t: RIP.out - 0.015, sound: 'exec_elite_split', at: 'midChest', volume: 0.56, on: { plate: 'chest' } },
     { t: RIP.wind, sound: 'katana_dash', at: 'player', volume: 0.35, pitch: 0.95 },
-    { t: 0.3, call: 'pack' }, { t: RIP.stomp, call: 'mount' }, { t: RIP.stomp - 0.02, sound: 'exec_elite_chest', at: 'midChest', volume: 0.51 }, { t: RIP.stomp + 0.04, sound: 'exec_elite_winded', at: 'head', volume: 1 },
+    { t: 0.44, call: 'pack' }, { t: RIP.stomp, call: 'mount' }, { t: RIP.stomp - 0.02, sound: 'exec_elite_chest', at: 'midChest', volume: 0.51 }, { t: RIP.stomp + 0.04, sound: 'exec_elite_winded', at: 'head', volume: 1 },
     { t: RIP.stomp, shake: 0.7 }, { t: RIP.stomp, kick: [-0.08, 0] }, { t: RIP.stomp, fov: [6, 0.18] },
     { t: RIP.smack, call: 'smack' }, { t: RIP.smack - 0.02, sound: 'exec_elite_stomp_1', at: 'head', volume: 0.5, pitch: 1.25 }, { t: RIP.smack + 0.12, sound: 'exec_stab_grunt', at: 'head', volume: 0.59 }, { t: RIP.smack, sound: 'gear_rustle', at: 'head' }, { t: RIP.smack, shake: 0.24 },
     { t: RIP.fwd, sound: 'bone_snap', at: 'head', volume: 0.45 }, { t: RIP.fwd, shake: 0.2 }, { t: RIP.fwd, kick: [-0.04, 0] },
@@ -1039,6 +1183,7 @@ const rip: ExecScene = {
   ],
   kill: { type: 'melee', region: 'head', at: 'collar', dir: [0, 1, 0], force: 4, over: 80 },
   hooks: {
+    wait: api => holdOf(api).turning,
     begin(api) {
       const hold = holdOf(api);
       inHand(api);
@@ -1111,13 +1256,11 @@ const rip: ExecScene = {
         g.q.copy(s.q);
         g.turn = g.q;
       } else h.free(HB.head);
-      if (t < 0.45) {
-        h.world(0.62, 0, 0.14 * h.s, _a);
-        h.layOut(t, 0.45, 0, _a.clone());
-      } else if (t < RIP.out + 0.1) {
+      if (h.turnOver(dt, 0, h.world(0.62, 0, 0.14 * h.s, new V()))) s.last.copy(target);
+      else if (t < RIP.out + 0.1) {
         h.head(0);
         // Flat out until the boot has him and his neck is hauled back.
-        if (t < RIP.back) h.legs(h.world(-0.12, 0, 0.13 * h.s, new V()), within(t, RIP.stomp, RIP.stomp + 0.12) ? 0 : 0.45);
+        if (t < RIP.back) h.legs(h.world(-0.12, 0, 0.13 * h.s, new V()), within(t, RIP.stomp, RIP.stomp + 0.12) ? 0 : 0.2);
         else h.free(HB.footL, HB.footR);
         // The boot holds his chest down; against it the pull has the rest of him drawn up like a bow.
         const bow = THREE.MathUtils.smoothstep(t, RIP.fwd + 0.08, RIP.back) * (t < RIP.out ? 1 : 0);
@@ -1185,13 +1328,14 @@ const rip: ExecScene = {
       else h.palm('R', bone, [0.095, 0.0, 0.0], [-0.8, 0.6, 0], [0.1, 0.45, -0.88], grip);
 
       // The boot that puts his chest on the floor stays there until he is in two.
-      if (within(t, 0.16, RIP.bring)) {
+      if (within(t, 0.06, RIP.bring)) {
         const away = THREE.MathUtils.smoothstep(t, RIP.out, RIP.out + 0.26), up = at(ripBoot, t);
         api.point('back', soleW);
         if (t < RIP.stomp) soleW.y = Math.min(soleW.y, h.spot.y + 0.3 * h.s);
         soleW.addScaledVector(UP, 0.05 + up + 0.25 * Math.sin(away * Math.PI) - 0.25 * away).addScaledVector(h.R, -0.07 - 0.1 * away - 0.09 * Math.min(1, 2 * up)).addScaledVector(h.F, -0.02 - 0.2 * up - 0.75 * away);
         toeW.copy(h.F).addScaledVector(h.R, -0.16).addScaledVector(UP, 0.35 * up).normalize();
         topW.copy(UP).addScaledVector(h.F, -0.35 * up).normalize();
+        h.bootOver(dt, soleW, toeW, topW);
         // Well back, the leg out straight along him: it holds him down from behind and is out of the way of the hands.
         h.leg('L', h.hip(-1, hipW, -0.42 + 0.3 * up).addScaledVector(h.R, -0.1), soleW, -0.3, toeW, topW);
       } else if (t >= RIP.bring) api.ctx.viewmodel.cancelKick?.();
@@ -1239,12 +1383,13 @@ interface SlamState { hold: Hold; room: number; after: (() => void)[] }
 const slams = new WeakMap<SceneApi, SlamState>();
 
 const slam: ExecScene = {
-  ...base, id: 'eliteSlam', crown: 0, fov: 78, follow: 0.035,
+  ...base, id: 'eliteSlam', waitAt: ON_HIS_FACE, crown: 0, fov: 78, follow: 0.035,
   length: SLAM.length, killAt: SLAM.hit, drawAt: SLAM.draw, levelOutAt: 4.36,
   aimAfter: true,
   framing: framed(0.7, 'hips', 0.5),
   camera: [
-    { t: 0 }, { t: SLAM.grab, drop: 0.24 }, { t: 0.98, drop: 0.08, pitch: -0.03, yaw: 0.03 }, { t: 1.13, drop: 0.09, pitch: 0.17 }, { t: 1.24, drop: 0.12, pitch: 0.12 }, { t: 1.5, drop: 0.02, pitch: -0.02, yaw: -0.09 }, { t: 1.65, drop: 0.05, pitch: 0.24, yaw: -0.03 }, { t: 1.77, drop: 0.09, pitch: 0.18 },
+    // Still upright while he is turned: a big man on his side comes up as high as a kneeling one's face.
+    { t: 0, drop: -0.1 }, { t: 0.2, drop: -0.44 }, { t: ON_HIS_FACE, drop: -0.42 }, { t: SLAM.grab, drop: 0.2 }, { t: 0.98, drop: 0.08, pitch: -0.03, yaw: 0.03 }, { t: 1.13, drop: 0.09, pitch: 0.17 }, { t: 1.24, drop: 0.12, pitch: 0.12 }, { t: 1.5, drop: 0.02, pitch: -0.02, yaw: -0.09 }, { t: 1.65, drop: 0.05, pitch: 0.24, yaw: -0.03 }, { t: 1.77, drop: 0.09, pitch: 0.18 },
     { t: 2.12, drop: -0.06, pitch: 0.12, yaw: 0.04 }, { t: SLAM.up, drop: -0.12, pitch: 0.14 }, { t: SLAM.sink, drop: 0.12, pitch: 0.06 },
     { t: SLAM.over, drop: -0.34, pitch: 0.06 }, { t: SLAM.top, drop: -0.28, pitch: 0.14, yaw: 0.02 },
     // The look is late on the throw: he goes down through the picture, and it has to catch him up.
@@ -1275,6 +1420,7 @@ const slam: ExecScene = {
   ],
   kill: { type: 'melee', region: 'chest', at: 'midChest', dir: [0, -1, 0], force: 30, over: 200 },
   hooks: {
+    wait: api => holdOf(api).turning,
     begin(api) {
       const hold = holdOf(api);
       // Under a low roof he goes as high as it lets him.
@@ -1313,8 +1459,8 @@ const slam: ExecScene = {
       s.after.shift()?.();
       const { hold: h } = s;
       const falling = within(t, SLAM.top, SLAM.hit), up = within(t, SLAM.grab, SLAM.top);
-      if (t < SLAM.grab) h.layOut(t, SLAM.grab, 0, h.world(at(slamHipsD, t) + 0.72 * h.s, 0, 0.14, new V()));
-      else if (t < SLAM.hit) {
+      const turning = h.turnOver(dt, 0, h.world(at(slamHipsD, t) + 0.66 * h.s, 0, 0.14, new V()));
+      if (!turning && t < SLAM.hit) {
         h.head(0);
         const u = falling ? Math.min(1, (t - SLAM.top) / (SLAM.hit - 0.03 - SLAM.top)) : 0;
         const th = throwAt(u * u * (0.45 + 0.55 * u));
@@ -1338,8 +1484,9 @@ const slam: ExecScene = {
         // His head lolls on the way up, trails the throw, and is whipped into the floor last.
         h.free(HB.head, HB.handL, HB.handR, HB.foreArmL, HB.foreArmR);
         if (falling && t > SLAM.hit - 0.12) h.jolt(HB.head, -3.6, 0.8), h.jolt(HB.shinL, 1.2), h.jolt(HB.shinR, 1.2);
-      } else h.freeAll();
+      } else if (!turning) h.freeAll();
       h.drive(dt);
+      h.haulOver(dt);
       // Arms right round his waist, the hands locked in front of him.
       const grip = gripOf(t, SLAM.grab, SLAM.loose - 0.2);
       const waist = api.char.bones[HB.spine]!;

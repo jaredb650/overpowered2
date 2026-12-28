@@ -2835,9 +2835,14 @@ Third draft, from the owner's notes on the second:
 | `eliteHeadRip` | 6.64 s, 2.8 | Stomp (0.7), hands clapped to his head (1.22), forward (1.46), back (1.66), six heaves, the neck opening at 2.8. At 4.0 it lets go: hands, head and look fly up and the player goes back 0.44 m. Down again, tossed up spinning (4.92), caught (5.5), thrown aside (6.12) |
 | `eliteSlam` | 4.84 s, 3.48 | Bear hug, two lifts that fail (0.98, 1.5), to the chest, a dip, overhead on both arms with the player bent back (hips at 2.2 m, lower under a roof), and an arc down in front over 0.4 s. Keeps its ready-made head |
 
-- **Laid out first** (`Hold.layOut`, `GoreSystem.stretchOut`): in the first 0.45 s every part of him is eased from however he lay
-  into a man stretched out face down. Pulled there bone by bone he was folded over his own legs, or an arm stayed across his neck.
-  `ExecScene.crown` says which way his head points; the player walks round to that side (`WALK_ROUND`, 100 degrees at most).
+- **Turned over first** (`Hold.turnOver`): his chest, hips and head are rolled on to his front about his own length, the short way,
+  from however he fell; a man already on his face hardly moves. The scene's clock waits for it at 0.42 s (`ExecScene.waitAt`,
+  `hooks.wait`): 0.27 s more for one flat on his back. The player does it: a hand on the shoulder that comes over in the smash and the
+  slam, a boot under his ribs in the press and the rip. His arms and legs follow by themselves and lie where they drop; one that ends
+  across his neck, under his face or folded beneath him is put out to its own side (`clearLimbs`, `GrappleGoal.put`), never twice alike.
+  Before this he was eased into one stretched-out pose every time, which looked like a snap. Different falls side by side:
+  `tools/scripts/elite-falls.mjs`. `ExecScene.crown` says which way his head points; the player walks round to that side
+  (`WALK_ROUND`, 100 degrees at most).
 - **The player's leg** (`Hold.leg`) stands in the world: hip under the eye, the knee bending in the plane of the leg and the toes.
 - **Packs:** the Heavy Gunner's drum, the Ordnance's rockets and the Pyrotech's tanks are torn off at 0.3 s in the press and the rip
   (`GoreSystem.knockPack`), and tanks never go up on the man finishing him (`Enemy.tankSafe`).

@@ -2209,8 +2209,20 @@ export class Gore implements GoreSystem {
     const top = 0.9 / Math.max(dt, 1 / 240);
     let fast = 0;
     for (const g of goals) {
-      const part = g.hold > 0 || g.add ? rag.partFor(g.bone) : null;
+      const part = g.hold > 0 || g.add || g.put ? rag.partFor(g.bone) : null;
       if (!part) continue;
+      if (g.put && g.at && g.turn && part.bone === g.bone) {
+        part.body.translation(part.p);
+        part.body.rotation(part.q);
+        // Carried, not stopped: with a `max` it goes on at the speed it was moved, and what hangs off it swings after it.
+        _tugV.subVectors(g.at, part.p).multiplyScalar(g.put / dt).clampLength(0, g.max);
+        part.body.setTranslation(part.p.lerp(g.at, g.put), true);
+        part.body.setRotation(part.q.slerp(g.turn, g.put), true);
+        part.body.setLinvel(_tugV, true);
+        part.body.setAngvel(_tugV.setScalar(0), true);
+        rag.poseFresh = false;
+        continue;
+      }
       part.body.linvel(_tugV);
       if (g.hold > 0 && g.at) {
         part.body.translation(_tugAt);
@@ -2237,35 +2249,6 @@ export class Gore implements GoreSystem {
       }
     }
     if (fast >= CCD_ON * CCD_ON) rag.sweep(true);
-    rag.pushed = true;
-    rag.invalidateVelocity();
-    return true;
-  }
-
-  stretchOut(char: CharacterInstance, hips: THREE.Vector3, turn: THREE.Quaternion, head: THREE.Quaternion, share: number): boolean {
-    const body = this.owned.get(char);
-    const rag = body?.rag;
-    if (!body || !rag) return false;
-    if (!rag.active) {
-      this.wake(body);
-      if (!rag.active) return false;
-    }
-    body.freshAt = this.ctx.time.elapsed;
-    body.holdUntil = Math.max(body.holdUntil, body.freshAt + 0.5);
-    const defs = char.rig.bones;
-    for (const part of rag.parts) {
-      // Where the joint is on a man standing straight, from his hips.
-      _v.set(0, 0, 0);
-      for (let b = part.bone; b > 0; b = defs[b]!.parent) _v.add(_v2.fromArray(defs[b]!.offset));
-      _v.applyQuaternion(turn).add(hips);
-      part.body.translation(part.p);
-      part.body.rotation(part.q);
-      part.body.setTranslation(part.p.lerp(_v, share), true);
-      part.body.setRotation(part.q.slerp(part.bone === HumanoidBone.head ? head : turn, share), true);
-      part.body.setLinvel(_tugV.setScalar(0), true);
-      part.body.setAngvel(_tugV, true);
-    }
-    rag.poseFresh = false;
     rag.pushed = true;
     rag.invalidateVelocity();
     return true;

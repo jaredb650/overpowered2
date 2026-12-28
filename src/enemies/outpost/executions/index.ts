@@ -1621,7 +1621,8 @@ export class Executions {
       return;
     }
     run.prev = run.t;
-    run.t += dt;
+    run.t += sc.waitAt !== undefined && run.t < sc.waitAt && run.t + dt >= sc.waitAt && sc.hooks?.wait?.(run.api)
+      ? Math.max(0, sc.waitAt - 1e-4 - run.t) : dt;
     const t = run.t;
     const glide = glideOf(sc);
     const k = smoothstep(0, glide, t);

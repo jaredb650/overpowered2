@@ -372,8 +372,11 @@ export interface ExecScene {
   /** Windows where the table asks the blade to turn about its own length (the stab's twist): `bladeRoll` leaves them out,
    *  `bladeTurn` measures them. */
   turns?: readonly { from: number; to: number }[];
+  /** The scene's clock stops here for as long as `hooks.wait` says so: a man being turned over first, however long that takes. */
+  waitAt?: number;
   hooks?: {
     begin?(api: SceneApi): void;
+    wait?(api: SceneApi): boolean;
     frame?(api: SceneApi, t: number, dt: number): void;   // after the tracks are sampled, before the arms are solved
     cue?(api: SceneApi, name: string): void;
     killed?(api: SceneApi): void;

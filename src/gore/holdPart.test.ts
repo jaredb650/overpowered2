@@ -115,31 +115,29 @@ describe('backhand neck chop', () => {
   });
 });
 
-describe('a man in a heap laid out straight (`stretchOut`)', () => {
-  it('ends flat along the way asked for, arms at his sides and legs behind him, from any start', () => {
-    for (const start of [0, 1.5, 3.1]) {
-      gore.clear();
-      const char = new TestDummy(humanoidRig('human'));
-      scene.add(char.root);
-      char.root.rotation.set(0.4, start, 0.7);
-      char.root.updateMatrixWorld(true);
-      gore.ragdoll(char, { limp: true });
-      for (let i = 0; i < 50; i++) step();
-      // Face down, his crown the way of -Z: up is -Z, front is down.
-      const flat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(v(-1, 0, 0), v(0, 0, -1), v(0, -1, 0)));
-      const hips = v(3, 0.16, 2);
-      for (let i = 0; i < 20; i++) {
-        expect(gore.stretchOut(char, hips, flat, flat, 1 / (20 - i))).toBe(true);
-        step();
-      }
-      const at = (b: number) => v(0, 0, 0).setFromMatrixPosition(char.bones[b]!.matrixWorld);
-      expect(at(B.head).z).toBeLessThan(at(B.hips).z - 0.45);
-      expect(at(B.shinL).z).toBeGreaterThan(at(B.hips).z + 0.3);
-      expect(at(B.shinR).z).toBeGreaterThan(at(B.hips).z + 0.3);
-      // His left is at -X with his face to the floor; neither arm lies over the other side.
-      expect(at(B.foreArmL).x).toBeLessThan(at(B.chest).x - 0.1);
-      expect(at(B.foreArmR).x).toBeGreaterThan(at(B.chest).x + 0.1);
-      for (const b of [B.head, B.chest, B.shinL, B.foreArmR]) expect(at(b).y).toBeLessThan(0.4);
+describe('a limb wound round something, put where it is wanted (`GrappleGoal.put`)', () => {
+  it('goes there by its share a frame and stays loose afterwards, the rest of him untouched', () => {
+    const char = new TestDummy(humanoidRig('human'));
+    scene.add(char.root);
+    char.root.rotation.set(-1.5, 0.4, 0);
+    char.root.position.set(0, 0.4, 0);
+    char.root.updateMatrixWorld(true);
+    gore.ragdoll(char, { limp: true });
+    for (let i = 0; i < 60; i++) step();
+    const at = (b: number) => v(0, 0, 0).setFromMatrixPosition(char.bones[b]!.matrixWorld);
+    const root = at(B.upperArmL), head = at(B.head), long = v(0, 0, 0).fromArray(char.rig.bones[B.foreArmL]!.offset), n = long.length();
+    // The arm straight up from where the shoulder is.
+    const turn = new THREE.Quaternion().setFromUnitVectors(long.normalize(), v(0, 1, 0));
+    for (let i = 0; i < 12; i++) {
+      gore.grapple(char, [
+        { bone: B.upperArmL, at: root, turn, rate: 0, max: 0, hold: 0, put: 1 / (12 - i) },
+        { bone: B.foreArmL, at: root.clone().setY(root.y + n), turn, rate: 0, max: 0, hold: 0, put: 1 / (12 - i) },
+      ], 1 / 60);
+      step();
     }
+    expect(at(B.foreArmL).y).toBeGreaterThan(root.y + 0.7 * n);
+    expect(at(B.head).distanceTo(head)).toBeLessThan(0.2);
+    for (let i = 0; i < 90; i++) step();
+    expect(at(B.foreArmL).y).toBeLessThan(root.y + 0.5 * n);
   });
 });

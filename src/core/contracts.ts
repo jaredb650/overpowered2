@@ -979,6 +979,8 @@ export interface GrappleGoal {
   hold: number;
   /** A knock, m/s, added once this frame. */
   add?: THREE.Vector3 | null;
+  /** 0..1 of the way there this frame, put there and not driven: a limb wound round something no pull gets it off, a trunk rolled over its own arm. Needs `at` and `turn`; it keeps up to `max` of its speed. */
+  put?: number;
 }
 
 export interface GoreSystem extends GameSystem {
@@ -1129,12 +1131,6 @@ export interface GoreSystem extends GameSystem {
   spillBrain?(at: THREE.Vector3, dir: THREE.Vector3, scale: number): void;
   /** One frame of a whole ragdoll in somebody's hands, bone by bone (gore/index.ts `grapple`): the ground executions. */
   grapple?(char: CharacterInstance, goals: readonly GrappleGoal[], dt: number): boolean;
-  /**
-   * `share` 0..1 of the way there this frame: every part of him moved straight into the pose of a man stretched out, arms by
-   * his sides, with his hips at `hips` and his body and head turned so. For the moment a scene takes hold of somebody lying
-   * in a heap: pushed there by the bone, an arm that lies across his neck only winds itself tighter.
-   */
-  stretchOut?(char: CharacterInstance, hips: THREE.Vector3, turn: THREE.Quaternion, head: THREE.Quaternion, share: number): boolean;
   /** Late render correction for a loose piece held rigidly between both hands. */
   poseHeldPart?(hit: CorpseHit, at: THREE.Vector3, rotation: THREE.Quaternion): void;
   /**
