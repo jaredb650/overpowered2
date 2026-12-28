@@ -638,6 +638,10 @@ if (vPart != ${Part.tear} && vPart != ${Part.shard}) {
   } else sSolid = skinAt < (inner ? 0.05 : 0.03);
   if (sSolid && vPart != ${Part.organ} && vPart != ${Part.gut} && op2FleshEdge(vBind, vRegion, own) < 0.0) discard;
   if (sSolid && sHole > 0.0) sHole = 0.0;
+  #ifdef OP2_CUT_BANKS
+  // Down a blade's cut it is the same flesh in the same light.
+  if (!sSolid && sSlit > 0.04 && sHole <= 0.0) sSolid = true;
+  #endif
 }` : ''}
 #ifdef OP2_TORN_SURFACES
 bool oldWall = vSub == 15 && sOpn.w < -1.5 && sOpn.x > sFireO;
@@ -881,6 +885,17 @@ if (vPart == ${Part.tear}) {
     }
     #endif
     sAir = 0.16;
+    ${Gore13.solid ? `if (vSub != 12) {
+      // The banks of a cut and the shreds in it, in the flesh of the solid edges: fat under the skin, then red, never black.
+      Op2Flesh fl = op2Muscle(vBind.y + 0.4 * t * 0.02, vBind.x + vBind.z + t * 0.02, micro, macro), fat = op2Fat(vec2(vBind.x + vBind.z, vBind.y), micro, macro);
+      float bank = float(vSub == 10 || vSub == 13), fatty = bank * smoothstep(0.16, 0.30, t) * (1.0 - smoothstep(0.42, 0.62, t));
+      vec3 deepRed = mix(fl.alb, fat.alb, fatty);
+      float keep = bank * (1.0 - smoothstep(0.10, 0.24, t));
+      sAlb = mix(deepRed, max(sAlb, vTint * 0.4), keep);
+      sRough = min(sRough, fl.rough);
+      sLight = max(sLight, 0.82 - 0.22 * t);
+      sAir = 0.75;
+    }` : ''}
   } else
   #endif
   if (vSub == 0) {
@@ -1150,13 +1165,14 @@ const FRAG_AO = /* glsl */ `
 {
   #ifdef OP2_TORN_SURFACES
   #ifdef OP2_CUT_BANKS
-  if (vPart != ${Part.tear} && sSlit > 0.0) {
+  if (vPart != ${Part.tear} && sSlit > 0.0${Gore13.solid ? ' && !sSolid' : ''}) {
     sLight *= 1.0 - sSlit * (isBone ? 0.76 : 0.78);
     sChannel = max(sChannel, sSlit);
     reflectedLight.directSpecular *= 1.0 - 0.73 * sSlit;
     reflectedLight.indirectSpecular *= 1.0 - 0.76 * sSlit;
   }
   #endif
+  ${Gore13.solid ? 'if (sSolid) sRecess = 0.0;' : ''}
   if (vPart != ${Part.tear}) sLight *= 1.0 - 0.77 * sRecess;
   if (vPart == ${Part.tear} || sRecess > 0.0) {
     float direct = dot(reflectedLight.directDiffuse / max(material.diffuseColor, vec3(0.003)), vec3(0.2126, 0.7152, 0.0722));
@@ -1215,6 +1231,8 @@ const FRAG_AO = /* glsl */ `
   ${Gore13.solid ? `if (sSolid) {
     // Light gets into flesh and out again: the back of a cavity is dark red, never black.
     reflectedLight.indirectDiffuse += material.diffuseColor * vec3(1.0, 0.84, 0.80) * ((0.055 + 0.075 * op2Facing) * op2Raw * sLight);
+    float glint = max(reflectedLight.directSpecular.r, max(reflectedLight.directSpecular.g, reflectedLight.directSpecular.b));
+    reflectedLight.directSpecular *= 0.8 / (1.0 + glint * 2.4);
   }` : ''}
   // Burnt things are dark whatever is shone on them: what a charred pixel gives back levels off, as on the skin.
   if (sChar > 0.0) {

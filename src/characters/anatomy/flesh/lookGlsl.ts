@@ -33,17 +33,21 @@ Op2Flesh op2Muscle(float along, float across, vec4 micro, vec4 macro) {
   op2Glaze(f, 1.0 - strand, 0.42);
   return f;
 }
-// Fat: lobes the size of a pea, cream to yellow, with red threads between them.
+// Fat: lobes from a grain to a pea across, in clumps, with wet red between them and a thin veined skin over some of it.
 Op2Flesh op2Fat(vec2 uv, vec4 micro, vec4 macro) {
-  vec4 a = texture2D(tDetail, uv * 15.0 + 0.21), b = texture2D(tDetail, uv * 37.0 + 0.63);
-  float lobe = smoothstep(0.28, 0.72, a.a * 0.6 + b.a * 0.4);
+  vec2 q = uv + 0.004 * vec2(sin(uv.y * 190.0), sin(uv.x * 170.0 + 1.0));
+  vec4 a = texture2D(tDetail, q * 6.5 + 0.21), b = texture2D(tDetail, q * 15.0 + 0.63), c = texture2D(tDetail, q * 1.7 + 0.37);
+  float lobe = smoothstep(0.30, 0.66, a.a * 0.55 + b.a * 0.45), clump = smoothstep(0.40, 0.60, c.a);
   Op2Flesh f;
-  f.alb = mix(vec3(0.60, 0.235, 0.105), vec3(0.83, 0.62, 0.32), lobe);
-  f.alb = mix(f.alb, vec3(0.86, 0.68, 0.48), smoothstep(0.62, 0.8, b.r) * 0.4);
-  f.rough = mix(0.36, 0.27, lobe);
-  f.h = (lobe - 0.4) * 0.0026 + (b.a - 0.5) * 0.0007;
-  f.wet = 0.5;
-  op2Glaze(f, 1.0 - lobe, 0.34 + 0.3 * smoothstep(0.5, 0.7, macro.r));
+  f.alb = mix(vec3(0.50, 0.115, 0.066), mix(vec3(0.76, 0.47, 0.20), vec3(0.86, 0.66, 0.38), b.r), lobe);
+  f.alb = mix(f.alb, vec3(0.40, 0.045, 0.036), (1.0 - clump) * 0.62 * (1.0 - lobe * 0.45));
+  // Vessels run over it.
+  float vein = 1.0 - smoothstep(0.010, 0.034, abs(texture2D(tDetail, q * vec2(3.1, 2.3) + 0.52).a - 0.5));
+  f.alb = mix(f.alb, vec3(0.30, 0.017, 0.030), vein * 0.75);
+  f.rough = mix(0.34, 0.24, lobe);
+  f.h = (a.a - 0.5) * 0.0052 + (b.a - 0.5) * 0.0018 + vein * 0.0005;
+  f.wet = 0.6;
+  op2Glaze(f, 1.0 - lobe * 0.8, 0.42 + 0.34 * smoothstep(0.42, 0.62, macro.r * 0.6 + c.r * 0.4));
   return f;
 }
 // Skin cut through: the skin itself, pale, then its fat, then the dark sheath it lay on. \`v\` 0 outside to 1 underneath.

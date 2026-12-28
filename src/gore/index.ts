@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { FacialTrauma, type FaceSnapshot } from './facialTrauma';
 import { PeelField } from './peelField';
-import { FlapField, type FlapHost } from './flaps';
+import { FlapField, type Flap, type FlapHost } from './flaps';
 import { finishFlesh, flushFlesh, type FleshOwner } from '../characters/anatomy/flesh';
 
 import { headImpact, localHeadOutcome, roundTrauma, type HeadImpact } from './headTrauma';
@@ -494,6 +494,8 @@ class FarBody {
   readonly stakes: readonly Stake[] = [];
   /** It was smouldering when it was baked: its fire, smoking on where it lies until the body is stood up again. */
   fire: ParkedFire | null = null;
+  /** What hangs off his torn edges, lying as it lay (flaps.ts). */
+  flaps?: readonly Flap[];
   constructor(
     readonly rag: Rag, readonly snap: CorpseSnapshot, readonly slot: number, readonly info: RigInfo,
     readonly parent: THREE.Object3D | null, readonly was: DeadBody,
@@ -2890,6 +2892,7 @@ export class Gore implements GoreSystem {
     // A body still smouldering goes on smoking where it lies, and takes its fire back when it is stood up.
     const smoke = this.far.object && rag.restPoints.length >= 3 ? this.fire.park(b.char, this.far.object, Float32Array.from(rag.restPoints)) : null;
     b.sealedAtBake = this.sealed.has(b.char);
+    const hung = this.flaps.park(b.char);
     this.retireEffects(b.char);
     this.owned.delete(b.char);
     if (at >= 0) this.bodies.splice(at, 1);
@@ -2897,6 +2900,7 @@ export class Gore implements GoreSystem {
     const far = new FarBody(rag, snap, slot, b.info, parent, b);
     far.fire = smoke;
     far.face = face;
+    far.flaps = hung;
     this.farBodies.push(far);
     return true;
   }
@@ -2922,6 +2926,7 @@ export class Gore implements GoreSystem {
     (f.parent ?? this.ctx.render.scene).add(char.root);
     source.restore(f.snap);
     this.faces.restore(char, f.face);
+    if (f.flaps) this.flaps.unpark(f.flaps, char as unknown as FlapHost);
     this.farBodies.splice(at, 1);
     this.far.remove(f.slot);
     const body = new DeadBody(char, f.info);
@@ -2963,6 +2968,7 @@ export class Gore implements GoreSystem {
     if (at < 0) return;
     this.farBodies.splice(at, 1);
     this.far.remove(f.slot);
+    if (f.flaps) this.flaps.drop(f.flaps);
     if (f.fire) this.fire.forget(f.fire);
     f.rag.destroy();
   }
@@ -4880,6 +4886,7 @@ export class Gore implements GoreSystem {
     away.normalize();
     away.y = Math.max(away.y, 0.25);
     away.normalize();
+    this.flaps.part(char, center, 5.5);
     const blastDir = _gibBlastDir.copy(away);
     // The way the blast went, along the floor: the kill's own direction (a blast's runs from its centre through the
     // body, a round's along its shot). `center` is the body's own middle on most calls, and says nothing of it.
@@ -5992,6 +5999,7 @@ export class Gore implements GoreSystem {
       else if (burn < FireTuning.sootFrom) this.ctx.audio.play('blood_spill', { position: point, volume: claymore ? 1.0 : 0.8, pitchJitter: damage.flurrySlice ? 0 : undefined, unaffectedByTime: exempt });
     }
     if (body) this.dropBody(body);
+    this.flaps.part(char);
     char.release();
   }
 

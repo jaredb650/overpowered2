@@ -111,7 +111,9 @@ ${Gore13.solid ? `float rimAt = op2FleshEdge(vBind, vRegion, vOpenNear.y > 0.5 ?
   vec3 op2Lining = mix(vec3(0.085, 0.009, 0.009), vec3(0.20, 0.030, 0.024), sheet) * (0.7 + 0.6 * fine);
   op2Lining = mix(op2Lining, vec3(0.31, 0.155, 0.066) * (0.45 + 0.6 * sheet), smoothstep(0.52, 0.68, fat * 0.7 + fine * 0.3) * 0.7);
   // It has no light of its own to go by: it dims away from the hole, to a dark red and no farther.
-  op2Lining *= mix(0.62, 0.3, smoothstep(0.03, 0.24, rimAt));
+  op2Lining *= mix(0.62, 0.34, smoothstep(0.03, 0.2, rimAt));
+  // Well away from any wound this is only the inside of a coat, seen up under its hem.
+  op2Lining = mix(op2Lining, vec3(0.013, 0.012, 0.014), smoothstep(0.17, 0.3, rimAt));
   if (!isOrthographic) diffuseColor.rgb = mix(op2Lining, vec3(0.006, 0.005, 0.005), smoothstep(0.0, 0.9, op2Extra(${EXTRA_PARAMS}).z));` : ''}
 ${OPENS ? `if (vOpenNear.x > 0.0) {
   // Open where the skin is open: the far wall of a stripped limb has gone with the near one, and a bore comes out.

@@ -43,6 +43,8 @@ Object.assign(CASES, {
   sd: still(CHEST, [['mattock', 'bullet', 400, 600, CHEST, [0.05, 0.09, 0], 0, 1, true]]),
   sa: still(5, [['shotgun', 'pellet', 26, 40, 5, [0, -0.12, 0], 0, 9, false, true]], { up: -0.12 }),
   st: still(11, [['shotgun', 'pellet', 26, 40, 11, [0, -0.2, 0], 0, 9, false, true]], { up: -0.2 }),
+  sp: still(CHEST, [0, 4, 8, 12, 16, 20].map((t, i) => ['smg', 'bullet', 9, 4, CHEST, [[0.05, 0.12], [-0.06, 0.1], [0.07, 0.03], [-0.02, 0.02], [0.0, 0.13], [0.03, 0.07]][i], t, 1])),
+  sk: still(CHEST, [['sword', 'slash', 40, 20, CHEST, [0.02, 0.1, 0], 0, 1]]),
   sf: still(HEAD, [0, 6, 12, 18].map((t, i) => ['smg', 'bullet', 14, 6, HEAD, [[0.04, 0.03], [-0.02, 0.0], [0.03, 0.09], [0.05, -0.02]][i], t, 1]), { ticks: [30, 60], bare: true }),
   sh: still(HEAD, [['harrow', 'bullet', 60, 20, HEAD, [0.03, 0.07, 0], 0, 1], ['harrow', 'bullet', 60, 20, HEAD, [0.05, 0.03, 0], 15, 1]], { ticks: [10, 40], bare: true }),
 });
@@ -162,7 +164,7 @@ export default async function run(page, h) {
         const d = aim.clone().add(new V(Math.cos(a) * r, Math.sin(a) * r, 0)).sub(eye).normalize();
         const hit = ctx.gore.raycastCharacter(char, eye, d, 8, true);
         if (!hit) continue;
-        const info = { amount, type, point: hit.point.clone(), dir: d, force, source, region: hit.region, bone: hit.bone, surface: hit.surface };
+        const info = { ...(type === 'slash' ? { slicePlaneNormal: new V(0.6, 0.8, 0) } : {}), amount, type, point: hit.point.clone(), dir: d, force, source, region: hit.region, bone: hit.bone, surface: hit.surface };
         ctx.gore.wound(char, info, 0.7);
         if (first && blown) ctx.gore.blowOut(char, info);
         if (first && strip) ctx.gore.stripLimb(char, info);

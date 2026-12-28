@@ -76,17 +76,22 @@ export function finishFlesh(o: FleshOwner): void {
 export function fitFlesh(fit: FleshFit, inside: THREE.SkinnedMesh, skin: THREE.BufferGeometry, inner: THREE.BufferGeometry | null, material: THREE.Material | null | undefined,
     data: Float32Array, extras: number, lod: number, hidden?: Uint8Array): boolean {
   if (!Gore13.solid || !material) return true;
-  if (lod > 1) { if (fit.mesh) fit.mesh.visible = false; return true; }
+  // Far off the skin only paints its holes, but their edges still stand out of his outline.
+  if (lod > 2) { if (fit.mesh) fit.mesh.visible = false; return true; }
+  const coarse = lod > 1;
   fit.field.load(data, extras);
   let gone = '';
   if (hidden) for (let i = 0; i < hidden.length; i++) if (hidden[i]) gone += `${i},`;
   const key = fit.field.any ? `${fit.field.key}|${gone}|${skin.uuid}|${inner?.uuid}` : '';
+  // Built fine it is kept as he walks away. Only a new wound out there is drawn roughly.
+  if (coarse && fit.key === `${key}|near`) { if (fit.mesh) fit.mesh.visible = fit.field.any; return true; }
+  const made = key && `${key}|${coarse ? 'far' : 'near'}`;
   if (fit.mesh) fit.mesh.visible = fit.field.any;
-  if (key === fit.key && !fit.job) return true;
-  if (key !== fit.key) {
-    fit.key = key;
+  if (made === fit.key && !fit.job) return true;
+  if (made !== fit.key) {
+    fit.key = made;
     const b = new FleshBuilder();
-    fit.job = fit.field.any ? { b, run: wallStages(b, skin, inner, fit.field, hidden) } : undefined;
+    fit.job = fit.field.any ? { b, run: wallStages(b, skin, inner, fit.field, hidden, coarse) } : undefined;
     // A lone bullet hole is little enough to do at once.
     if (fit.job && !fit.job.run.next().done) return false;
   } else if (fit.job && !fit.job.run.next().done) return false;
@@ -115,7 +120,8 @@ export function fitFlesh(fit: FleshFit, inside: THREE.SkinnedMesh, skin: THREE.B
       mesh.bind(inside.skeleton, new THREE.Matrix4());
       Object.defineProperty(mesh, 'boundingSphere', Object.getOwnPropertyDescriptor(inside, 'boundingSphere')!);
     }
-    if (fit.mesh.parent !== inside) inside.add(fit.mesh);
+    if (inside.parent && fit.mesh.parent !== inside.parent) inside.parent.add(fit.mesh);
+    fit.mesh.visible = true;
     return true;
   } finally {
     Math.random = dice;

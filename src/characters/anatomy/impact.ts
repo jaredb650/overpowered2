@@ -1,3 +1,4 @@
+import { Gore13 } from '../../core/gore13';
 /** A gathered crease catches light beside the dark cup. Ride the same strain
  * as the geometry, preserving the weave and the permanent cut underneath. */
 export const CONTACT_FOLD = /* glsl */ `
@@ -104,7 +105,7 @@ export const IMPACT_SURFACE = /* glsl */ `
   float inside = 1.0 - smoothstep(-0.28, 0.07, d);
   // A darker contact shadow under the lifted fold, with blood at the base.
   vec3 pool = mix(vec3(0.068, 0.0018, 0.0038), vec3(0.205, 0.006, 0.009), grain) * sDried;
-  vec3 crease = mix(vec3(0.028, 0.0016, 0.003), vec3(0.003, 0.0002, 0.0006), deep);
+  vec3 crease = ${Gore13.solid ? 'mix(vec3(0.17, 0.010, 0.011), vec3(0.085, 0.0048, 0.0055), deep)' : 'mix(vec3(0.028, 0.0016, 0.003), vec3(0.003, 0.0002, 0.0006), deep)'};
   vec3 inner = mix(pool * (0.92 + 0.48 * splitWall), crease, smoothstep(0.0, 0.78, deep + fray * 0.28));
   #ifdef OP2_PUNCTURE_LINING
   if (lining > 0.0) {
@@ -123,7 +124,7 @@ export const IMPACT_SURFACE = /* glsl */ `
   float burr = min(1.0, ridge * (0.16 + 0.72 * chip) + nick * 0.23) * shell;
   float fibre = weave * (ridge * chip + nick * smoothstep(0.45, 0.8, micro.g));
   vec3 scraped = mix(sAlb * 0.16 + vec3(0.016, 0.006, 0.005), vec3(0.34, 0.28, 0.22), chip);
-  outside = mix(outside, mix(vec3(0.022, 0.016, 0.018), scraped, chip * 0.32), shell * damp);
+  outside = mix(outside, mix(${Gore13.solid ? 'vec3(0.075, 0.012, 0.012)' : 'vec3(0.022, 0.016, 0.018)'}, scraped, chip * 0.32), shell * damp);
   outside = mix(outside, vec3(0.31, 0.28, 0.25), min(0.75, burr));
   outside = mix(outside, sAlb * 0.52 + vec3(0.11, 0.071, 0.037), min(0.84, fibre));
   vec3 bevel = mix(vec3(0.24, 0.009, 0.012), vec3(0.43, 0.048, 0.027), grain);

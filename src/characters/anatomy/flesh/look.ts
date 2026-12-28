@@ -91,9 +91,10 @@ if (op2Code == ${Flesh.hem}) {
 } else if (op2Code == ${Flesh.muscle}) {
   fl = op2Muscle(vFlesh.w, fu, micro, macro);
   // Torn across its fibres the ends of them show: blunt wet knots, each with a pale rim.
-  float ends = smoothstep(0.55, 0.9, vFleshTint.r) * smoothstep(0.14, 0.26, fv) * (1.0 - smoothstep(0.75, 0.92, fv));
+  float ends = smoothstep(0.38, 0.72, vFleshTint.r) * smoothstep(0.10, 0.2, fv) * (1.0 - smoothstep(0.86, 0.96, fv));
   if (ends > 0.0) {
-    vec2 kn = vec2(fu * 17.0, fv * 0.9 + vFlesh.w * 2.0);
+    vec3 kq = vRest * vec3(9.0, 11.0, 9.0);
+    vec2 kn = vec2(kq.x + kq.z, kq.y);
     float knot = texture2D(tDetail, kn * 0.55).a * 0.6 + texture2D(tDetail, kn * 1.35 + 0.4).a * 0.4;
     float top = smoothstep(0.42, 0.62, knot), ring = 1.0 - smoothstep(0.0, 0.07, abs(knot - 0.47));
     vec3 cutEnd = mix(vec3(0.17, 0.009, 0.010), vec3(0.50, 0.075, 0.062), top) + vec3(0.24, 0.13, 0.10) * ring * 0.55;

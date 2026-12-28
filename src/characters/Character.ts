@@ -1579,14 +1579,21 @@ export class Character implements CharacterInstance {
     if (this.opens.any && !this.book.collectingTracks) this.book.exposeTracks();
     fitTears(this.inside!, this.mesh.geometry, this.book, this.data, this.extras + EXTRA_WOUNDS * 4, lod === 0, this.hidden);
     if (this.a.def.rig === 'humanoid') fleshDue(this);
+    if (!this.holed && this.flesh.mesh) this.flesh.mesh.visible = false;
   }
 
   fitSolidNow(): boolean {
     return !this.inside || fitFlesh(this.flesh, this.inside, this.a.model.lods[0]!, this.inside.geometry, this.a.fleshMaterial, this.data, this.extras, this.lod, this.hidden);
   }
 
+  /** Between which heights of him, standing, a broken rib can hang. */
+  private get ribBand(): readonly [number, number] {
+    const b = this.a.bindPositions, s = this.a.def.proportions.scale;
+    return [b[H.chest]!.y - 0.07 * s, b[H.neck]!.y - 0.06 * s];
+  }
+
   /** What hangs off a torn edge is made of the same flesh as the edge (gore/flaps.ts), and cut from the same skin. */
-  get fleshSource() { return this.a.flapMaterial ? { skin: this.a.model.lods[0]!, hidden: this.hidden, material: this.a.flapMaterial } : undefined; }
+  get fleshSource() { return this.a.flapMaterial ? { skin: this.a.model.lods[0]!, hidden: this.hidden, material: this.a.flapMaterial, ribs: this.ribBand } : undefined; }
 
   /** The solid edges of what is open on him now (anatomy/flesh). */
   readonly flesh = newFleshFit();
@@ -3091,13 +3098,14 @@ export class SeveredPart implements SeveredLimb {
     this.backing!.castShadow = casts && on;
     fitTears(this.inside!, this.mesh.geometry, this.book, this.data, this.extras + EXTRA_WOUNDS * 4, on, undefined, interior);
     this.solidOn = on;
+    if (!on && this.flesh.mesh) this.flesh.mesh.visible = false;
     if (this.a.def.rig === 'humanoid') fleshDue(this);
   }
 
   private solidOn = false;
 
   fitSolidNow(): boolean {
-    return !this.inside || fitFlesh(this.flesh, this.inside, this.mesh.geometry, this.inside.geometry, this.a.fleshMaterial, this.data, this.extras, this.solidOn ? 0 : 2);
+    return !this.inside || fitFlesh(this.flesh, this.inside, this.mesh.geometry, this.inside.geometry, this.a.fleshMaterial, this.data, this.extras, this.solidOn ? 0 : 3);
   }
 
   get fleshSource() { return this.a.flapMaterial ? { skin: this.mesh.geometry, hidden: undefined, material: this.a.flapMaterial } : undefined; }
