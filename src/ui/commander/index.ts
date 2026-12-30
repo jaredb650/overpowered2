@@ -21,11 +21,13 @@ import { FIRST_OT_ROUND, overtimeRound, type StrikeKind, type StrikeOrder, type 
 import type { Settings } from '../settings';
 import './commander.css';
 import { acceptedPages, clockedOutPages, diedPages, handoverPages, isOvertimeRound, offersOvertime, overtimeRate, THEATRE } from './overtime';
-import { readingSeconds, Script, spoken, TYPE_RATE, type BoxSpeaker, type Page } from './pick';
+import { readingSeconds, sayingSeconds, Script, spoken, TYPE_RATE, type BoxSpeaker, type Page } from './pick';
 import { Portrait } from './portrait';
 import { TheatreDesk, type TheatreBreak } from './theatre';
 import { Voice } from './voice';
 
+/** Seconds a page stays up after its last recorded word. */
+const AFTER_VOICE = 0.7;
 /** Seconds a line over the open channel stays up. */
 const BARK_SECONDS = 4.2;
 /** Seconds between the run starting and his first words. */
@@ -113,6 +115,8 @@ export class CommanderHud {
   /** A page waiting for the mission's radio. */
   private held = false;
   private settle = 0;
+  /** This page has a recording, and it has been playing. */
+  private heard = false;
   private firstIn = -1;
   private afterLast: (() => void) | null = null;
   /** The pages up are `say`'s, not a briefing. */
@@ -184,7 +188,7 @@ export class CommanderHud {
     events.on('commander:person', e => { this.person = e.arrived; });
     // A mission has its own words for a death, said as the player comes back. In Overtime the Council and Theatre say it.
     events.on('player:died', () => {
-      if (!MISSION_ID && !this.overtime) this.onBark(PLAYER_DOWN[0]!.id);
+      if (!MISSION_ID && !this.overtime) this.onBark(PLAYER_DOWN[Math.floor(Math.random() * PLAYER_DOWN.length)]!.id);
     });
     events.on('overtime:choice', e => {
       if (e.answer === 'accept') this.silenceDeadCommander();
@@ -273,7 +277,9 @@ export class CommanderHud {
 
   private onBriefing(b: Briefing): void {
     if (this.overtime) return;
-    this.open(this.script.compose(b));
+    const pages = this.script.compose(b);
+    this.open(pages);
+    this.ctx.events.emit('commander:speaking', { ids: pages.flatMap(p => p.parts.map(x => x.id)), seconds: pages.reduce((n, p) => n + sayingSeconds(p), 0) });
   }
 
   private onBark(id: string, vars?: Readonly<Record<string, string>>, hold?: number): void {
@@ -285,7 +291,7 @@ export class CommanderHud {
     if (!line) return;
     const council = line.speaker === 'council';
     if (this.overtime && !council) return;
-    const part = spoken(line, vars ?? {}, null);
+    const part = spoken(line, vars ?? {});
     const tone: Tone = TONES.has(line.emotion) ? (line.emotion as Tone) : council ? 'smug' : 'cracked';
     this.bark = true;
     this.barkHold = hold ?? BARK_SECONDS;
@@ -300,10 +306,10 @@ export class CommanderHud {
   private onFulfil(): void {
     const tone = TONE_OF.lastStand;
     const last = LAST_WORDS[Math.floor(Math.random() * LAST_WORDS.length)]!;
-    const words: Page = { speaker: 'commander', tone, parts: [spoken(last, {}, null)] };
+    const words: Page = { speaker: 'commander', tone, parts: [spoken(last)] };
     const offer = this.onOffer !== null && offersOvertime(ACTIVE.def.id, MISSION_ID, !!this.ctx.coop?.world);
     this.afterLast = offer ? () => this.onOffer?.() : () => this.onFulfilled?.();
-    const receipt: Page = { speaker: 'council', tone, parts: FINAL_COUNCIL.map(l => spoken(l, {}, null)) };
+    const receipt: Page = { speaker: 'council', tone, parts: FINAL_COUNCIL.map(l => spoken(l)) };
     this.open(MISSION_ID ? [words] : offer ? [words, receipt, ...handoverPages()] : [words, receipt]);
   }
 
@@ -339,6 +345,7 @@ export class CommanderHud {
     this.full = page.parts.map(p => p.text).join(page.speaker === 'intercept' ? '\n' : ' ');
     this.shown = 0;
     this.shownChars = 0;
+    this.heard = false;
     this.text.textContent = '';
     this.clock = this.bark ? this.barkHold : readingSeconds(page);
     this.box.className = `cmd-box on ${page.speaker} ${page.tone}${this.bark ? ' bark' : ''}`;
@@ -443,6 +450,9 @@ export class CommanderHud {
       if (this.clock <= 0 && !this.voice.speaking) this.next(false);
       return;
     }
+    // A page that was read out has been read: it goes soon after the last word.
+    if (this.voice.speaking) this.heard = true;
+    else if (this.heard) this.clock = Math.min(this.clock, AFTER_VOICE);
     if (!typing && !this.voice.speaking) this.clock -= dt;
     if (this.clock <= 0) this.next(false);
   }

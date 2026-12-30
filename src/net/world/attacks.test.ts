@@ -580,9 +580,9 @@ describe('every player is in the same danger', () => {
 });
 
 describe('the Commander on a guest', () => {
-  const briefing = (): Briefing => ({ wave: 2, next: 3, phase: 'contact', adaptation: 'mortars', tricks: ['playDead'], fielded: ['mortars'], seconds: 20,
-    report: { wave: 2, favouriteWeapon: 'smg', favouriteShots: 40, doorShots: 3, room: 'Yard', roomShare: 0.5, trapHits: [{ cause: 'mine', hits: 1, damage: 30 }], fallen: ['Voss'],
-      seconds: 60, fightSeconds: 50, stillSeconds: 4, highSeconds: 0, fastSeconds: 9, shots: 80, kills: 12, headshots: 3, limbs: 2, executions: 0, meleeKills: 1, explosiveKills: 0,
+  const briefing = (): Briefing => ({ wave: 2, next: 3, phase: 'contact', adaptation: 'mortars', order: 'mortars', fielded: ['mortars'], seconds: 20,
+    report: { wave: 2, favouriteWeapon: 'smg', favouriteShots: 40, room: 'Yard', roomShare: 0.5, trapHits: [{ cause: 'mine', hits: 1, damage: 30 }], prisonersShot: 0, map: 'killhouse',
+      seconds: 60, fightSeconds: 50, stillSeconds: 4, highSeconds: 0, fastSeconds: 9, shots: 80, kills: 12, headshots: 3, limbs: 2, executions: 0, meleeKills: 1, explosiveKills: 0, katanaKills: 0, greatswordKills: 0, kickKills: 0, sideKicks: 0, medkits: 0, planes: 0, captured: 0, jammersBroken: 0, sappersShot: 0, ambushes: 0,
       damageTaken: 20, pings: 1, pickups: 2, callIns: 0, rescuersKilled: 0, chatterFollowed: 0, gifts: 0, killMetres: 100, longestKill: 30, doorCrossings: 4 } });
 
   it('raises his briefing, barks and warning chips on the guest as its own game events', () => {
@@ -607,7 +607,8 @@ describe('the Commander on a guest', () => {
     expect(cleanBriefing(briefing())).not.toBeNull();
     expect(cleanBriefing(null)).toBeNull();
     expect(cleanBriefing({ ...briefing(), wave: 'two' })).toBeNull();
-    expect(cleanBriefing({ ...briefing(), tricks: ['x'.repeat(500)] })).toBeNull();
+    expect(cleanBriefing({ ...briefing(), order: 'toString' })).toBeNull();
+    expect(cleanBriefing({ ...briefing(), order: 'x'.repeat(500) })).toBeNull();
     expect(cleanBriefing({ ...briefing(), report: { ...briefing().report, trapHits: [{ cause: 5 }] } })).toBeNull();
     expect(cleanBriefing({ ...briefing(), report: { ...briefing().report, kills: Number.POSITIVE_INFINITY } })).toBeNull();
   });

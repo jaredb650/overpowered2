@@ -233,12 +233,21 @@ export function corner(o: Outpost, s: Soldier, timeout: boolean, roll = Math.ran
   } else if (w.self > 0) o.selfMissed = (o.selfMissed ?? 0) + 1;
   const e = s.e;
   const now = o.w.now;
+  // The round has a man in it who runs at you with the pin out (desperate.ts), and this is a man with nowhere to go.
+  if (!timeout && r !== 'self' && r !== 'surrender' && r !== 'fake' && o.desperate?.takes(s)) {
+    o.reclaimWeapon(s);
+    o.rejoin(s);
+    e.attacks = [];
+    return 'fight';
+  }
   s.cornerAt = now;
   e.thinkAt = 0;
   e.behaviourUntil = 0;
   switch (r) {
     case 'surrender':
       s.fate = 'surrender';
+      // Or he says so. The round has its fakes counted out for it (desperate.ts); the odds above are on top.
+      if (!timeout && now - (o.lastFakeAt ?? -Infinity) >= FAKE_COOLDOWN) o.desperate?.fakesIt(s, now);
       break;
     case 'fake':
       s.fate = 'surrender';

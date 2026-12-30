@@ -47,7 +47,7 @@ describe('a sniper is never alone', () => {
       seen.overtime += paired(ot.squads.map(s => s.members));
     }
     for (const [mode, n] of Object.entries(seen)) expect(n, mode).toBeGreaterThan(20);
-    paired(plansFor(5, new Set(['snipers', 'smoke']), new Set()).map(p => p.members));
+    paired(plansFor(['snipers', 'smoke']).map(p => p.members));
   });
 
   it('takes a man from the squad for him and loses nobody', () => {

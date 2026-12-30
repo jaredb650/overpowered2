@@ -30,6 +30,8 @@ const BASE = 'audio/chatter/';
 export const VOICE_POOL = 5;
 /** Shouts are heard out to here, full level inside NEAR. */
 export const EARSHOT = 65;
+/** With the radios off: near enough to walk up on a man and listen to him talk into his set. */
+export const CLOSE_BY = 18;
 const NEAR = 14;
 const FAR_LEVEL = 0.42;
 /** A shout's level at `d` metres from his body: full inside NEAR, down to FAR_LEVEL at EARSHOT (and silent past it). */
@@ -167,6 +169,11 @@ export class ChatterVoices {
   }
 
   /** A line said aloud. Plays his take if there is one and he can be heard. */
+  /** With the radios off, a man is only heard by somebody standing near him, whatever he says it into. */
+  near(line: Pick<CommsLine, 'enemy' | 'offAir'>): boolean {
+    return !line.offAir || (!!line.enemy && this.distance(line.enemy) <= CLOSE_BY);
+  }
+
   say(line: CommsLine): boolean {
     if (this.level <= 0 || !this.canSpeak(line)) return false;
     void this.load();
@@ -177,7 +184,7 @@ export class ChatterVoices {
     if (line.row !== undefined && line.row >= 0) {
       const row = RULES[line.row];
       if (!row) return false;
-      radio = row.radio || line.radio === true;
+      radio = (row.radio || line.radio === true) && !line.offAir;
       if (!radio && !line.enemy) return false;
       if (line.clip && VOICED.clips.has(line.clip)) {
         clip = line.clip;
@@ -188,7 +195,7 @@ export class ChatterVoices {
       }
       rank = RANK[row.priority];
     } else if (line.clip) {
-      radio = line.radio === true;
+      radio = line.radio === true && !line.offAir;
       if (!radio && !line.enemy) return false;
       clip = relayClip(line.clip, voice);
       rank = RANK.tactical;
@@ -198,7 +205,7 @@ export class ChatterVoices {
     if (!clip) return false;
     // Never double-layer the exact same radio clip while it is already playing on the net.
     if (radio && this.pool.some(p => p.playing && p.fade === 0 && p.radio && p.clip === clip)) return false;
-    if (!radio && line.enemy && this.distance(line.enemy) > EARSHOT) return false;
+    if (!radio && line.enemy && this.distance(line.enemy) > (line.offAir ? CLOSE_BY : EARSHOT)) return false;
     // His own earlier line ends where the new one starts; otherwise a free element, or the lowest and oldest, never for a lower line.
     const speakerTag = !line.enemy && line.speaker ? line.speaker : null;
     let slot = (line.enemy

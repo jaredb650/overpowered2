@@ -1,15 +1,18 @@
 /**
  * Mortars. A tube in the yard, a crew on it, and a spotter somewhere with eyes on the player.
  *
- * The order of events is the fairness: a red line from the spotter, a marker round, red smoke, then shells, each with its own ring on
- * the floor. A player who moves when the line appears takes nothing. A player who stands in red smoke deserves what comes next. Kill
- * the spotter and the tubes are blind, kill the crew and they are silent, blow up the tube and it is over for the wave.
+ * Two ways to bring it down on somebody (owner, 2026-12-27):
+ *
+ *   he sees you   the spotter's red line, a marker round, red smoke, then shells, each with its own ring on the floor
+ *   he does not   he asks for a mark, and a man near you has to throw red smoke at you by hand (thrower.ts). It marks where it lands and
+ *                 not where you are. Kill him before it leaves his hand and nothing comes. With somebody right on top of you he drops it
+ *                 at his own feet
+ *
+ * Red smoke never comes from nowhere. Kill the spotter and there are no strikes of either kind, kill the crew and they are silent, blow
+ * up the tube and it is over for the wave.
  *
  * Under a roof none of it works, so on the Office (`Commander.roofed`) nothing is called on anyone who is not in the open, and nothing
  * is fired until a man of the crew stands at the tube.
- *
- * Sacrifice and danger close are the same fire mission with a different reason, and no spotter, because the men asking are the ones
- * standing in it.
  */
 import * as THREE from 'three';
 import { rand, TAU } from '../../core/math';
@@ -40,8 +43,13 @@ const RELOAD = 15;
 const RELOAD_DESPERATE = 9;
 const SMOKE_EVERY = 0.13;
 const MARKER_COLOR = 0xff2a12;
-/** Danger close has no marker round. The man drops smoke at his own feet, and shells are already on the way. */
+/** The Commander's own shells on round 10, and a mission's last stand: no marker round, and they are already on the way. */
 const CLOSE_LEAD = 2.4;
+/** Seconds the spotter goes without seeing anybody before he asks for a mark, and before he asks again when it came to nothing. */
+export const BLIND_FOR = 5;
+export const ASK_AGAIN = 8;
+/** Metres from the player the man who throws it stands. */
+export const THROW_FROM: readonly [number, number] = [7, 26];
 const MAX_SHELLS = 8;
 /** Metres from the player the tube stands at the most, on the Office. The Kill House's furthest gate is about 45. */
 const SITE_REACH = 56;
@@ -49,7 +57,7 @@ const SITE_REACH = 56;
 const _a = new THREE.Vector3();
 const _sky = new THREE.Vector3();
 
-type Stage = 'idle' | 'lasing' | 'flight' | 'smoke' | 'reload';
+type Stage = 'idle' | 'lasing' | 'flight' | 'marking' | 'smoke' | 'reload';
 
 interface Shell {
   live: boolean;
@@ -78,6 +86,9 @@ export class Mortars {
   private count = SHELLS;
   private spotted: Unit | null = null;
   private cause = 'mortar';
+  /** When the spotter last had somebody in sight, and when he may ask for a mark. */
+  private sawAt = 0;
+  private askAt = 0;
 
   constructor(private readonly c: Commander) {}
 
@@ -87,7 +98,8 @@ export class Mortars {
     this.missions = 0;
     this.siteReady = false;
     this.tube = null;
-    this.clock = this.smokeUntil = 0;
+    this.clock = this.smokeUntil = this.askAt = 0;
+    this.sawAt = this.c.w?.now ?? 0;
     for (const s of this.shells) s.live = false;
   }
 
@@ -126,8 +138,8 @@ export class Mortars {
   }
 
   /**
-   * A fire mission with no spotter, on ground the men themselves have marked. False if the crew cannot answer. `crewed` false is a
-   * mission's last stand: tubes somewhere in the ring yard that the player will never reach, and a man reading out his own position.
+   * A fire mission with no spotter: the Commander's own, on himself. False if the crew cannot answer. `crewed` false is his last stand:
+   * tubes somewhere the player will never reach, and a man reading out his own position.
    */
   call(at: THREE.Vector3, cause: string, shells: number, crewed = true): boolean {
     if ((crewed && !this.served) || !this.c.open(at) || this.busy || (this.stage === 'reload' && this.clock > RELOAD_DESPERATE * 0.5)) return false;
@@ -171,8 +183,13 @@ export class Mortars {
   private watch(): void {
     if (!this.served) return;
     const u = this.c.units.first('spotter');
-    if (!u || !u.s.sees || !this.c.w.player.alive) return;
+    if (!u || !this.c.w.player.alive) return;
     if (this.c.roofed && (!u.s.squad.directed || !this.c.open(this.c.w.player.position))) return;
+    if (!u.s.sees) {
+      this.askForMark(u);
+      return;
+    }
+    this.sawAt = this.c.w.now;
     this.spotted = u;
     this.stage = 'lasing';
     this.clock = LOCK_SECONDS;
@@ -182,6 +199,44 @@ export class Mortars {
     this.c.status('painted', true);
     this.c.w.ctx.audio.play('sniper_charge', { position: u.s.e.center, pitch: 1.5, volume: 0.8 });
     this.c.radio('radio.spotter.eyes', u.s);
+  }
+
+  /** He cannot see the player, and somebody near them can: that man throws red smoke. */
+  private askForMark(u: Unit): void {
+    const { c } = this;
+    const { now, player } = c.w;
+    if (now - this.sawAt < BLIND_FOR || now < this.askAt || !u.arrived) return;
+    this.askAt = now + 1;
+    const at = player.position;
+    let s = c.thrower.pick(at, THROW_FROM[0], THROW_FROM[1]);
+    _a.copy(at);
+    if (!s) {
+      // Nobody at a throw's length, and somebody on top of them: at his own feet, and he knows it.
+      s = c.thrower.pick(at, 0, THROW_FROM[0]);
+      if (!s) return;
+      _a.copy(s.e.position);
+    }
+    if (!c.w.ctx.world.nav.nearest(_a, 6, _a) || !c.open(_a)) return;
+    this.stage = 'marking';
+    c.radio('radio.marker.ask', u.s);
+    c.radio('radio.marker.throw', s);
+    c.thrower.start(s, _a, true, where => {
+      if (this.stage !== 'marking') return;
+      if (!this.manned) {
+        this.abort();
+        return;
+      }
+      this.target.copy(where);
+      this.count = SHELLS;
+      this.cause = 'mortar';
+      this.missions++;
+      this.thump();
+      this.startSmoke(SMOKE_LEAD);
+    }, () => {
+      if (this.stage !== 'marking') return;
+      this.stage = 'idle';
+      this.askAt = now + ASK_AGAIN;
+    });
   }
 
   private lase(now: number, dt: number): void {

@@ -1669,6 +1669,9 @@ export class Combat implements CombatSystem {
   // Explosions
   // -------------------------------------------------------------------------------------------
 
+  /** Whose blast is being worked out this moment, for whoever hears it through `physics.radialListeners`. */
+  blasting: 'player' | 'enemy' | null = null;
+
   explode(position: THREE.Vector3, spec: ExplosionSpec): void {
     // A friend's shot drawn here (co-op): their own game's blast comes as its own event, drawn and heard once.
     if (this.watching > 0) return;
@@ -1680,10 +1683,12 @@ export class Combat implements CombatSystem {
       return;
     }
     this.exploding = true;
+    this.blasting = spec.team === 'enemy' ? 'enemy' : 'player';
     try {
       this.blast(position, spec);
     } finally {
       this.exploding = false;
+      this.blasting = null;
     }
   }
 

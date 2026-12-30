@@ -62,10 +62,10 @@ export class Books {
   }
 
   /** Closes the wave in every notebook. Returns the host's own round. */
-  closeRound(wave: number): RoundReport {
+  closeRound(wave: number, map = ''): RoundReport {
     this.reports.clear();
-    for (const [id, book] of this.others) this.reports.set(id, book.closeRound(wave));
-    return (this.ownReport = this.own.closeRound(wave));
+    for (const [id, book] of this.others) this.reports.set(id, book.closeRound(wave, map));
+    return (this.ownReport = this.own.closeRound(wave, map));
   }
 
   /** The round just closed, as `id` played it (`null`: the host's own player). */

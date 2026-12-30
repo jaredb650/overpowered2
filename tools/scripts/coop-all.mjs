@@ -175,6 +175,7 @@ export const PROOFS = [
   // world-b: Outpost Defense, the villain's props, prisoners, vehicles
   P('worldb-defense', 'world-b', 'coop-worldb-defense', { mode: 'defense', count: 'COOP_PLAYERS', rtc: true, four: true, t: 900 }),
   P('worldb-props', 'world-b', 'coop-worldb-props', { mode: 'outpost', players: 3, count: 'COOP_PLAYERS', t: 700 }),
+  P('commander', 'world-b', 'coop-commander', { mode: 'outpost', count: 'COOP_PLAYERS', t: 560 }),
   P('worldb-prisoners', 'world-b', 'coop-worldb-prisoners', { mode: 'outpost', players: 3, count: 'COOP_PLAYERS', t: 900 }),
   P('worldb-vehicles', 'world-b', 'coop-worldb-vehicles', { mode: 'defense', count: 'COOP_PLAYERS', t: 900 }),
   P('coop-vehicles', 'world-b', 'coop-vehicles', { rtc: true, t: 360 }),

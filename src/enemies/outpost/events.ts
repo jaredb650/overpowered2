@@ -146,6 +146,8 @@ export interface CommsLine {
   clip?: string | null;
   /** True when a relayed clip should play on the map-wide radio channel rather than spatially from `enemy`. */
   radio?: boolean;
+  /** The radios are off (`doctrine.radioSilence`): nothing of this comes over the air, and only somebody near him hears it, from where he stands. */
+  offAir?: boolean;
   /** True for friendly Dogfight wingmen and allied aircrews so the HUD styles them in var(--friend) while preserving semantic kind. */
   ally?: boolean;
   /** Optional speaker bubble style override (Item 9 stock label, Platoon Leader rank mark, Morale megaphone, quiet brackets). */

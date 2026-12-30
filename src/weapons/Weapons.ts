@@ -196,6 +196,9 @@ export class Weapons implements WeaponSystem, Guard {
   /** Seconds since the last shot of a hand-cycled gun, and its next `cycleFoley` cue. Negative when nothing is due. */
   private cycleAt = -1;
   private cycleCue = 0;
+  /** Seconds until the action of the gun that last fired is heard coming to rest (`def.action`); every shot starts it over. 0: nothing due. */
+  private settleIn = 0;
+  private settleGun: WeaponId | null = null;
   private cycleGun: WeaponId | null = null;
   /** A scoped/aimed bolt-action shot holds the bolt closed for follow-through until the player unscopes. */
   private boltPending: WeaponId | null = null;
@@ -2042,6 +2045,7 @@ export class Weapons implements WeaponSystem, Guard {
 
   private updateReload(dt: number): void {
     this.updateCycle(dt);
+    this.updateSettle(dt);
     const { input } = this.ctx;
     const def = this.slots[this.current].def;
     // A `select`, `smart`, `rateSelect`, held `altAmmo` or Lance gun reads R on its release: held past `hold` it switches
@@ -3070,6 +3074,34 @@ export class Weapons implements WeaponSystem, Guard {
     for (let i = 0; i < extra.length; i++) this.ctx.audio.play(extra[i]!);
   }
 
+  /**
+   * The gun's working under its report (`def.action`): not on a round another follows within the hyperburst, so the pair is one
+   * stroke. Then the settle, unless a further shot starts the wait over.
+   */
+  private actionSound(def: WeaponDef, action: NonNullable<WeaponDef['action']>): void {
+    const interval = this.interval(def) / this.ak;
+    const more = def.hyperBurst !== undefined && (this.hyperLeft > 1 || this.burstLeft > 1) && this.canShoot(this.held);
+    if (!more) {
+      const p = this.playOptions;
+      p.pitch = clamp(action.interval / interval, 1, 1.3);
+      p.pitchJitter = 0.02;
+      this.ctx.audio.play(action.cycle, p);
+      p.pitch = 1;
+      p.pitchJitter = 0;
+    }
+    // Past the next round of held fire even when a slow frame brings that late.
+    this.settleIn = Math.max(action.after, interval * 1.3);
+    this.settleGun = def.id;
+  }
+
+  private updateSettle(dt: number): void {
+    if (this.settleIn <= 0) return;
+    this.settleIn -= dt;
+    if (this.settleIn > 0) return;
+    const action = this.settleGun === this.current ? this.held.def.action : undefined;
+    if (action) this.ctx.audio.play(action.settle);
+  }
+
   private flashAtMuzzle(def: WeaponDef, at: THREE.Vector3, left: boolean, barrel: number, kind = def.muzzle): void {
     const { fx, render, viewmodel } = this.ctx;
     const dir = this.flashDir.set(0, 0, -1).applyQuaternion(render.camera.quaternion);
@@ -3101,6 +3133,7 @@ export class Weapons implements WeaponSystem, Guard {
     }
     if (sear) this.searSound(def, sear);
     else this.layerSounds(def.sounds);
+    if (def.action) this.actionSound(def, def.action);
     if (def.cycleFoley) {
       if (this.shouldHoldBolt(def)) {
         // Stay scoped/aimed so the shooter can follow through; rack the bolt once they unscope.

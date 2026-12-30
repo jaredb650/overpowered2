@@ -68,7 +68,7 @@
  */
 import type { MapId } from '../../../world/map/maps';
 import type { EnemyId } from '../../../core/gameplay';
-import type { AdaptationId, TrickId } from '../../commander/adaptations';
+import type { AdaptationId } from '../../commander/adaptations';
 import { FINAL_WAVE } from '../../commander/adaptations';
 import { DUEL_EVERY, DUEL_FROM, duelAt, type DuelistId } from './bosses/duel/numbers';
 
@@ -734,19 +734,13 @@ export const TACTICS_TARGETS: readonly TacticsTarget[] = [
 // ---------------------------------------------------------------------------------------------------------------------------
 
 /**
- * Section 2.3 and "What stays of the Commander's after round 10": real soldiering stays (9), tricks go (21). Every answer and
- * trick is sorted. `falseSurrender` here is only his *ordered* fake surrender: a cornered man faking one on his own
- * (`enemies/outpost/flight.ts`) is a base behaviour and still happens. When it retires, surrender is back on unless
- * `noSurrender` is kept (and `noSurrender` is kept only if he had turned it on).
+ * Section 2.3: real soldiering stays, tricks go. Everything he fields is sorted (his second version, docs/proposals/commander-2.md). A
+ * cornered man's own fake surrender and the suicide runner (`enemies/outpost/flight.ts`) are not his and still happen.
  */
 export const AFTER_ROUND_10 = {
-  mortars: 'retire', snipers: 'keep', jammers: 'retire', decoys: 'retire', hiders: 'keep', mines: 'retire',
-  tripwires: 'retire', riggedPickups: 'retire', baitPickups: 'retire', spread: 'keep', shotguns: 'keep', claymores: 'retire',
-  crossfire: 'keep', snares: 'retire', smoke: 'keep', manpads: 'keep', radioJammer: 'retire', helmets: 'keep',
-  noSurrender: 'keep', falseSurrender: 'retire', riggedCasualties: 'retire', radioSilence: 'retire', falseChatter: 'retire',
-  playDead: 'retire', riggedCorpses: 'retire', sacrifice: 'retire', dangerClose: 'retire', deadMan: 'retire',
-  riggedRooms: 'retire', barricades: 'retire',
-} as const satisfies Record<AdaptationId | TrickId, 'keep' | 'retire'>;
+  mortars: 'retire', snipers: 'keep', jammers: 'retire', sappers: 'retire', spread: 'keep', shotguns: 'keep', cloakers: 'retire',
+  smoke: 'keep', manpads: 'keep', radioJammer: 'retire', helmets: 'keep', noSurrender: 'keep', radioSilence: 'retire',
+} as const satisfies Record<AdaptationId, 'keep' | 'retire'>;
 export type RetiredId = { [K in keyof typeof AFTER_ROUND_10]: (typeof AFTER_ROUND_10)[K] extends 'retire' ? K : never }[keyof typeof AFTER_ROUND_10];
 export const RETIRED: readonly RetiredId[] = (Object.keys(AFTER_ROUND_10) as (keyof typeof AFTER_ROUND_10)[]).filter(
   (k): k is RetiredId => AFTER_ROUND_10[k] === 'retire',

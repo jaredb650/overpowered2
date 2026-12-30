@@ -19,7 +19,7 @@ export type CrowdEvent =
   /** Guest to host: something I did (outpost/crowd.ts `Note`). */
   | { t: 'note'; k: NoteKind; n?: number; w?: string; at?: Vec; left?: number }
   /** Host to guests: what your sonar may say: the jammer is on, and the men (by uid) who run it, hide from it or lie still. */
-  | { t: 'jam'; on: boolean; ops: number[]; cold: number[]; floor: number[] };
+  | { t: 'jam'; on: boolean; ops: number[]; cold: number[] };
 
 declare module '../../core/contracts' {
   interface GameEvents {
@@ -73,8 +73,8 @@ export class Crowd implements WorldModule {
     const { ctx, router } = w;
     router.host('note', (value, from, now) => this.noteIn(value, from, now));
     router.guest('jam', value => {
-      if (typeof value.on !== 'boolean' || !uids(value.ops) || !uids(value.cold) || !uids(value.floor)) return;
-      this.find()?.commander.jam.tell({ on: value.on, ops: value.ops, cold: value.cold, floor: value.floor });
+      if (typeof value.on !== 'boolean' || !uids(value.ops) || !uids(value.cold)) return;
+      this.find()?.commander.jam.tell({ on: value.on, ops: value.ops, cold: value.cold });
     });
     if (w.hosting) {
       w.listen('coop:hurt', e => {
@@ -113,7 +113,7 @@ export class Crowd implements WorldModule {
       },
       bySlot: slot => this.players().find(p => p.slot === slot) ?? null,
       jam: state => {
-        const snap: JamState = { on: state.on, ops: state.ops.slice(0, MOST_UIDS), cold: state.cold.slice(0, MOST_UIDS), floor: state.floor.slice(0, MOST_UIDS) };
+        const snap: JamState = { on: state.on, ops: state.ops.slice(0, MOST_UIDS), cold: state.cold.slice(0, MOST_UIDS) };
         this.lastJam = snap;
         if (this.w.ready) this.w.send({ t: 'jam', ...snap });
       },
@@ -195,11 +195,11 @@ export class Crowd implements WorldModule {
     this.shots = this.hurt = this.loud = 0;
   }
 
-  /** Host: replay active jammer / cold / floor state to a joining or reconnecting guest. */
+  /** Host: replay active jammer and cloak state to a joining or reconnecting guest. */
   catchUp(id: string): void {
     if (!this.w.hosting || !this.w.ready) return;
     const jam = this.lastJam;
-    if (jam && (jam.on || jam.ops.length || jam.cold.length || jam.floor.length)) {
+    if (jam && (jam.on || jam.ops.length || jam.cold.length)) {
       this.w.send({ t: 'jam', ...jam }, id);
     }
   }

@@ -41,7 +41,7 @@ function rig(fronts: number[] = [0, 1], seed = 3) {
   const said: Said[] = [];
   const feed: CommsLine[] = [];
   let clock = 0;
-  events.on('commander:bark', e => said.push({ at: clock, id: e.id, text: spoken(lineById(e.id)!, e.vars ?? {}, null).text }));
+  events.on('commander:bark', e => said.push({ at: clock, id: e.id, text: spoken(lineById(e.id)!, e.vars ?? {}).text }));
   events.on('comms:line', e => feed.push({ ...e, position: e.position.clone() }));
   const run = (seconds: number) => {
     for (let t = 0; t < seconds; t += FRAME) {
@@ -108,7 +108,7 @@ describe('one speaker at a time', () => {
   it('never puts a line up before the last has had its time, and drops none of her warnings', () => {
     const sent: { at: number; id: string; text: string }[] = [];
     let clock = 0;
-    const air = new Airwaves((id, vars) => sent.push({ at: clock, id, text: spoken(lineById(id)!, vars ?? {}, null).text }));
+    const air = new Airwaves((id, vars) => sent.push({ at: clock, id, text: spoken(lineById(id)!, vars ?? {}).text }));
     const warn = ['council.def.breach.outer', 'council.def.tank.a', 'council.def.shop.barracks', 'council.def.mortar.a', 'council.def.chopper.a'];
     air.push('cmd.def.armour.bitch', undefined, false);
     air.push('council.def.tank.a', { dir: 'north' }, true);
@@ -161,7 +161,7 @@ describe('the Commander on the fort', () => {
   });
 
   it('keeps the Kill House off the fort: the box refuses his old lines there', () => {
-    for (const l of [...FIRST, ...PLAYER_DOWN, orderLine('flank'), lineById('cmd.door.smug.office')!]) expect(isDefenseLine(l.id), l.id).toBe(false);
+    for (const l of [...FIRST, ...PLAYER_DOWN, orderLine('flank'), lineById('cmd.camp.rent')!]) expect(isDefenseLine(l.id), l.id).toBe(false);
     expect(lineById('cmd.def.armour.bitch')?.text).toBe('I\'m putting armour on your bitch ass.');
   });
 
@@ -178,7 +178,7 @@ describe('the Commander on the fort', () => {
       const wantVoiced = l.speaker === 'council' && !textOnly(l);
       const dirs = slots.length === 0 ? [undefined] : l.id.startsWith('council.def.reinforce.') ? DIR_WORDS : ['north', 'east', 'south', 'west'];
       for (const dir of dirs) {
-        const clip = spoken(l, { n: 4, dir }, null).clip;
+        const clip = spoken(l, { n: 4, dir }).clip;
         if (wantVoiced) {
           expect(clip !== null && clips.has(clip), `${l.id} (${dir ?? 'fixed'})`).toBe(true);
         } else {

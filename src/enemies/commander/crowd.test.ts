@@ -106,7 +106,7 @@ describe('alone: one player, one notebook, and nothing is pointed anywhere', () 
 
   it('the box quotes that notebook', () => {
     const g = make(0);
-    for (let i = 0; i < 7; i++) g.c.tracker.shot('smg', 0, 0);
+    for (let i = 0; i < 7; i++) g.c.tracker.shot('smg');
     g.c.intermission(1, 8);
     expect(g.briefings[0]!.report.shots).toBe(7);
   });
@@ -171,8 +171,8 @@ describe('co-op: he learns from every player, each in their own notebook', () =>
       g.host.position.set(Math.sin(i / 8) * 30, 0, Math.cos(i / 8) * 30);
       watch(g.c);
     }
-    for (let i = 0; i < 40; i++) g.c.books.of('guest-1').shot('rivet', 60, 0);
-    for (let i = 0; i < 9; i++) g.c.tracker.shot('smg', 0, 0);
+    for (let i = 0; i < 40; i++) g.c.books.of('guest-1').shot('rivet');
+    for (let i = 0; i < 9; i++) g.c.tracker.shot('smg');
     vi.spyOn(Math, 'random').mockReturnValue(0);
     g.c.intermission(2, 8);
     vi.restoreAllMocks();
@@ -183,41 +183,6 @@ describe('co-op: he learns from every player, each in their own notebook', () =>
 });
 
 describe('co-op: a mechanic is about the player it concerns, once', () => {
-  const armed = (g: ReturnType<typeof make>) => {
-    (g.c as unknown as { tricks: Set<string> }).tricks.add('dangerClose');
-    const calls: THREE.Vector3[] = [];
-    Object.assign(g.c, { mortars: { manned: true, busy: false, call: (at: THREE.Vector3) => (calls.push(at.clone()), true) } });
-    return calls;
-  };
-
-  it('danger close: the shells go on the player the men are crowding, and it is one call', () => {
-    const g = make(2);
-    const calls = armed(g);
-    // Two men on the host, four on the second guest.
-    g.soldiers.push(man(g.host, 4), man(g.host, 5));
-    for (let i = 0; i < 4; i++) g.soldiers.push(man(g.guests[1]!, 3 + i));
-    watch(g.c);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.x).toBe(g.guests[1]!.position.x);
-  });
-
-  it('danger close alone: three men near the player, on the player, as ever', () => {
-    const g = make(0);
-    const calls = armed(g);
-    for (let i = 0; i < 3; i++) g.soldiers.push(man(null, 4));
-    watch(g.c);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.x).toBe(0);
-  });
-
-  it('men are not counted twice: two near each of two players is nobody\'s danger close', () => {
-    const g = make(1);
-    const calls = armed(g);
-    g.soldiers.push(man(g.host, 4), man(g.host, 5), man(g.guests[0]!, 4), man(g.guests[0]!, 5));
-    watch(g.c);
-    expect(calls).toHaveLength(0);
-  });
-
   it('the spotter paints the player he can see: a guest in his sights is the one shelled, not the host', () => {
     const g = make(1);
     const guest = g.guests[0]!;

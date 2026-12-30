@@ -7,6 +7,8 @@
 // OT_ANSWER=accept (default): accept, the 60 s break with the pod, the round 11 banner, then a death in round 12.
 // OT_ANSWER=clockout: clock out, and today's end screen. OT_SKIP=1 presses E through the handover instead of reading it.
 // Writes <out>-form.png, <out>-round11.png, <out>-died.png (or <out>-clockout.png) and prints the numbers.
+import { bringHimToHisKnees } from './lib/commander-exo.mjs';
+
 const answer = process.env.OT_ANSWER ?? 'accept';
 const skip = process.env.OT_SKIP === '1';
 
@@ -77,9 +79,8 @@ export default async function overtime(page, h) {
     w.seat = 0;
     ctx.enemies.queued = 0;
     ctx.enemies.killAll('test');
-    window.__c.person.summon();
   });
-  await until(() => !!window.__c.person.body, 15000);
+  await bringHimToHisKnees(page, h.sleep);
   // His suit takes a hit at a time through its armour stages: hit him until he is down.
   const t0 = Date.now();
   out.hits = 0;

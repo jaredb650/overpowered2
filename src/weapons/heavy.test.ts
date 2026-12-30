@@ -482,18 +482,6 @@ describe('the door gun', () => {
   });
 });
 
-describe('the Commander', () => {
-  it('calls key 8 the Trommel, and does not play the takes that say "Buzzsaw"', () => {
-    const line = lineById('cmd.weapon.smug.others')!;
-    const said = spoken(line, { weapon: 'buzzsaw' }, 'weapon');
-    expect(said.text).toContain('Trommel');
-    expect(said.text).not.toContain('Buzzsaw');
-    expect(said.clip).toBeNull();
-    // Every other gun keeps its takes.
-    expect(spoken(line, { weapon: 'rocket' }, 'weapon').clip).toBe('cmd.weapon.smug.others~rocket');
-  });
-});
-
 describe('the pump shotgun', () => {
   it('racks after each shot, back then forward, while the pump moves', () => {
     const { interval, cycleFoley } = WEAPONS.shotgun;

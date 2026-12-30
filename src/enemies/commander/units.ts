@@ -6,27 +6,25 @@
  * When the rest of the wave is gone the posts are abandoned and they hunt the player as a normal squad, because a wave must never
  * stall on a man sitting in a far corner of the yard.
  *
- * The mortar's men (its crew, the spotter and his guard, the bait) have no job while everybody is under a roof, which on the Office is
+ * The mortar's men (its crew, the spotter and his guard) have no job while everybody is under a roof, which on the Office is
  * most of a round. Off duty they are an ordinary squad, and they go back to it when somebody has been out in the open a while (`duty`).
  */
 import * as THREE from 'three';
 import type { PostureName } from '../../characters/animation/postures';
 import { HumanoidBone as B } from '../../characters/rig';
-import { chance, rand, TAU } from '../../core/math';
+import { rand, TAU } from '../../core/math';
 import type { AttackDef } from '../brain';
-import type { Enemy } from '../Enemy';
-import { pose, type Soldier } from '../outpost/soldier';
+import type { Soldier } from '../outpost/soldier';
 import { soldierAttacks } from '../outpost/weapons';
 import type { OutpostSquad } from '../outpost/squad';
 import type { SquadPlan, UnitKind } from './director';
 import type { Commander } from './index';
 import type { PropKind } from './props';
-import { burnMuted } from '../burnt';
 
 const EMPTY_ATTACKS: AttackDef[] = [];
 
 /** Whose job is a fire mission. */
-const FIRE_JOBS: ReadonlySet<UnitKind> = new Set<UnitKind>(['mortar', 'spotter', 'bait']);
+const FIRE_JOBS: ReadonlySet<UnitKind> = new Set<UnitKind>(['mortar', 'spotter']);
 /** Seconds everybody has been under a roof before the mortar's men join the fight, and somebody out of it before they are sent back. */
 const OFF_DUTY_AFTER = 6;
 const ON_DUTY_AFTER = 3;
@@ -47,33 +45,11 @@ const SPOTTER_RANGE: readonly [number, number] = [16, 48];
 /** The shortest line an observer will settle for, and how long before he looks for one again if there is nothing at all. */
 const CLOSEST_LINE = 10;
 const LOOK_AGAIN = 2;
-/** Hiders hold their fire until the player is this close, or has walked past them. */
-const AMBUSH_RANGE = 7.5;
-/** A radio click, just loud enough to warn someone listening. */
-const AMBUSH_WARNING = 14;
-/** A man who has been lying still for this long has been forgotten by everyone but the player. Nothing holds a wave open for ever. */
-const HIDE_LIMIT = 75;
-const LANE_FIRE_REACH = 5;
-/** Metres from the bait at which the trap closes. */
-const BAIT_RANGE = 17;
-const BAIT_SHELLS = 6;
-const POSSUM_RANGE = 7;
-const CASUALTY_RANGE = 5;
-const CASUALTY_FUSE = 1.1;
-const CASUALTY_BLAST = 6.5;
-const CASUALTY_DAMAGE = 50;
-const SCREAM_EVERY = 3.4;
-const FEIGN_RANGE = 6;
-const PIN_SECONDS = 1;
-const FEIGN_LIMIT = 28;
-/** Seconds across the whole fight between Commander-ordered false surrenders. */
-const FEIGN_COOLDOWN = 35;
-
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 
 /** What each job wears. */
-const WORN: Partial<Record<UnitKind, PropKind>> = { spotter: 'designator', jammer: 'whip', radio: 'mast', hider: 'foil', casualty: 'vest', feign: 'grenade' };
+const WORN: Partial<Record<UnitKind, PropKind>> = { spotter: 'designator', jammer: 'whip', radio: 'mast', sapper: 'satchel' };
 
 export class Unit {
   kind: UnitKind = 'guard';
@@ -95,12 +71,6 @@ export class Unit {
   step = 0;
   /** When that step ends. */
   until = 0;
-  /** A laser, for a man holding a line. */
-  laser = -1;
-  /** Index of the door a lane covers. */
-  door = -1;
-  /** A spot to watch, when it is not the player. */
-  readonly watch = new THREE.Vector3();
 }
 
 const UNITS = new WeakMap<Soldier, Unit>();
@@ -113,7 +83,6 @@ export class Units {
   private forming: SquadPlan | null = null;
   private seat = 0;
   private released = false;
-  private feignAt = -Infinity;
   /** The squads out there for the mortar, and how many men each came with. Kept on a map with roofs only. */
   private readonly fireTeams: { squad: OutpostSquad; men: number }[] = [];
   /** Is there anybody for the mortar to fire at? */
@@ -129,7 +98,6 @@ export class Units {
     this.forming = null;
     this.seat = 0;
     this.released = false;
-    this.feignAt = -Infinity;
     this.fireTeams.length = 0;
     this.duty = true;
     this.turnedAt = this.skyAt = 0;
@@ -153,6 +121,7 @@ export class Units {
     if (!plan) return;
     const squad = this.c.o.squads[this.c.o.squads.length - 1]!;
     squad.directed = true;
+    if (plan.jobs[0] === 'cloaker') this.c.cloakers.dress();
     if (this.c.roofed && plan.jobs.some(j => FIRE_JOBS.has(j))) this.fireTeams.push({ squad, men: plan.jobs.length });
   }
 
@@ -163,6 +132,7 @@ export class Units {
     if (!plan || !s.squad.directed || s.squad.sniperTeam) return;
     const kind = plan.jobs[this.seat++] ?? 'guard';
     this.enrol(s, kind);
+    if (plan.jobs[this.seat] === 'cloaker') this.c.cloakers.dress();
   }
 
   enrol(s: Soldier, kind: UnitKind): Unit {
@@ -175,7 +145,8 @@ export class Units {
     this.list.push(u);
     const prop = WORN[kind];
     if (prop) this.c.props.fit(s.e.char, prop);
-    if (kind === 'spotter' || kind === 'jammer' || kind === 'radio' || kind === 'hider') s.e.attacks = EMPTY_ATTACKS;
+    // The jammer man, the sappers and the cloakers keep their guns: run into one and he shoots.
+    if (kind === 'spotter' || kind === 'radio') s.e.attacks = EMPTY_ATTACKS;
     return u;
   }
 
@@ -183,7 +154,9 @@ export class Units {
   drop(s: Soldier): void {
     const u = UNITS.get(s);
     if (!u) return;
-    this.endLaser(u);
+    this.c.jammer.left(u);
+    this.c.sappers.left(u);
+    this.c.cloakers.left(u);
     UNITS.delete(s);
     const i = this.list.indexOf(u);
     if (i >= 0) this.list.splice(i, 1);
@@ -225,10 +198,9 @@ export class Units {
       // An ambush going off takes several men off this list at once, so the slot may already be empty.
       const u = this.list[i];
       if (!u) continue;
-      if (u.laser >= 0) this.holdLaser(u);
       if (now < u.tickAt) continue;
       u.tickAt = now + TICK;
-      if (!u.s.e.alive || (!u.s.fighting && u.kind !== 'casualty')) {
+      if (!u.s.e.alive || !u.s.fighting) {
         this.drop(u.s);
         continue;
       }
@@ -301,14 +273,11 @@ export class Units {
     const { c } = this;
     this.released = true;
     c.radio('radio.posts.abandon', null);
-    for (const u of [...this.list]) {
-      if (u.kind === 'casualty') this.detonate(u);
-      else this.stand(u);
-    }
+    for (const u of [...this.list]) this.stand(u);
   }
 
   /** Back to being an ordinary man in an ordinary squad. */
-  private stand(u: Unit): void {
+  stand(u: Unit): void {
     const s = u.s;
     s.squad.directed = false;
     s.e.attacks = soldierAttacks(s.e.id);
@@ -324,22 +293,16 @@ export class Units {
     switch (u.kind) {
       case 'mortar': this.crew(u); break;
       case 'spotter': this.observe(u, now, OBSERVER_PATIENCE, SPOTTER_RANGE); break;
-      case 'jammer':
+      case 'jammer': this.c.jammer.tick(u, now); break;
+      case 'sapper': this.c.sappers.tick(u, now); break;
+      case 'cloaker': this.c.cloakers.tick(u, now); break;
       case 'radio':
-        this.backRoom(u);
-        break;
       case 'manpads': this.backRoom(u); break;
       case 'guard': this.guard(u); break;
-      case 'hider': this.hide(u, now); break;
-      case 'lane': this.lane(u, now); break;
-      case 'bait': this.bait(u); break;
-      case 'possum': this.possum(u); break;
-      case 'casualty': this.casualty(u, now); break;
-      case 'feign': this.feign(u, now); break;
     }
   }
 
-  private goTo(u: Unit, urgency: 0 | 1 | 2): void {
+  goTo(u: Unit, urgency: 0 | 1 | 2): void {
     const s = u.s;
     if (s.e.position.distanceTo(u.post) < AT_POST) {
       u.arrived = true;
@@ -416,237 +379,5 @@ export class Units {
       }
     }
     if (u.placed) this.goTo(u, 1);
-  }
-
-  private hide(u: Unit, now: number): void {
-    const { c } = this;
-    const s = u.s;
-    if (!u.placed) {
-      if (!c.posts.ambush(s.seat, _a)) return;
-      u.post.copy(_a);
-      u.placed = true;
-      u.until = now + HIDE_LIMIT;
-    }
-    if (u.step === 0) {
-      this.goTo(u, 1);
-      if (!u.arrived) return;
-      u.step = 1;
-      u.pose = 'cover';
-      s.e.thinkAt = 0;
-      s.e.behaviourUntil = 0;
-      return;
-    }
-    const d = s.e.dist;
-    if (u.step === 1 && d < AMBUSH_WARNING) {
-      u.step = 2;
-      if (!burnMuted(s.e)) c.w.ctx.audio.play('vox_radio', { position: s.e.center, volume: 0.28, pitch: 1.4 });
-    }
-    const shot = s.e.health < s.e.maxHealth || now < s.scaredAt + 0.5;
-    if (d < AMBUSH_RANGE || shot || now >= u.until) this.spring(s.squad);
-  }
-
-  /** Everyone in the room at once, which is the only way an ambush works. */
-  private spring(squad: Soldier['squad']): void {
-    const { c } = this;
-    c.radio('radio.ambush.spring', squad.members[0] ?? null);
-    for (const u of [...this.list]) {
-      if (u.s.squad === squad && u.kind === 'hider') {
-        c.props.remove(u.s.e.char, 'foil');
-        this.stand(u);
-      }
-    }
-  }
-
-  private lane(u: Unit, now: number): void {
-    const { c } = this;
-    const s = u.s;
-    if (!u.placed) {
-      if (!c.posts.lane(s.seat, u.watch, _a)) return;
-      u.post.copy(_a);
-      u.placed = true;
-    }
-    this.goTo(u, 1);
-    if (!u.arrived) return;
-    if (u.laser < 0) u.laser = c.w.telegraphs.acquireLaser(0xff2030, 0.28);
-    // Told to keep this door shut. Holding fire on it is exactly the job `suppressing` was built for.
-    const q = s.squad;
-    q.threat.copy(u.watch);
-    q.knownAt = now;
-    s.team = 0;
-    q.movingTeam = 1;
-    q.coverFireUntil = c.w.player.position.distanceTo(u.watch) < LANE_FIRE_REACH ? now + 1.5 : 0;
-  }
-
-  private holdLaser(u: Unit): void {
-    const t = this.c.w.telegraphs;
-    this.eyeOf(u, _a);
-    t.aimLaser(u.laser, _a, u.watch);
-  }
-
-  private endLaser(u: Unit): void {
-    if (u.laser >= 0) this.c.w.telegraphs.releaseLaser(u.laser);
-    u.laser = -1;
-  }
-
-  private bait(u: Unit): void {
-    const { c } = this;
-    const s = u.s;
-    if (!u.placed) {
-      if (!c.posts.openGround(s.seat, _a)) return;
-      u.post.copy(_a);
-      u.placed = true;
-    }
-    this.goTo(u, 1);
-    if (u.step === 0 && u.arrived) {
-      u.step = 1;
-      c.radio('radio.bait.hold', s);
-    }
-    if (u.step === 1 && s.e.dist < BAIT_RANGE && c.mortars.call(s.e.position, 'mortar', BAIT_SHELLS)) {
-      for (const o of this.list) if (o.kind === 'bait') o.step = 2;
-      c.radio('radio.bait.sprung', s);
-    }
-  }
-
-  /** Lies where he was put until the player's back is to him. */
-  private possum(u: Unit): void {
-    const { c } = this;
-    const s = u.s;
-    const p = c.w.player;
-    if (s.e.health < s.e.maxHealth) {
-      this.rise(u);
-      return;
-    }
-    if (s.e.dist > POSSUM_RANGE) return;
-    _a.subVectors(s.e.position, p.position).setY(0).normalize();
-    if (_a.dot(p.forward) < 0.1) this.rise(u);
-  }
-
-  private rise(u: Unit): void {
-    const s = u.s;
-    const e = s.e;
-    this.c.radio('radio.possum.rise', s);
-    e.yaw = Math.atan2(this.c.w.player.position.x - e.position.x, this.c.w.player.position.z - e.position.z);
-    s.alertUntil = this.c.w.now + 6;
-    s.notice = 1;
-    this.stand(u);
-  }
-
-  private casualty(u: Unit, now: number): void {
-    const s = u.s;
-    const { audio } = this.c.w.ctx;
-    if (now >= u.until && u.step === 0) {
-      u.until = now + SCREAM_EVERY;
-      this.c.o.comms.say('scream', s);
-      audio.play('vox_scream', { position: s.e.center, volume: 0.85 });
-      s.calledAt = now;
-    }
-    if (u.step === 1) {
-      if (now >= u.until) this.detonate(u);
-      else audio.play('bomber_beep', { position: s.e.center, pitch: 1.6 });
-      return;
-    }
-    audio.play('bomber_beep', { position: s.e.center, volume: 0.35, pitch: 1.1 });
-    if (s.e.dist < CASUALTY_RANGE) {
-      u.step = 1;
-      u.until = now + CASUALTY_FUSE;
-    }
-  }
-
-  private detonate(u: Unit): void {
-    const { c } = this;
-    _a.copy(u.s.e.position);
-    const e = u.s.e;
-    this.drop(u.s);
-    c.props.remove(e.char, 'vest');
-    c.boom(_a, CASUALTY_BLAST, CASUALTY_DAMAGE, 'rigged');
-  }
-
-  /** A shot-up man with a vest on goes off where he lies, which is the counterplay. */
-  casualtyShot(s: Soldier): void {
-    const u = UNITS.get(s);
-    if (u?.kind === 'casualty') this.detonate(u);
-  }
-
-  /** On his knees, hands high, one of them full. */
-  private feign(u: Unit, now: number): void {
-    const { c } = this;
-    const s = u.s;
-    if (u.step === 0) {
-      u.step = 1;
-      u.pose = 'handsUp';
-      u.until = now + FEIGN_LIMIT;
-      c.o.comms.say('surrender', s);
-      s.e.thinkAt = 0;
-      s.e.behaviourUntil = 0;
-      return;
-    }
-    if (u.step === 1) {
-      if (u.pose === 'handsUp' && s.e.dist < 12) u.pose = 'kneel';
-      if (s.e.dist < 9) c.o.comms.say('surrender', s);
-      if (s.e.dist < FEIGN_RANGE && s.e.hasLos) {
-        u.step = 2;
-        u.until = now + PIN_SECONDS;
-        c.w.ctx.audio.play('grenade_pin', { position: s.e.center, volume: 1.2 });
-        c.w.telegraphs.glint(s.e.center, 0xff2010, 0.55, PIN_SECONDS);
-      } else if (now >= u.until) this.leaveFeign(u);
-      return;
-    }
-    if (now >= u.until) {
-      s.grenades = Math.max(s.grenades, 1);
-      this.feignAt = now;
-      c.o.dropLiveGrenade(s);
-      c.tracker.trapped('falseSurrender', 0);
-      this.leaveFeign(u);
-    }
-  }
-
-  /** It worked or nobody came, and either way he has left his squad. He runs like any other broken man (outpost/flight.ts). */
-  private leaveFeign(u: Unit): void {
-    const s = u.s;
-    this.c.props.remove(s.e.char, 'grenade');
-    this.drop(s);
-    s.fate = 'flee';
-    s.e.thinkAt = 0;
-    s.e.behaviourUntil = 0;
-  }
-
-  /** The body the Commander put on the floor before the wave began. */
-  placeBody(kind: 'possum' | 'casualty', at: THREE.Vector3): Enemy | null {
-    const { o, manager } = this.c;
-    o.formSquad(1);
-    const squad = o.squads[o.squads.length - 1]!;
-    squad.directed = true;
-    this.forming = null;
-    const e = manager.spawn('trooper', at);
-    if (!e) return null;
-    const s = o.soldierOf(e)!;
-    const u = this.enrol(s, kind);
-    u.placed = u.arrived = true;
-    u.post.copy(at);
-    u.pose = 'downed';
-    u.until = this.c.w.now + rand(0.5, 1.5);
-    e.attacks = EMPTY_ATTACKS;
-    pose(e, 'downed');
-    e.thinkAt = 0;
-    return e;
-  }
-
-  /** Called with a man whose nerve has gone. True if he is keeping the grenade. */
-  feignFor(s: Soldier, odds: number): boolean {
-    const now = this.c.w.now;
-    if (now - this.feignAt < FEIGN_COOLDOWN || !chance(odds) || UNITS.has(s) || s.weapon !== 'primary') return false;
-    this.feignAt = now;
-    s.squad.leave(s);
-    if (s.spot) s.spot.claimedBy = 0;
-    s.spot = null;
-    s.hasOrder = false;
-    s.task = 'hold';
-    s.morale = 40;
-    s.state = 'panicked';
-    s.e.attacks = EMPTY_ATTACKS;
-    this.enrol(s, 'feign');
-    s.e.thinkAt = 0;
-    s.e.behaviourUntil = 0;
-    return true;
   }
 }

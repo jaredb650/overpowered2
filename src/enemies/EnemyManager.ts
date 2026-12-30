@@ -489,6 +489,8 @@ export class EnemyManager implements EnemySystem {
       const ot = waves.overtimeLoop?.capturedFrames?.hudState() ?? null;
       if (ot) return ot;
     }
+    const commander = this.outpost?.commander?.person?.hud() ?? null;
+    if (commander) return commander;
     const coopHud = (this.ctx.coop?.world as {
       overtimeBosses?: { hudState(): OvertimeBossHud | null };
     } | undefined)?.overtimeBosses?.hudState() ?? null;

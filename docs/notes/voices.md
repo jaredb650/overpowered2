@@ -111,6 +111,12 @@ Their clips, measurements and generator: "Elite Troops (2026-12-08)" below.
 #### Blacklisted / Deleted Voices (DO NOT RECREATE OR USE)
 - `transport_union_driver` (`.tunion`), `transport_hotdrop_surfer` (`.tsurf`), `transport_convoy_trucker` (`.ttruck`), and `tank_smug_tactician` (`.tsmug`) have been permanently deleted and blacklisted (`BLACKLISTED_VOICES` in `src/enemies/outpost/chatter/voices.ts`). Do not recreate or assign them.
 
+#### The Commander (`src/enemies/commander/said.ts`)
+
+His lines in Endless Humans are ElevenLabs, not Breeze: the owner's saved voice "VOID", model `eleven_v3`, with a feeling in square brackets
+before each line (`[EVIL][smug]`). Recorded 2026-12-27 with the owner's go. His men's replies in the intercepted orders are Breeze `trooper1` to
+`trooper4`.
+
 #### Crossfire Campaign Commanders (`src/campaign/missions/crossfire.lines.ts`)
 
 | Voice ID (`voice_id`) | Speaker ID | Character / role | Game file convention |

@@ -674,6 +674,8 @@ export const STYLE = {
   closeCall: { label: 'CLOSE CALL', bonus: 100 },
   geneva: { label: 'GENEVA SUGGESTION', bonus: 400 },
   gift: { label: 'GIFT', bonus: 250 },
+  /** A trap of the Commander's shot or blown up before it did its work, and his sonar jammer (enemies/commander). */
+  defused: { label: 'DEFUSED', bonus: 200 },
   /** A kill by hand in an execution (enemies/outpost/executions): on top of the kill itself. */
   executed: { label: 'EXECUTED', bonus: 150 },
   /** A rear knife takedown (enemies/outpost/executions): on top of the kill itself. */

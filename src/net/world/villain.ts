@@ -7,6 +7,7 @@
  * His physical props (shutters, mines, wires, smoke) are another module's (lane "world-b").
  */
 import type { Briefing, StatusFlag } from '../../enemies/commander/events';
+import { OVERHEARD } from '../../enemies/commander/said';
 import type { WorldContext } from './context';
 
 export type VillainEvent =
@@ -26,9 +27,9 @@ const texts = (value: unknown, most: number): value is string[] => Array.isArray
 export function cleanBriefing(value: unknown): Briefing | null {
   const b = value as Briefing | null;
   if (!b || typeof b !== 'object' || !count(b.wave) || !count(b.next) || !count(b.seconds) || !text(b.phase, 16)) return null;
-  if (!(b.adaptation === null || text(b.adaptation, 24)) || !texts(b.tricks, 16) || !texts(b.fielded, 32)) return null;
+  if (!(b.adaptation === null || text(b.adaptation, 24)) || !(b.order === null || (text(b.order, 24) && Object.hasOwn(OVERHEARD, b.order))) || !texts(b.fielded, 32)) return null;
   const r = b.report as unknown as Record<string, unknown> | null;
-  if (!r || typeof r !== 'object' || !text(r.favouriteWeapon, 32) || !text(r.room, 48) || !texts(r.fallen, 48)) return null;
+  if (!r || typeof r !== 'object' || !text(r.favouriteWeapon, 32) || !text(r.room, 48) || !text(r.map, 32)) return null;
   if (!Array.isArray(r.trapHits) || r.trapHits.length > 32
     || !r.trapHits.every((hit: unknown) => !!hit && typeof hit === 'object' && text((hit as { cause: unknown }).cause, 32)
       && count((hit as { hits: unknown }).hits) && count((hit as { damage: unknown }).damage))) return null;

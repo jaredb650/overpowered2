@@ -270,7 +270,7 @@ describe('the host’s round-10 offer', () => {
     host.waves.wave = 10;
     host.waves.phase = 'intermission';
     Object.assign(host.ctx.time, { elapsed: 90 });
-    const enter = vi.fn(() => host.ctx.events.emit('overtime:entered', { retired: ['mines', 'playDead'] }));
+    const enter = vi.fn(() => host.ctx.events.emit('overtime:entered', { retired: ['sappers', 'mortars'] }));
     Object.assign(host.waves, { enterOvertime: enter });
     game.tick();
     host.ctx.events.emit('commander:fulfilled', {});
@@ -294,7 +294,7 @@ describe('the host’s round-10 offer', () => {
     expect(enter).toHaveBeenCalledTimes(1);
     expect(relay.events('otchoice')).toHaveLength(1);
     expect(seen).toHaveBeenCalledExactlyOnceWith({ answer: 'accept', by: host.lobby.you });
-    expect(guest.world.team.overtimeJoin?.retired).toEqual(['mines', 'playDead']);
+    expect(guest.world.team.overtimeJoin?.retired).toEqual(['sappers', 'mortars']);
     expect(host.waves.nextWaveIn).toBe(60);
     expect(host.world.team.ending).toBeNull();
 
@@ -339,7 +339,7 @@ describe('the host’s round-10 offer', () => {
     const late = game.rejoin(0, 'late');
     game.tick();
     expect(late.waves.wave).toBe(12);
-    expect(late.world.team.overtimeJoin).toEqual({ command: 'Whitcombe', retired: ['mines', 'playDead'], round: 12 });
+    expect(late.world.team.overtimeJoin).toEqual({ command: 'Whitcombe', retired: ['sappers', 'mortars'], round: 12 });
     expect(feeds(late)).toContain('General Whitcombe');
     game.dispose();
   });

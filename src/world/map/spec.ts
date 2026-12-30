@@ -123,7 +123,8 @@ export interface MapPlan {
   /** `bay` gates are real openings. The others are shutters on the wall face. */
   gates: { x: number; z: number; yaw: number; w: number; bay: boolean }[];
   /** Every doorway: centre, travel direction through it and width. */
-  doors: { x: number; z: number; dx: number; dz: number; w: number }[];
+  /** `y` and `h`: its floor and the height of its opening, on a map with storeys. */
+  doors: { x: number; z: number; dx: number; dz: number; w: number; y?: number; h?: number }[];
 }
 
 export interface Scenery {
