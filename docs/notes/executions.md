@@ -2839,7 +2839,9 @@ Third draft, from the owner's notes on the second:
   from however he fell; a man already on his face hardly moves. The scene's clock waits for it at 0.42 s (`ExecScene.waitAt`,
   `hooks.wait`): 0.27 s more for one flat on his back. The player does it: a hand on the shoulder that comes over in the smash and the
   slam, a boot under his ribs in the press and the rip. His arms and legs follow by themselves and lie where they drop; one that ends
-  across his neck, under his face or folded beneath him is put out to its own side (`clearLimbs`, `GrappleGoal.put`), never twice alike.
+  across his neck, under his face or folded beneath him is put out to its own side (`clearLimbs`, `GrappleGoal.put`), never twice alike. When he is over every part is let go,
+  `put` included (`eliteHold.test.ts`): his head once kept its `put` and the slam lifted a man nailed to the floor by the face.
+  Look at the whole lift from several falls, not only the turn: `AT=20,48,80,110,145,175,205,222,240` for `elite-falls.mjs`.
   Before this he was eased into one stretched-out pose every time, which looked like a snap. Different falls side by side:
   `tools/scripts/elite-falls.mjs`. `ExecScene.crown` says which way his head points; the player walks round to that side
   (`WALK_ROUND`, 100 degrees at most).

@@ -75,8 +75,8 @@ const legHip = new V(), legSole = new V(), legPole = new V(), legToe = new V(), 
 const _q = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 
-/** One man in the player's hands. */
-class Hold {
+/** One man in the player's hands. Exported for its test. */
+export class Hold {
   readonly F = new V();
   readonly R = new V();
   readonly spot = new V();
@@ -151,8 +151,8 @@ class Hold {
     if (u >= 1) {
       this.settled = true;
       this.sinceOver = 0;
-      this.free(...LIMBS);
-      for (const b of LIMBS) this.goal(b).put = 0;
+      // All of him, his head too: left `put`, it stayed nailed to the floor and the slam folded him double lifting the rest.
+      this.freeAll();
     }
     return !this.settled;
   }
@@ -338,10 +338,10 @@ class Hold {
     g.add = g.knock;
   }
   free(...bones: number[]): void {
-    for (const b of bones) this.goal(b).hold = 0;
+    for (const b of bones) this.goal(b).hold = this.goal(b).put = 0;
   }
   freeAll(): void {
-    for (const g of this.goals) g.hold = 0;
+    for (const g of this.goals) g.hold = g.put = 0;
   }
   drive(dt: number): void {
     this.api.ctx.gore.grapple?.(this.api.char, this.goals, dt);
@@ -434,7 +434,6 @@ class Hold {
   }
 }
 type V3 = readonly [number, number, number];
-const LIMBS = [HB.upperArmL, HB.foreArmL, HB.upperArmR, HB.foreArmR, HB.thighL, HB.shinL, HB.thighR, HB.shinR] as const;
 /** Where the clocks of the four scenes wait for him to be on his face. */
 const ON_HIS_FACE = 0.42;
 
