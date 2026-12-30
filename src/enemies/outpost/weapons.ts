@@ -15,6 +15,7 @@ import type { Enemy } from '../Enemy';
 import type { AiWorld } from '../aiWorld';
 import { aimRound, interceptPoint, missRadius } from './aim';
 import { AIM_BY_STATE } from './morale';
+import { covered, TEAM } from './sniperTeam';
 import { wardCast } from './ward';
 import { calm, soldierOf, type Soldier } from './soldier';
 
@@ -340,48 +341,70 @@ function wander(s: Soldier, w: AiWorld, target: THREE.Vector3 = _target): void {
   target.addScaledVector(_rand, shake);
 }
 
-const snipe = sniperShot({ name: 'snipe', range: [10, 150], damage: SNIPE_DAMAGE, windup: 1.45, lock: 0.28, cooldown: [2, 3] });
+/** What a sniper's rifle does (variants/plan.ts has the two of the round modes). */
+export interface MarksmanGun {
+  readonly damage: number; readonly still: number; readonly aim: number; readonly lock: number; readonly cooldown: readonly [number, number];
+  /** Of the report and the charge: under 1 for a bigger gun. */
+  readonly pitch?: number;
+}
 
 /**
  * The laser walks onto where the target is going. Running in a straight line no longer dodges it, because the dot is ahead of you. What
  * dodges it is a change of direction inside the last third of a second, after the dot turns solid. Stand still and it is a head shot.
+ *
+ * With his Spotter beside him he does not need the beam to find his mark: it comes on half a second before the shot, and until then
+ * the glint of his scope is what gives him away (scopeGlint.ts).
  */
-const marksmanShot: AttackDef = {
-  ...snipe,
-  requires: e => canAim(e) && withinFootRange(e, 90),
-  windupTick(e, w, dt) {
-    const s = soldierOf(e);
-    if (!s) return;
-    const left = e.attackWindup - e.attackClock;
-    muzzleOf(e, _muzzle);
-    if (left > 0.28 && (s.sees || w.cosmetic)) {
-      interceptPoint(w, s.squad.outpost.track, _muzzle, _muzzle.distanceTo(w.player.chest) / Math.max(left, 0.28), s.rankDef.lead, _target);
-      e.aimPoint.lerp(_target, 1 - Math.exp(-(LASER_RATE / s.rankDef.aim) * dt));
-    } else if (left <= 0.28 && e.attackStage === 0) {
-      e.attackStage = 1;
-      w.telegraphs.setLaserStrength(e.laser, 1.6);
-      w.ctx.audio.play('menu_select', { position: e.center, volume: 0.8, pitch: 1.8 });
-    }
-    w.telegraphs.aimLaser(e.laser, _muzzle, e.aimPoint);
-  },
-  fire(e, w) {
-    const s = soldierOf(e);
-    if (!s) return;
-    s.mag--;
-    s.firedAt = w.now;
-    muzzleOf(e, _muzzle);
-    _target.copy(e.aimPoint);
-    wander(s, w);
-    _dir.subVectors(_target, _muzzle).normalize();
-    const still = s.squad.outpost.stillFor >= SNIPE_STILL_SECONDS;
-    w.ctx.combat.fireRay(_muzzle, _dir, { damage: (still ? SNIPE_STILL_DAMAGE : SNIPE_DAMAGE) * e.damageMul, source: e.id, team: 'enemy', maxDistance: 240, tracer: 'snipe', whizz: 'sniper_crack', shooter: e });
-    w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'snipe', muzzleSocket(e));
-    s.squad.outpost.suppression.round(_muzzle, _dir);
-    w.ctx.audio.play('sniper_fire', { position: _muzzle, pitchJitter: 0.05 });
-    e.char.anim.play('shoot', 0.8);
-    e.shotsFired++;
-  },
-};
+export function marksman(t: MarksmanGun): AttackDef {
+  const snipe = sniperShot({ name: 'snipe', range: [10, 150], damage: t.damage, windup: t.aim, lock: t.lock, cooldown: t.cooldown });
+  return {
+    ...snipe,
+    requires: e => canAim(e) && withinFootRange(e, 90),
+    begin(e, w) {
+      snipe.begin(e, w);
+      if (!covered(e)) return;
+      const s = soldierOf(e)!;
+      const spotter = s.squad.members.find(m => m !== s && m.fighting && (s.squad.sniperTeam || m.variant?.id === 'sniperSpotter'));
+      if (spotter) s.squad.outpost.comms.say('spotCall', spotter);
+      w.telegraphs.releaseLaser(e.laser);
+      e.laser = -1;
+    },
+    windupTick(e, w, dt) {
+      const s = soldierOf(e);
+      if (!s) return;
+      const left = e.attackWindup - e.attackClock;
+      if (e.laser < 0 && (left <= TEAM.beam || !covered(e))) e.laser = w.telegraphs.acquireLaser(0xff1040, left <= TEAM.beam ? 0.7 : 0.35);
+      muzzleOf(e, _muzzle);
+      if (left > t.lock && (s.sees || w.cosmetic)) {
+        interceptPoint(w, s.squad.outpost.track, _muzzle, _muzzle.distanceTo(w.player.chest) / Math.max(left, t.lock), s.rankDef.lead, _target);
+        e.aimPoint.lerp(_target, 1 - Math.exp(-(LASER_RATE / s.rankDef.aim) * dt));
+      } else if (left <= t.lock && e.attackStage === 0) {
+        e.attackStage = 1;
+        w.telegraphs.setLaserStrength(e.laser, 1.6);
+        w.ctx.audio.play('menu_select', { position: e.center, volume: 0.8, pitch: 1.8 });
+      }
+      if (e.laser >= 0) w.telegraphs.aimLaser(e.laser, _muzzle, e.aimPoint);
+    },
+    fire(e, w) {
+      const s = soldierOf(e);
+      if (!s) return;
+      s.mag--;
+      s.firedAt = w.now;
+      muzzleOf(e, _muzzle);
+      _target.copy(e.aimPoint);
+      wander(s, w);
+      _dir.subVectors(_target, _muzzle).normalize();
+      const still = s.squad.outpost.stillFor >= SNIPE_STILL_SECONDS;
+      w.ctx.combat.fireRay(_muzzle, _dir, { damage: (still ? t.still : t.damage) * e.damageMul, source: e.id, team: 'enemy', maxDistance: 240, tracer: 'snipe', whizz: 'sniper_crack', shooter: e });
+      w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'snipe', muzzleSocket(e));
+      s.squad.outpost.suppression.round(_muzzle, _dir);
+      w.ctx.audio.play('sniper_fire', { position: _muzzle, pitch: t.pitch ?? 1, pitchJitter: 0.05 });
+      e.char.anim.play('shoot', 0.8);
+      e.shotsFired++;
+    },
+  };
+}
+const marksmanShot = marksman({ damage: SNIPE_DAMAGE, still: SNIPE_STILL_DAMAGE, aim: 1.45, lock: 0.28, cooldown: [2, 3] });
 
 /** Lands on the point, with a fuse that runs out shortly after. A good man holds it first, so there is less time to leave. */
 function lob(e: Enemy, w: AiWorld, flash: boolean): void {
@@ -448,15 +471,15 @@ export const grenade: AttackDef = {
 };
 
 /** It rolls free of his hand. Everyone near has about two seconds, him included. */
-export function dropGrenade(e: Enemy, w: AiWorld): void {
+export function dropGrenade(e: Enemy, w: AiWorld, left = LAST_FUSE): void {
   randomUnit(_rand);
   _muzzle.copy(e.center);
   _vel.set(_rand.x * LAST_ROLL, 1, _rand.z * LAST_ROLL);
   // Dropped on purpose: his own death by it is no joke, but a friend's is still on him. Its tag rides it to the blast.
   const s = soldierOf(e);
-  const tag = s ? s.squad.outpost.comms.talk.thrown(s, _muzzle, LAST_FUSE, false, true) : 0;
+  const tag = s ? s.squad.outpost.comms.talk.thrown(s, _muzzle, left, false, true) : 0;
   w.ctx.combat.spawnProjectile({
-    origin: _muzzle, velocity: _vel, kind: 'grenade', team: 'enemy', damage: 0, source: 'frag', gravity: -GRAVITY, fuse: LAST_FUSE, lifetime: LAST_FUSE + 1, trail: 'none', shooter: e, thrower: e.uid,
+    origin: _muzzle, velocity: _vel, kind: 'grenade', team: 'enemy', damage: 0, source: 'frag', gravity: -GRAVITY, fuse: left, lifetime: left + 1, trail: 'none', shooter: e, thrower: e.uid,
     explosion: { radius: FRAG_RADIUS, damage: FRAG_DAMAGE * e.damageMul, kind: 'grenade', selfDamage: 1, throwTag: tag || undefined },
   });
   w.ctx.audio.play('grenade_pin', { position: e.center, volume: 0.8 });

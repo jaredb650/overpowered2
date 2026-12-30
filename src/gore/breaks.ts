@@ -350,6 +350,12 @@ export class BreakGore {
     return true;
   }
 
+  /** Gear whose fixing has been shot away: a copy of each flies, his own is hidden until he is reset. */
+  knockGear(dir: THREE.Vector3, worn: readonly THREE.Object3D[]): void {
+    for (const o of worn) { o.visible = false; _gear.push(o); }
+    this.throwGear(dir);
+  }
+
   /** A hit can dislodge the face guard while the helmet underneath still works. */
   knockVisor(char: CharacterInstance, dir: THREE.Vector3): void {
     const visor = char.bones[B.head]?.children.find(o => o.name === BREAKAWAY_VISOR && o.visible);

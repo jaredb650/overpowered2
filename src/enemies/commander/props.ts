@@ -11,11 +11,16 @@ import type { CharacterInstance, Ctx } from '../../core/contracts';
 import { BREAKAWAY_VISOR } from '../../gore/surface';
 import { ModelBuilder, ModelMaterials } from '../../progression/modelkit';
 
-export type PropKind = 'whip' | 'mast' | 'designator' | 'visor' | 'foil' | 'grenade' | 'vest' | 'detonator' | 'cap';
+export type PropKind = 'whip' | 'mast' | 'designator' | 'visor' | 'foil' | 'grenade' | 'vest' | 'detonator' | 'cap' | 'satchel' | 'jamBox';
 /** By bit, for co-op: the host tells its guests what each man wears (`mask`, `dress`). Add at the end only. */
-export const PROP_KINDS: readonly PropKind[] = ['whip', 'mast', 'designator', 'visor', 'foil', 'grenade', 'vest', 'detonator', 'cap'];
+export const PROP_KINDS: readonly PropKind[] = ['whip', 'mast', 'designator', 'visor', 'foil', 'grenade', 'vest', 'detonator', 'cap', 'satchel', 'jamBox'];
 /** In a man's gear bits (`Commander.gearOf`): his helmet is the heavy one. Above every bit of `PROP_KINDS`. */
 export const GEAR_HEAVY = 1 << 12;
+/** His cloak is up (cloakLook.ts), and he is standing still in it. */
+export const GEAR_CLOAK = 1 << 13;
+export const GEAR_CLOAK_STILL = 1 << 14;
+/** One past the biggest gear number there is: a guest drops anything from here up. Moves with the last bit above. */
+export const GEAR_END = GEAR_CLOAK_STILL << 1;
 
 const STEEL = 0x3a4048;
 const DARK = 0x14171c;
@@ -66,6 +71,20 @@ const FITS: Record<PropKind, Fit> = {
   detonator: {
     bone: B.handR, at: [0, 0.08, 0.02],
     build: b => b.box(0.05, 0.11, 0.05, 0xb79c3a).glow(new THREE.SphereGeometry(0.024, 8, 6), RED, 7, { at: [0, 0.07, 0] }),
+  },
+  // A sapper's: a canvas pack stuffed out of shape, a bedroll of det cord on top, two charges strapped under it and a reel of wire at the side.
+  satchel: {
+    bone: B.chest, at: [0, 0.04, -0.2],
+    build: b => b.box(0.3, 0.3, 0.13, 0x3a3a28).cyl(0.15, 0.17, 0.3, 10, 0x434330, { at: [0, -0.01, -0.03] })
+      .cyl(0.062, 0.062, 0.38, 10, 0x6b2a1c, { at: [0, 0.2, -0.02], rot: [0, 0, Math.PI / 2] }).cyl(0.066, 0.066, 0.03, 10, DARK, { at: [-0.1, 0.2, -0.02], rot: [0, 0, Math.PI / 2] }).cyl(0.066, 0.066, 0.03, 10, DARK, { at: [0.1, 0.2, -0.02], rot: [0, 0, Math.PI / 2] })
+      .cyl(0.085, 0.085, 0.05, 14, 0x8c2a18, { at: [0.19, 0, -0.02], rot: [0, 0, Math.PI / 2] }).cyl(0.045, 0.045, 0.07, 10, DARK, { at: [0.19, 0, -0.02], rot: [0, 0, Math.PI / 2] })
+      .box(0.11, 0.06, 0.15, 0x63583e, { at: [-0.075, -0.2, -0.02] }).box(0.11, 0.06, 0.15, 0x63583e, { at: [0.075, -0.2, -0.02] }).box(0.28, 0.015, 0.16, 0xa02818, { at: [0, -0.2, -0.02] })
+      .glow(new THREE.SphereGeometry(0.016, 6, 5), RED, 6, { at: [-0.075, -0.16, -0.1] }),
+  },
+  // The jammer itself, on its strap at his hip while he carries it.
+  jamBox: {
+    bone: B.hips, at: [0.24, -0.04, 0.02], rot: [0, 0.2, 0],
+    build: b => b.box(0.2, 0.3, 0.36, 0x2c3a40).box(0.21, 0.03, 0.37, STEEL, { at: [0, 0.1, 0] }).cyl(0.012, 0.012, 0.4, 6, STEEL, { at: [0.05, 0.34, 0.1] }).glow(new THREE.BoxGeometry(0.02, 0.05, 0.12), CYAN, 3, { at: [0.105, 0, 0] }),
   },
   // Only the suit wears this, and the suit's head is twice a man's. It sits high and large or the helmet swallows it.
   cap: {

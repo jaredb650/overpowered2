@@ -819,13 +819,13 @@
   },
   "heavyThighL": {
    "file": "heavyThighL.bin",
-   "bytes": 34788,
-   "triangles": 1200,
+   "bytes": 31640,
+   "triangles": 1198,
    "kind": "prop"
   },
   "heavyThighR": {
    "file": "heavyThighR.bin",
-   "bytes": 35128,
+   "bytes": 32688,
    "triangles": 1200,
    "kind": "prop"
   },
@@ -1026,6 +1026,120 @@
    "bytes": 763332,
    "triangles": 13990,
    "kind": "character"
+  },
+  "spotterBody": {
+   "file": "spotterBody.bin",
+   "bytes": 685740,
+   "triangles": 11980,
+   "kind": "character"
+  },
+  "spotterHelmet": {
+   "file": "spotterHelmet.bin",
+   "bytes": 99964,
+   "triangles": 3590,
+   "kind": "prop"
+  },
+  "spotterChest": {
+   "file": "spotterChest.bin",
+   "bytes": 81844,
+   "triangles": 2798,
+   "kind": "prop"
+  },
+  "spotterPack": {
+   "file": "spotterPack.bin",
+   "bytes": 127580,
+   "triangles": 4598,
+   "kind": "prop"
+  },
+  "spotterShoulderL": {
+   "file": "spotterShoulderL.bin",
+   "bytes": 51036,
+   "triangles": 1788,
+   "kind": "prop"
+  },
+  "spotterShoulderR": {
+   "file": "spotterShoulderR.bin",
+   "bytes": 52132,
+   "triangles": 1784,
+   "kind": "prop"
+  },
+  "spotterThighL": {
+   "file": "spotterThighL.bin",
+   "bytes": 33340,
+   "triangles": 1198,
+   "kind": "prop"
+  },
+  "spotterThighR": {
+   "file": "spotterThighR.bin",
+   "bytes": 31732,
+   "triangles": 1198,
+   "kind": "prop"
+  },
+  "spotterShinL": {
+   "file": "spotterShinL.bin",
+   "bytes": 33956,
+   "triangles": 1196,
+   "kind": "prop"
+  },
+  "spotterShinR": {
+   "file": "spotterShinR.bin",
+   "bytes": 34628,
+   "triangles": 1196,
+   "kind": "prop"
+  },
+  "spotterRifle": {
+   "file": "spotterRifle.bin",
+   "bytes": 121624,
+   "triangles": 4400,
+   "kind": "prop"
+  },
+  "deadeyeBody": {
+   "file": "deadeyeBody.bin",
+   "bytes": 717424,
+   "triangles": 12976,
+   "kind": "character"
+  },
+  "heavySniperBody": {
+   "file": "heavySniperBody.bin",
+   "bytes": 751436,
+   "triangles": 12956,
+   "kind": "character"
+  },
+  "cyclopsHelmet": {
+   "file": "cyclopsHelmet.bin",
+   "bytes": 116140,
+   "triangles": 4184,
+   "kind": "prop"
+  },
+  "recoilPlate": {
+   "file": "recoilPlate.bin",
+   "bytes": 74388,
+   "triangles": 2798,
+   "kind": "prop"
+  },
+  "recoilShoulder": {
+   "file": "recoilShoulder.bin",
+   "bytes": 65096,
+   "triangles": 2174,
+   "kind": "prop"
+  },
+  "bigRounds": {
+   "file": "bigRounds.bin",
+   "bytes": 96148,
+   "triangles": 3600,
+   "kind": "prop"
+  },
+  "deadeyeRifle": {
+   "file": "deadeyeRifle.bin",
+   "bytes": 119632,
+   "triangles": 4200,
+   "kind": "prop"
+  },
+  "bigRifle": {
+   "file": "bigRifle.bin",
+   "bytes": 146576,
+   "triangles": 5200,
+   "kind": "prop"
   }
  }
 }

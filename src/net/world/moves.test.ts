@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Enemy } from '../../enemies/Enemy';
 import { EnemyManager } from '../../enemies/EnemyManager';
-import { GEAR_HEAVY } from '../../enemies/commander/props';
+import { GEAR_CLOAK, GEAR_CLOAK_STILL, GEAR_HEAVY } from '../../enemies/commander/props';
 import { ELITE_RANK } from '../../enemies/outpost/elite/plan';
 import { RANKS, RANK_ORDER } from '../../enemies/outpost/rank';
 import { enlist, Soldier } from '../../enemies/outpost/soldier';
@@ -427,6 +427,9 @@ describe('soldier identity', () => {
     const copy = soldier(guest.copy(7, 0), 11, 'Zulu', false);
     guest.take({ t: 'who', list: [[7, 4, 22, 45, 3, 1, 5, 7, 'Bravo', 1 | 8 | GEAR_HEAVY]] });
     expect(wear).toHaveBeenLastCalledWith(copy, 1 | 8 | GEAR_HEAVY);
+    // Every bit there is gets through: the cloak was dropped as "no such gear" once.
+    guest.take({ t: 'who', list: [[7, 4, 22, 45, 3, 1, 5, 7, 'Bravo', GEAR_CLOAK | GEAR_CLOAK_STILL]] });
+    expect(wear).toHaveBeenLastCalledWith(copy, GEAR_CLOAK | GEAR_CLOAK_STILL);
     // Gear no man can have is no gear; the rest of the row still counts.
     guest.take({ t: 'who', list: [[7, 4, 22, 45, 3, 1, 5, 7, 'Bravo', -4]] });
     expect(wear).toHaveBeenLastCalledWith(copy, 0);

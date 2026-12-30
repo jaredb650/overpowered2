@@ -6,7 +6,7 @@
  */
 import type { EnemyId } from '../../core/gameplay';
 import { ELITE_IDS, ELITES } from './elite/plan';
-import { arrange } from './variants/roster';
+import { arrange, isSniperPair, SNIPER_PAIR } from './variants/roster';
 
 export type Role = 'rifle' | 'shotgun' | 'machinegun' | 'rocket' | 'marksman' | 'shield' | 'medic' | 'ward';
 
@@ -61,6 +61,8 @@ export const MAX_HOSTILE = 18;
 const FIRST_WAVE_STRENGTH = 8;
 const STRENGTH_PER_WAVE = 2;
 const MAX_STRENGTH = 40;
+/** Sniper teams in one wave's own squads. The Commander may add his. */
+const MOST_PAIRS = 2;
 export const MIN_SQUAD = 3;
 export const MAX_SQUAD = 6;
 
@@ -68,7 +70,7 @@ export interface SquadTemplate {
   /** First wave this squad type can appear in. */
   from: number;
   weight: number;
-  /** In seat order. The first seat leads unless its role rules it out. */
+  /** In seat order. The first seat leads unless its role rules it out. A pair is never grown into a squad (`isSniperPair`). */
   members: readonly EnemyId[];
 }
 
@@ -79,7 +81,7 @@ export const SQUAD_TEMPLATES: readonly SquadTemplate[] = [
   { from: 2, weight: 2, members: ['riot', 'gunner', 'trooper', 'trooper'] },
   { from: 3, weight: 2, members: ['trooper', 'brute', 'warden', 'trooper', 'trooper'] },
   { from: 3, weight: 1.5, members: ['trooper', 'rocketeer', 'trooper'] },
-  { from: 4, weight: 1.5, members: ['sniper', 'trooper', 'trooper'] },
+  { from: 4, weight: 1.5, members: SNIPER_PAIR },
   { from: 5, weight: 1.5, members: ['riot', 'trooper', 'gunner', 'warden', 'trooper'] },
   { from: 6, weight: 1.5, members: ['trooper', 'brute', 'rocketeer', 'warden', 'riot', 'trooper'] },
 ];
@@ -91,13 +93,13 @@ const OPENING: readonly (readonly EnemyId[])[] = [SQUAD_TEMPLATES[0]!.members, S
 
 export function composeOutpostWave(wave: number, roll: () => number = Math.random): EnemyId[][] {
   if (wave <= 1) return OPENING.map(s => [...s]);
-  const open = SQUAD_TEMPLATES.filter(t => t.from <= wave);
+  let open = SQUAD_TEMPLATES.filter(t => t.from <= wave);
   const out: EnemyId[][] = [];
   let left = waveStrength(wave);
   while (left > 0) {
     if (left < MIN_SQUAD && out.length > 0) {
       // A squad of one or two is no squad. The odd men fill empty seats instead.
-      const room = out.find(s => s.length < MAX_SQUAD);
+      const room = out.find(s => s.length < MAX_SQUAD && !isSniperPair(s));
       if (!room) break;
       room.push('trooper');
       left--;
@@ -117,9 +119,13 @@ export function composeOutpostWave(wave: number, roll: () => number = Math.rando
     const squad = picked.members.slice(0, Math.min(picked.members.length, left));
     out.push(squad);
     left -= squad.length;
+    // Two is plenty, and never the squad the wave opens on.
+    if (out.filter(isSniperPair).length >= MOST_PAIRS) open = open.filter(t => t.members !== SNIPER_PAIR);
   }
   // Every squad has a trooper to lead it and one to be its medic (variants/roster.ts).
   // The wave's men are the wave's men: a seat changes hands, and nobody is added.
+  const first = out.findIndex(s => !isSniperPair(s));
+  if (first > 0) out.unshift(...out.splice(first, 1));
   return out.map(s => arrange(s, wave, MAX_SQUAD, roll, true));
 }
 
@@ -140,7 +146,7 @@ export interface Doctrine {
   stacks: boolean;
   /** Metres a rifleman backs away from the player at. 0 lets him stand. */
   keepOut: number;
-  /** Orders and sightings stay off the air. Screams do not. */
+  /** The radios are off: nothing reaches the player's set, and only somebody close by hears what a man says (comms.ts `offAir`). */
   radioSilence: boolean;
 }
 

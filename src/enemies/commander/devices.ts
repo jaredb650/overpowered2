@@ -1,5 +1,5 @@
 /**
- * Everything the Commander leaves lying around: mines, wires, claymores, cables, decoy beacons, charges, mortar tubes. Each one has a
+ * Everything the Commander's men leave lying around: mines, wires, charges, decoy beacons, the jammer box, mortar tubes. Each one has a
  * blink and a sound before it does anything, and each one can be shot or blown up, because section 16.5 says a trap that cannot be
  * answered is a cheat.
  *
@@ -12,9 +12,11 @@ import { clamp, rand } from '../../core/math';
 import { ModelBuilder, ModelMaterials } from '../../progression/modelkit';
 import type { Commander } from './index';
 
-export type DeviceKind = 'mine' | 'tripwire' | 'claymore' | 'snare' | 'beacon' | 'charge' | 'tube';
+export type DeviceKind = 'mine' | 'tripwire' | 'beacon' | 'charge' | 'tube' | 'jammer';
+/** The ones that hurt, and pay when they are shot. */
+export const TRAP_KINDS: ReadonlySet<DeviceKind> = new Set<DeviceKind>(['mine', 'tripwire', 'charge']);
 
-/** Oldest out past this. Only the tube is spared: it is what the crew stand around. */
+/** Oldest out past this. The tube and the jammer are spared: men stand around them. */
 const MAX_DEVICES = 28;
 const MINE_REACH = 1.5;
 const MINE_BLAST = 4.6;
@@ -29,17 +31,6 @@ const WIRE_CLEAR = 0.75;
 const WIRE_FUSE = 0.3;
 const WIRE_BLAST = 5;
 const WIRE_DAMAGE = 34;
-const CLAYMORE_REACH = 5.5;
-/** Cosine of the half angle of the claymore's fan. */
-const CLAYMORE_FAN = 0.72;
-const CLAYMORE_FUSE = 0.35;
-const CLAYMORE_DAMAGE = 48;
-const CLAYMORE_BLAST = 5.5;
-/** Metres a second past which a cable takes the legs out. Under it the player steps over and only trips the alarm. */
-const SNARE_SPEED = 9;
-const SNARE_DAMAGE = 8;
-const SNARE_STOP = 0.85;
-const SNARE_ALARM = 26;
 const CHARGE_BLAST = 5;
 const CHARGE_DAMAGE = 42;
 const CHARGE_FUSE = 0.7;
@@ -54,13 +45,13 @@ const BLINK_FUSE = 0.12;
 
 const RED = 0xff2a18;
 const AMBER = 0xffa400;
-const GREEN = 0x4dff6a;
+const CYAN = 0x39e0ff;
 const STEEL = 0x3a4048;
 const DARK = 0x1a1e24;
 const OLIVE = 0x39452e;
 const LED_RED = new THREE.Color(RED).multiplyScalar(6);
 const LED_AMBER = new THREE.Color(AMBER).multiplyScalar(5);
-const LED_GREEN = new THREE.Color(GREEN).multiplyScalar(4);
+const LED_CYAN = new THREE.Color(CYAN).multiplyScalar(5);
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -69,10 +60,7 @@ const _hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), 
 /** Someone a device can go off under: a player, as the device reads them. The solo game has one, the host's own. */
 export interface Walker {
   readonly position: THREE.Vector3;
-  readonly velocity: THREE.Vector3;
   readonly alive: boolean;
-  /** A cable took their legs: the stop and the hurt, wherever their game runs. */
-  snared(at: THREE.Vector3, damage: number, cause: string): void;
 }
 
 /**
@@ -99,7 +87,7 @@ export class Device {
   readonly position = new THREE.Vector3();
   /** The far post of a wire. */
   readonly end = new THREE.Vector3();
-  /** Which way a claymore looks. */
+  /** Which way it looks, for one that has a front. */
   readonly facing = new THREE.Vector3(0, 0, 1);
   /** What the blast counts as, for gifts, the gloating and the killed-by line. */
   cause = 'mine';
@@ -137,10 +125,9 @@ export class Devices {
   private readonly ledGeometry = new THREE.SphereGeometry(0.035, 8, 6);
   private readonly wireGeometry = new THREE.CylinderGeometry(0.008, 0.008, 1, 4, 1, true).translate(0, 0.5, 0);
   private readonly wireRed: THREE.MeshBasicMaterial;
-  private readonly wireCable: THREE.MeshBasicMaterial;
   private readonly ledRed: THREE.MeshBasicMaterial;
   private readonly ledAmber: THREE.MeshBasicMaterial;
-  private readonly ledGreen: THREE.MeshBasicMaterial;
+  private readonly ledCyan: THREE.MeshBasicMaterial;
   /** The beacon's false man is drawn only by the X-ray pass. */
   private readonly ghostMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   private readonly ghostGeometry = ghostFigure();
@@ -159,27 +146,14 @@ export class Devices {
     const glow = (color: THREE.Color) => new THREE.MeshBasicMaterial({ color, toneMapped: false, fog: false });
     this.ledRed = glow(LED_RED);
     this.ledAmber = glow(LED_AMBER);
-    this.ledGreen = glow(LED_GREEN);
+    this.ledCyan = glow(LED_CYAN);
     this.wireRed = new THREE.MeshBasicMaterial({ color: new THREE.Color(RED).multiplyScalar(2.4), toneMapped: false, fog: false, transparent: true, opacity: 0.8, depthWrite: false });
-    this.wireCable = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xfff0c0).multiplyScalar(1.6), toneMapped: false, fog: false });
-    const self = this;
     this.solo.push({
       get position() { return c.w.player.position; },
-      get velocity() { return c.w.ctx.player.velocity; },
       get alive() { return c.w.player.alive; },
-      snared(at, damage, cause) { self.stop(at, damage, cause); },
     });
     // Co-op host: a guest's blast sets devices off as the host's own does (net/world/fort.ts raises it).
-    ctx.events?.on('coop:blast', e => this.onBlast(e.center, e.radius));
-  }
-
-  /** The cable's work on this browser's own player: most of their speed gone, a jolt, and the hurt. */
-  stop(at: THREE.Vector3, damage: number, cause: string): void {
-    const { ctx } = this.c.w;
-    ctx.camera.addTrauma(0.6);
-    _a.copy(ctx.player.velocity).multiplyScalar(-SNARE_STOP);
-    ctx.player.push(_a);
-    this.c.hurt(damage, at, cause);
+    ctx.events?.on('coop:blast', e => this.onBlast(e.center, e.radius, true, e.by ?? null));
   }
 
   private stock(kind: DeviceKind): Stock {
@@ -194,16 +168,16 @@ export class Devices {
         b.cyl(0.19, 0.22, 0.07, 10, OLIVE, { at: [0, 0.035, 0] }).cyl(0.07, 0.09, 0.04, 8, DARK, { at: [0, 0.09, 0] });
         break;
       case 'tripwire':
-      case 'snare':
         b.box(0.05, 0.42, 0.05, STEEL, { at: [0, 0.21, 0] }).box(0.1, 0.1, 0.1, DARK, { at: [0, 0.42, 0] });
         ledAt = [0, 0.5, 0];
         break;
-      case 'claymore':
-        b.box(0.24, 0.14, 0.05, OLIVE, { at: [0, 0.22, 0], rot: [-0.18, 0, 0] })
-          .box(0.015, 0.16, 0.015, STEEL, { at: [-0.09, 0.08, 0], rot: [0, 0, 0.2] })
-          .box(0.015, 0.16, 0.015, STEEL, { at: [0.09, 0.08, 0], rot: [0, 0, -0.2] });
-        led = this.ledGreen;
-        ledAt = [0.08, 0.31, 0.02];
+      // A field transmitter on its side: handle, whip, a row of lit switches. Bigger than a trap, and it hums.
+      case 'jammer':
+        b.box(0.5, 0.34, 0.34, 0x2c3a40, { at: [0, 0.19, 0] }).box(0.52, 0.04, 0.36, STEEL, { at: [0, 0.3, 0] }).box(0.52, 0.04, 0.36, STEEL, { at: [0, 0.07, 0] })
+          .cyl(0.02, 0.02, 0.3, 8, DARK, { at: [0, 0.4, 0], rot: [0, 0, Math.PI / 2] }).cyl(0.012, 0.018, 1.15, 6, STEEL, { at: [0.18, 0.92, -0.08], rot: [0.06, 0, -0.05] })
+          .box(0.3, 0.14, 0.02, DARK, { at: [-0.04, 0.2, 0.175] }).glow(new THREE.BoxGeometry(0.2, 0.025, 0.02), CYAN, 3, { at: [-0.04, 0.23, 0.19] });
+        led = this.ledCyan;
+        ledAt = [0.2, 1.52, -0.05];
         break;
       case 'beacon':
         b.box(0.26, 0.15, 0.2, DARK, { at: [0, 0.075, 0] }).box(0.02, 0.62, 0.02, STEEL, { at: [0.08, 0.42, 0.06] }).box(0.1, 0.04, 0.02, STEEL, { at: [-0.04, 0.17, -0.06] });
@@ -243,7 +217,7 @@ export class Devices {
 
   private add(kind: DeviceKind, at: THREE.Vector3, cause: string, reach: number): Device {
     if (this.live.length >= MAX_DEVICES) {
-      const i = this.live.findIndex(d => d.kind !== 'tube');
+      const i = this.live.findIndex(d => d.kind !== 'tube' && d.kind !== 'jammer');
       if (i >= 0) {
         this.link?.gone(this.live[i]!, 0);
         this.remove(i);
@@ -283,16 +257,16 @@ export class Devices {
     return this.laid(this.add('mine', at, 'mine', MINE_REACH));
   }
 
-  private wired(kind: 'tripwire' | 'snare', a: THREE.Vector3, b: THREE.Vector3, cause: string, material: THREE.Material): Device {
-    const d = this.add(kind, a, cause, 0);
+  private wired(a: THREE.Vector3, b: THREE.Vector3): Device {
+    const d = this.add('tripwire', a, 'tripwire', 0);
     d.end.copy(b);
     d.end.y = a.y;
-    const post = this.spareMast.pop() ?? this.stock(kind);
+    const post = this.spareMast.pop() ?? this.stock('tripwire');
     post.model.position.copy(d.end);
     post.model.visible = true;
     d.post = post.model;
     const wire = this.spareWire.pop() ?? new THREE.Mesh(this.wireGeometry);
-    wire.material = material;
+    wire.material = this.wireRed;
     _a.subVectors(d.end, a);
     const length = _a.length();
     wire.position.copy(a);
@@ -306,18 +280,13 @@ export class Devices {
   }
 
   tripwire(a: THREE.Vector3, b: THREE.Vector3): Device {
-    return this.laid(this.wired('tripwire', a, b, 'tripwire', this.wireRed));
+    return this.laid(this.wired(a, b));
   }
 
-  snare(a: THREE.Vector3, b: THREE.Vector3): Device {
-    return this.laid(this.wired('snare', a, b, 'snare', this.wireCable));
-  }
-
-  /** `facing` is where it will spray: toward the ground the player comes from. */
-  claymore(at: THREE.Vector3, facing: THREE.Vector3): Device {
-    const d = this.add('claymore', at, 'claymore', CLAYMORE_REACH);
-    d.facing.copy(facing).setY(0).normalize();
-    d.model!.rotation.set(0, Math.atan2(d.facing.x, d.facing.z), 0);
+  /** The sonar jammer, set down by the man who carries it (jammerBox.ts). */
+  jammer(at: THREE.Vector3, facing: number): Device {
+    const d = this.add('jammer', at, 'jammer', 0);
+    d.model!.rotation.set(0, facing, 0);
     return this.laid(d);
   }
 
@@ -349,9 +318,7 @@ export class Devices {
   /** The host laid device `id`: the same model in the same place, with its far post or its facing, lit if its fuse is. */
   put(id: number, kind: DeviceKind, at: THREE.Vector3, end: THREE.Vector3, facing: THREE.Vector3, yaw: number, fuse: number): void {
     if (this.live.some(d => d.id === id)) return;
-    const d = kind === 'tripwire' ? this.wired('tripwire', at, end, 'tripwire', this.wireRed)
-      : kind === 'snare' ? this.wired('snare', at, end, 'snare', this.wireCable)
-        : this.add(kind, at, kind, 0);
+    const d = kind === 'tripwire' ? this.wired(at, end) : this.add(kind, at, kind, 0);
     d.id = id;
     d.facing.copy(facing);
     d.model!.rotation.set(0, yaw, 0);
@@ -390,7 +357,7 @@ export class Devices {
     const p = w.ctx.player;
     for (const d of this.live) {
       this.blink(d, now);
-      if (d.lit || d.kind === 'tube' || d.kind === 'beacon' || !p.alive) continue;
+      if (d.lit || d.kind === 'tube' || d.kind === 'beacon' || d.kind === 'jammer' || !p.alive) continue;
       this.listen(d, now, p.position);
     }
   }
@@ -443,13 +410,11 @@ export class Devices {
     _a.copy(d.position);
     const kind = d.kind;
     const cause = d.cause;
-    if (kind === 'claymore') _a.addScaledVector(d.facing, 1.5);
     this.link?.gone(d, 2);
     this.remove(i);
     switch (kind) {
       case 'mine': c.boom(_a, MINE_BLAST, MINE_DAMAGE, cause); break;
       case 'tripwire': c.boom(_a, WIRE_BLAST, WIRE_DAMAGE, cause); break;
-      case 'claymore': c.boom(_a, CLAYMORE_BLAST, CLAYMORE_DAMAGE, cause); break;
       case 'charge': c.boom(_a, CHARGE_BLAST, CHARGE_DAMAGE, cause); break;
       default: break;
     }
@@ -470,7 +435,7 @@ export class Devices {
         if (d.fuse <= 0) this.detonate(d);
         continue;
       }
-      if (d.kind === 'tube' || d.kind === 'beacon') continue;
+      if (d.kind === 'tube' || d.kind === 'beacon' || d.kind === 'jammer') continue;
       // The tick is for this screen's own ears.
       if (this.solo[0]!.alive) this.listen(d, now, this.link ? own.position : w.player.position);
       for (const p of walkers) {
@@ -485,12 +450,6 @@ export class Devices {
             break;
           case 'tripwire':
             if (this.crossing(d)) this.trigger(d, WIRE_FUSE);
-            break;
-          case 'snare':
-            if (this.crossing(d)) this.spring(d);
-            break;
-          case 'claymore':
-            if (this.inFan(d)) this.trigger(d, CLAYMORE_FUSE);
             break;
         }
       }
@@ -527,30 +486,6 @@ export class Devices {
     return Math.hypot(d.position.x + ax * t - p.x, d.position.z + az * t - p.z) < WIRE_REACH;
   }
 
-  private spring(d: Device): void {
-    const { ctx } = this.c.w;
-    const c = this.c;
-    const p = this.walker!;
-    // Alone this is the sensed speed (enemies' `PlayerSense`: half the vertical counted); a co-op walker's is the same sum.
-    const speed = this.link ? Math.hypot(p.velocity.x, p.velocity.y * 0.5, p.velocity.z) : c.w.player.speed;
-    if (speed < SNARE_SPEED) {
-      ctx.audio.play('metal_clang', { position: d.position, volume: 0.8 });
-      c.o.noise(d.position, SNARE_ALARM);
-    } else {
-      ctx.audio.play('metal_clang', { position: d.position, pitch: 0.7 });
-      p.snared(d.position, SNARE_DAMAGE, d.cause);
-    }
-    this.disarm(d, true);
-  }
-
-  private inFan(d: Device): boolean {
-    const p = this.walker!;
-    _a.subVectors(p.position, d.position).setY(0);
-    const dist = _a.length();
-    if (dist > d.reach || dist < 0.01 || Math.abs(p.position.y - d.position.y) > 2) return false;
-    return _a.multiplyScalar(1 / dist).dot(d.facing) > CLAYMORE_FAN;
-  }
-
   /** A round down the line of `dir`. Mines and charges go off. Beacons die quietly. */
   onShot(origin: THREE.Vector3, dir: THREE.Vector3): void {
     if (this.live.length === 0) return;
@@ -574,14 +509,24 @@ export class Devices {
     else this.shoot(best, dir);
   }
 
-  /** A round found it: a mine or a charge goes off, a beacon or a cable dies with a clang. */
-  shoot(d: Device, dir: THREE.Vector3): void {
+  /** A player's round found it: a mine or a charge goes off, a wire's post, a decoy or the jammer dies with a clang. A trap pays, and so does the jammer. */
+  shoot(d: Device, dir: THREE.Vector3, by: string | null = null): void {
     if (!d.live || d.kind === 'tube') return;
-    if (d.kind === 'beacon' || d.kind === 'snare') {
-      this.c.w.ctx.fx.sparks(d.position, dir, 12, 0xffd0a0);
-      this.c.w.ctx.audio.play('metal_clang', { position: d.position, volume: 0.7, pitch: 1.6 });
-      this.disarm(d, true);
-    } else this.detonate(d);
+    this.pay(d, by);
+    if (d.kind === 'mine' || d.kind === 'charge') {
+      this.detonate(d);
+      return;
+    }
+    this.c.w.ctx.fx.sparks(d.position, dir, d.kind === 'jammer' ? 26 : 12, 0xffd0a0);
+    this.c.w.ctx.audio.play('metal_clang', { position: d.position, volume: 0.8, pitch: d.kind === 'jammer' ? 0.9 : 1.6 });
+    this.disarm(d, true);
+    if (d.kind === 'jammer') this.c.jammer.boxLost(d);
+  }
+
+  /** Found and dealt with before it did its work. One already burning is only going off, and pays nobody. */
+  private pay(d: Device, by: string | null): void {
+    if (d.lit || !(TRAP_KINDS.has(d.kind) || d.kind === 'jammer')) return;
+    this.c.w.ctx.events.emit('commander:defused', { position: d.position.clone(), kind: d.kind, by });
   }
 
   /** Distance along the shot to the point nearest `p`, or Infinity if the shot misses it. */
@@ -595,14 +540,19 @@ export class Devices {
   }
 
   /** Any blast in the world. A live charge next to it goes too, a beat later, and a beacon or a tube is scrap. */
-  onBlast(center: THREE.Vector3, radius: number): void {
+  onBlast(center: THREE.Vector3, radius: number, ours = false, by: string | null = null): void {
     // Co-op guest: the host hears this player's blast (`coop:blast`) and says what it did.
     if (this.link?.guest) return;
     for (let i = this.live.length - 1; i >= 0; i--) {
       const d = this.live[i]!;
       if (d.lit || d.position.distanceTo(center) > radius) continue;
-      if (d.kind === 'beacon' || d.kind === 'snare') this.disarm(d);
-      else if (d.kind === 'tube') {
+      // His own shells and the men's grenades set traps off too, and nobody is paid for that.
+      if (ours) this.pay(d, by);
+      if (d.kind === 'beacon') this.disarm(d);
+      else if (d.kind === 'jammer') {
+        this.disarm(d, true);
+        this.c.jammer.boxLost(d);
+      } else if (d.kind === 'tube') {
         this.c.mortars.tubeLost(d);
         this.disarm(d);
       } else this.trigger(d, 0.12);

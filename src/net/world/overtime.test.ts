@@ -15,7 +15,7 @@ describe('Overtime wire formats', () => {
     for (const c of choices) expect(cleanChoice(JSON.parse(JSON.stringify(c)))).toEqual(c);
     const wave = { round: 21, overtime: true, waveStart: 337.027 };
     expect(cleanRound(JSON.parse(JSON.stringify(wave)))).toEqual(wave);
-    const join = { round: 12, command: 'Whitcombe', retired: ['mines', 'playDead'] };
+    const join = { round: 12, command: 'Whitcombe', retired: ['sappers', 'mortars'] };
     expect(cleanJoin(JSON.parse(JSON.stringify(join)))).toEqual(join);
     expect(cleanJoin({ ...join, round: 10 })).toMatchObject({ round: 10 });
   });
@@ -29,11 +29,11 @@ describe('Overtime wire formats', () => {
     for (const wave of [10, 12.5, -1, Infinity]) expect(cleanRound({ round: wave, overtime: true, waveStart: 10 })).toBeNull();
     for (const waveStart of [NaN, -1, '10']) expect(cleanRound({ round: 12, overtime: true, waveStart })).toBeNull();
     expect(cleanRound({ round: 12, overtime: false, waveStart: 10 })).toBeNull();
-    for (const retired of [null, ['unknown'], ['snipers'], Array(30).fill('mines')]) {
+    for (const retired of [null, ['unknown'], ['snipers'], Array(30).fill('sappers')]) {
       expect(cleanJoin({ round: 12, command: 'Whitcombe', retired })).toBeNull();
     }
     expect(cleanJoin({ round: 12, command: 'Commander', retired: [] })).toBeNull();
-    expect(cleanJoin({ round: 12, command: 'Whitcombe', retired: ['mines', 'mines'] })?.retired).toEqual(['mines']);
+    expect(cleanJoin({ round: 12, command: 'Whitcombe', retired: ['sappers', 'sappers'] })?.retired).toEqual(['sappers']);
   });
 
   it('round-trips all four canopy states in the initial drop and canopy change formats', () => {

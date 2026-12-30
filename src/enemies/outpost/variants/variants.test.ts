@@ -11,7 +11,7 @@ import { Injuries } from '../../wounds/injuries';
 import { composeOutpostWave, NEVER_LEADS, waveStrength } from '../doctrine';
 import { buildSquad } from '../overtime/compose';
 import { ailing, MEDIC, patchSeconds } from '../medic';
-import { wants } from '../ward';
+import { ladder, standing } from '../ward';
 import type { Soldier } from '../soldier';
 import { packIssue, platesFor, readIssue, variantDef } from './index';
 import { issuedPlates, KIND_FACT, SAME, seatShare, sheetFor, SPECIAL_IDS, squadMost, VARIANT_GUNS, VARIANT_SHEETS } from './plan';
@@ -32,6 +32,7 @@ describe('who is in a squad', () => {
     }
     for (let size = 3; size <= 10; size++) for (let i = 0; i < 60; i++) {
       const s = buildSquad(size, 11 + i % 20, roll);
+      expect(s).not.toContain('sniper');
       expect(s.length).toBe(size);
       expect(count(s, 'trooper'), s.join()).toBeGreaterThanOrEqual(2);
     }
@@ -89,7 +90,7 @@ describe('the sheets', () => {
 
   it('keeps the wire order: a guest is told a place in this list, so nothing is ever moved in it', () => {
     expect(VARIANT_IDS).toEqual(['rifleman', 'heavyRifleman', 'machineGunner', 'lightGrenadier', 'runner', 'pump', 'doubleBarrel', 'slugGunner', 'drumGunner',
-      'minigunner', 'gunShieldBrute', 'cannonBrute', 'rocketMan', 'heavyGrenadier', 'smokeMan', 'flasher', 'combatMedic', 'ultraGrenadier', 'ultraCannon']);
+      'minigunner', 'gunShieldBrute', 'cannonBrute', 'rocketMan', 'heavyGrenadier', 'smokeMan', 'flasher', 'combatMedic', 'ultraGrenadier', 'ultraCannon', 'sniperSpotter', 'deadeye', 'heavySniper']);
   });
 
   it('fields more of them as the rounds go on, and never fills a squad with them', () => {
@@ -253,15 +254,22 @@ describe('the Warden', () => {
     e: { pressure: 0, health: 100, maxHealth: 100 }, ...over,
   } as unknown as Soldier);
 
-  it('wants most of all to cover the medic at work and the man under his hands', () => {
-    const quiet = wants(man({}), 10, false), hit = wants(man({ hitAt: 9.5 }), 10, false);
-    const medic = wants(man({ role: 'medic', patient: man({}), aidStage: 'treat' }), 10, false);
-    const patient = wants(man({ rescuer: man({ role: 'medic', aidStage: 'treat' }) }), 10, false);
-    expect(quiet).toBeLessThan(hit);
-    expect(hit).toBeLessThan(patient);
-    expect(patient).toBeLessThan(medic);
-    expect(wants(man({ task: 'move' }), 10, true)).toBeGreaterThan(wants(man({ task: 'move' }), 10, false));
-    // A man out of it for good, with nobody seeing to him, is nobody's to shield.
-    expect(wants(man({ evacuee: 2, hitAt: 9.9 }), 10, true)).toBe(0);
+  it('looks after the gunner first, then the medic, then the lead, and on down', () => {
+    const alive = { fighting: true, elite: null };
+    const e = () => ({ pressure: 0, health: 100, maxHealth: 100, alive: true }) as unknown as Soldier['e'];
+    const m = (over: Partial<Soldier>): Soldier => man({ ...alive, e: e(), ...over } as Partial<Soldier>);
+    const warden = m({ role: 'ward' }), rifle = m({}), lead = m({ isLeader: true }), medic = m({ role: 'medic' }), gun = m({ role: 'machinegun' }), door = m({ role: 'shield' });
+    const members = [warden, rifle, lead, door, medic, gun];
+    const order = () => ladder({ members }, warden, 10);
+    expect(order()).toEqual([gun, medic, lead, door, rifle]);
+    // Being shot at never puts a rifleman over the gunner.
+    Object.assign(rifle, { hitAt: 9.9, exposed: true, sees: true, e: { ...rifle.e, health: 5, pressure: 1 } });
+    expect(order()[0]).toBe(gun);
+    // Down is the medic's business: the next man is his.
+    Object.assign(gun, { fighting: false });
+    expect(order()[0]).toBe(medic);
+    Object.assign(medic, { e: { ...medic.e, alive: false } });
+    expect(order()[0]).toBe(lead);
+    expect(standing(m({ role: 'machinegun', isLeader: true }))).toBe(standing(gun));
   });
 });

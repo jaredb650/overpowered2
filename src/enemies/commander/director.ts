@@ -1,24 +1,29 @@
 /**
- * The Commander's decisions, as plain functions: which answer comes next, and what that means for who turns up. Rule-based and
- * deliberately simple. It feels like being learned because it quotes the player back at themselves, not because it is clever.
+ * The Commander's decisions, as plain functions: which answer comes next, and who turns up for it. Rule-based and deliberately simple.
  */
 import type { EnemyId } from '../../core/gameplay';
-import { ADAPTATIONS, FINAL_WAVE, phaseOf, TRICKS, type AdaptationId, type HabitId, type TrickId } from './adaptations';
+import { isSniperPair } from '../outpost/variants/roster';
+import { ADAPTATIONS, adaptationDef, FINAL_WAVE, phaseOf, type AdaptationId, type HabitId } from './adaptations';
 
 /** Under this a habit is noise, and the Commander falls back on standing orders. */
 const HABIT_FLOOR = 0.18;
+/** Under this there is nothing of the habit at all, and an order that names it would be a lie. */
+const HABIT_TRACE = 0.05;
 /** Each answer already given to a habit costs it this share, so a run sees variety and not five answers to one thing. */
 const REPEAT_HABIT = 0.72;
 const JITTER = 0.06;
 const SHARPSHOOTER = 0.8;
+/** Squads with a job he sends in one round. */
+export const MOST_TEAMS = 3;
+/** Rounds in a run that bring cloakers. */
+export const CLOAKER_ROUNDS = 2;
 
-/**
- * What a Commander with nothing to go on does. Doctrine, not a read of this player, so it is never the same as being answered, and
- * it is why a run that shows no habits at all still sees one new thing a wave.
- */
-const STANDING_ORDERS: readonly AdaptationId[] = ['mortars', 'snipers', 'mines', 'helmets', 'spread', 'jammers', 'crossfire', 'smoke', 'tripwires', 'riggedPickups'];
+/** What he does with nothing to go on. Only orders that say nothing about the player that might not be so. */
+const STANDING_ORDERS: readonly AdaptationId[] = ['mortars', 'sappers', 'snipers', 'cloakers'];
+/** An order that names a habit: only for a player who has shown some of it. */
+const NAMES_THE_HABIT: readonly AdaptationId[] = ['helmets', 'spread', 'jammers', 'manpads', 'shotguns'];
 
-/** The next answer. Null only when every row has been fielded, which takes longer than a run. */
+/** The next answer. Null when there is nothing new worth sending. */
 export function pickAdaptation(
   habits: Record<HabitId, number>, taken: ReadonlySet<AdaptationId>, wave: number, roll: () => number = Math.random,
 ): AdaptationId | null {
@@ -44,19 +49,15 @@ export function pickAdaptation(
     }
   }
   if (best) return best;
-  for (const id of STANDING_ORDERS) {
-    const row = ADAPTATIONS.find(a => a.id === id)!;
-    if (!taken.has(id) && row.from <= wave) return id;
+  for (const id of STANDING_ORDERS) if (!taken.has(id) && adaptationDef(id).from <= wave) return id;
+  for (const id of NAMES_THE_HABIT) {
+    const a = adaptationDef(id);
+    if (!taken.has(id) && a.from <= wave && habits[a.habit] >= HABIT_TRACE) return id;
   }
-  return ADAPTATIONS.find(a => !taken.has(a.id) && a.from <= wave)?.id ?? null;
+  return null;
 }
 
-/** Tricks that come into play on exactly this wave. They are the humans' own, so they run on the clock and not on the player. */
-export function tricksFrom(wave: number): TrickId[] {
-  return TRICKS.filter(t => t.from === wave).map(t => t.id);
-}
-
-export type UnitKind = 'spotter' | 'mortar' | 'sniper' | 'jammer' | 'radio' | 'manpads' | 'hider' | 'lane' | 'bait' | 'guard' | 'possum' | 'casualty' | 'feign';
+export type UnitKind = 'spotter' | 'mortar' | 'sniper' | 'jammer' | 'radio' | 'manpads' | 'guard' | 'sapper' | 'cloaker';
 
 /** One squad that answers to the Commander and not to its own brain. */
 export interface SquadPlan {
@@ -67,29 +68,41 @@ export interface SquadPlan {
 
 const MORTAR_TEAM: SquadPlan = { jobs: ['mortar', 'mortar'], members: ['trooper', 'trooper'] };
 const SPOTTER: SquadPlan = { jobs: ['spotter', 'guard'], members: ['trooper', 'trooper'] };
-const SNIPER: SquadPlan = { jobs: ['sniper'], members: ['sniper'] };
+/** Never one man: he and his Spotter are a team, and it finds its own post (outpost/sniperTeam.ts). */
+export const SNIPER: SquadPlan = { jobs: ['sniper', 'guard'], members: ['sniper', 'trooper'] };
 const JAMMER: SquadPlan = { jobs: ['jammer', 'guard'], members: ['trooper', 'gunner'] };
 const RADIO_OP: SquadPlan = { jobs: ['radio', 'guard'], members: ['trooper', 'trooper'] };
 const MANPADS: SquadPlan = { jobs: ['manpads', 'guard'], members: ['rocketeer', 'trooper'] };
-const HIDERS: SquadPlan = { jobs: ['hider', 'hider', 'hider'], members: ['gunner', 'trooper', 'trooper'] };
-const LANE: SquadPlan = { jobs: ['lane', 'lane'], members: ['trooper', 'trooper'] };
-const BAIT: SquadPlan = { jobs: ['bait', 'bait', 'bait'], members: ['trooper', 'trooper', 'trooper'] };
+const SAPPERS: SquadPlan = { jobs: ['sapper', 'sapper', 'sapper'], members: ['trooper', 'trooper', 'trooper'] };
+const CLOAKERS: SquadPlan = { jobs: ['cloaker', 'cloaker'], members: ['trooper', 'trooper'] };
+
+const TEAM: Partial<Record<AdaptationId, readonly SquadPlan[]>> = {
+  mortars: [MORTAR_TEAM, SPOTTER], snipers: [SNIPER], smoke: [SNIPER], jammers: [JAMMER], sappers: [SAPPERS], cloakers: [CLOAKERS], manpads: [MANPADS], radioJammer: [RADIO_OP],
+};
+
+/** The squads that come for these answers, in the order given. */
+export function plansFor(answers: Iterable<AdaptationId>): SquadPlan[] {
+  const out: SquadPlan[] = [];
+  for (const id of answers) out.push(...(TEAM[id] ?? []));
+  return out;
+}
 
 /**
- * Who the wave needs for everything fielded so far. Men in here come out of the wave's strength, so a Commander answering a lot of
- * things has fewer men left to fight with, which is the "fewer, better" of section 14.2 and also just true of an army losing.
+ * Which of his teams come this round: `lead` (the new one) always, then whoever has waited longest, three at the most. `came` is the
+ * last wave each came on and how often.
  */
-export function plansFor(wave: number, have: ReadonlySet<AdaptationId>, tricks: ReadonlySet<TrickId>): SquadPlan[] {
-  const out: SquadPlan[] = [];
-  if (have.has('mortars') || tricks.has('sacrifice') || tricks.has('dangerClose')) out.push(MORTAR_TEAM, SPOTTER);
-  if (have.has('jammers')) out.push(JAMMER);
-  if (have.has('radioJammer')) out.push(RADIO_OP);
-  if (have.has('manpads')) out.push(MANPADS);
-  if (have.has('snipers')) out.push(SNIPER);
-  if (have.has('smoke')) out.push(SNIPER);
-  if (have.has('crossfire') || have.has('baitPickups')) out.push(LANE);
-  if (have.has('hiders')) out.push(HIDERS);
-  if (tricks.has('sacrifice') && wave % 2 === 0) out.push(BAIT);
+export function teamsFor(
+  fielded: readonly AdaptationId[], lead: AdaptationId | null, came: ReadonlyMap<AdaptationId, { wave: number; times: number }>, most = MOST_TEAMS,
+): AdaptationId[] {
+  const may = (id: AdaptationId): boolean => adaptationDef(id).team && (id !== 'cloakers' || (came.get(id)?.times ?? 0) < CLOAKER_ROUNDS);
+  const out: AdaptationId[] = lead && may(lead) ? [lead] : [];
+  const rest = fielded.filter(id => id !== lead && may(id)).sort((a, b) => (came.get(a)?.wave ?? 0) - (came.get(b)?.wave ?? 0));
+  for (const id of rest) {
+    if (out.length >= most) break;
+    // Two sniper pairs in one round is a shooting gallery.
+    if ((id === 'smoke' && out.includes('snipers')) || (id === 'snipers' && out.includes('smoke'))) continue;
+    out.push(id);
+  }
   return out;
 }
 
@@ -98,6 +111,7 @@ export function refit(squads: EnemyId[][], have: ReadonlySet<AdaptationId>, wave
   if (!have.has('shotguns')) return;
   // In pairs, because one shotgun is a man and two is a door you cannot go through.
   for (const squad of squads) {
+    if (isSniperPair(squad)) continue;
     let swapped = 0;
     for (let i = 0; i < squad.length && swapped < 2; i++) {
       if (squad[i] !== 'trooper') continue;

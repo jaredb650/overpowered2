@@ -2791,6 +2791,14 @@ export class Projectiles {
           fx.smoke(this.behind(p, 0.3, at), 0xcccccc, 0.35, 1);
         }
         break;
+      // The red canister a soldier throws for the mortars (enemies/commander/thrower.ts): you see where it came from.
+      case 'marker':
+        if (p.smokeClock >= 0.045 && moved) {
+          p.smokeClock = 0;
+          p.lastTrail.copy(p.position);
+          fx.smoke(this.behind(p, 0.15, at), 0xff2a12, 0.7, 1.3);
+        }
+        break;
       case 'big':
         if (p.smokeClock >= 0.06 && moved) {
           p.smokeClock = 0;
@@ -3331,7 +3339,7 @@ export class Projectiles {
     let count = 0;
     for (let i = 0; i < this.live.length; i++) {
       const p = this.live[i]!;
-      if (!p.live || p.kind !== 'grenade' || p.team !== 'enemy' || p.fuse <= 0) continue;
+      if (!p.live || p.kind !== 'grenade' || p.team !== 'enemy' || p.fuse <= 0 || p.trail === 'marker') continue;
       if (p.cosmetic && p.netId === 0) continue;
       const d2 = p.position.distanceToSquared(center);
       if (d2 > maxD2) continue;

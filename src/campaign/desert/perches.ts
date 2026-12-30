@@ -71,6 +71,8 @@ export class Perches {
   private readonly list: Enemy[] = [];
   private readonly posted = new Map<number, THREE.Vector3>();
   private readonly aiming = new Set<number>();
+  /** Every sniper seen up there so far. Their Spotters are not counted down: the player is told of snipers. */
+  private readonly snipers = new Set<number>();
   private readonly climbers: Climber[] = [];
   private readonly roped = new Set<number>();
   private readonly lines: THREE.Mesh[] = [];
@@ -90,16 +92,19 @@ export class Perches {
     this.in -= dt;
     if (this.in > 0 || !this.host.bodies) return;
     this.in = 0.05;
-    let up = 0, sent = 0;
+    let up = 0, near = 0, sent = 0;
     // The far pair hold their fire until he is on the stairs or the near pair are down: a duel, not four rifles at the head of a ladder.
-    const up1 = this.ctx.player.position.z < FAR_PAIR_FROM || this.runner.left('perch_w') + this.runner.left('perch_e') === 0;
     for (const tag of PERCH_TAGS) {
-      const far = tag === 'perch_nw' || tag === 'perch_ne';
-      sent += this.runner.spawned(tag);
-      up += this.runner.left(tag);
-      for (const e of this.host.bodies(tag, this.list)) this.keepUp(e, far && !up1);
+      if (this.runner.spawned(tag) > 0) sent++;
+      for (const e of this.host.bodies(tag, this.list)) if (e.id === 'sniper' && e.alive) {
+        this.snipers.add(e.uid);
+        up++;
+        if (tag === 'perch_w' || tag === 'perch_e') near++;
+      }
     }
-    if (sent >= PERCH_TAGS.length && up !== this.left) {
+    const open = this.ctx.player.position.z < FAR_PAIR_FROM || (near === 0 && this.snipers.size >= 2);
+    for (const tag of PERCH_TAGS) for (const e of this.host.bodies(tag, this.list)) this.keepUp(e, (tag === 'perch_nw' || tag === 'perch_ne') && !open);
+    if (sent >= PERCH_TAGS.length && this.snipers.size >= PERCH_TAGS.length && up !== this.left) {
       if (this.left > up) this.ctx.hud?.feed?.(up === 0 ? 'THE TOWERS ARE CLEAR' : `SNIPER DOWN — ${up} STILL ON THE TOWERS`, '#5ce08a');
       this.left = up;
     }
@@ -183,6 +188,7 @@ export class Perches {
     this.lines.length = this.climbers.length = 0;
     this.posted.clear();
     this.aiming.clear();
+    this.snipers.clear();
     this.roped.clear();
     this.nextRope = 0;
     this.left = -1;

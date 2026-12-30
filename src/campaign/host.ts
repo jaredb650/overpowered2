@@ -441,7 +441,7 @@ export class GameHost implements MissionHost {
         this.arrivals.push(this.arrivals.shift()!);
         return;
       }
-      o.formSquad(head.men.length, head.at);
+      o.formSquad(head.men.length, head.at, head.men);
       if (head.orders !== 'hunt') {
         const squad = o.squads[o.squads.length - 1]!;
         squad.lieStill(head.orders === 'ambush');

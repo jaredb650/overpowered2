@@ -51,7 +51,7 @@ const _at = new THREE.Vector3();
 const MELEE_LINE: readonly number[] = [1.5, 2.5, 3.5, 5, 8];
 
 /** Panel actions that act on the shared world, which a co-op match leaves to the host's own waves. */
-const WORLD_ACTIONS = ['spawn', 'variant', 'eliteTeam', 'eliteSpecialist', 'eliteAdapt', 'eliteSurvival', 'flameTrooper', 'airLiaison', 'linkedPair', 'vehicle', 'tankDrop', 'driveable', 'tiamat', 'optic', 'moraleOfficer', 'weaponsTeam', 'spotterDrone', 'item9', 'capturedFrame', 'provostMarshal', 'retainer', 'incumbent', 'emplacement', 'wall', 'killAll', 'breakNerve', 'clearBodies', 'togglePause', 'step', 'setSpeed', 'swarm', 'melee',
+const WORLD_ACTIONS = ['spawn', 'variant', 'eliteTeam', 'commander', 'eliteSpecialist', 'eliteAdapt', 'eliteSurvival', 'flameTrooper', 'airLiaison', 'linkedPair', 'vehicle', 'tankDrop', 'driveable', 'tiamat', 'optic', 'moraleOfficer', 'weaponsTeam', 'spotterDrone', 'item9', 'capturedFrame', 'provostMarshal', 'retainer', 'incumbent', 'emplacement', 'wall', 'killAll', 'breakNerve', 'clearBodies', 'togglePause', 'step', 'setSpeed', 'swarm', 'melee',
   'lance', 'gallery', 'heavy', 'doorGun', 'parkour', 'jump', 'advisorTest'] as const;
 
 const isField = (t: EventTarget | null): boolean => t instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName);
@@ -88,6 +88,13 @@ export class Lab {
       changed: () => this.changed(),
       spawn: n => this.spawn(n),
       eliteTeam: type => { this.spawner.eliteTeam(type, this.settings.ai); },
+      commander: what => {
+        const outpost = (this.ctx.enemies as unknown as EnemyManager).outpost;
+        if (!outpost) return;
+        if (what === 'exo') outpost.commander.person.summon();
+        else if (what === 'runner' || what === 'fake') outpost.desperate.now(what);
+        else outpost.commander.send(what);
+      },
       eliteSpecialist: kind => { this.spawner.eliteSpecialist(kind, this.settings.ai); },
       variant: (id, rank, lead) => { this.spawner.variant(id, this.settings.ai, undefined, rank, lead); },
       eliteAdapt: id => {

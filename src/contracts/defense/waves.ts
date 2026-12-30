@@ -4,6 +4,7 @@
  * `director.ts` turns a plan into men, machines and bosses on the fort.
  */
 import type { EnemyId } from '../../core/gameplay';
+import { pairSnipers } from '../../enemies/outpost/variants/roster';
 
 export type BossKind = 'tanks' | 'choppers' | 'juggernaut' | 'titan' | 'all';
 
@@ -117,6 +118,8 @@ export function planWave(wave: number, roll: () => number = Math.random): WavePl
     plan.squads.push(squad);
     men -= size;
   }
+  // Snipers come in twos (outpost/sniperTeam.ts). Not first: the sappers are the first squads' first men.
+  plan.squads = pairSnipers(plan.squads, 6);
   for (let i = 0; i < plan.mortars; i++) plan.squads.push(['trooper', 'trooper']);
   for (let i = 0; i < plan.engineers; i++) plan.squads.push(['trooper']);
   return plan;

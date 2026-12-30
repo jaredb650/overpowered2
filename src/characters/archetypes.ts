@@ -76,6 +76,11 @@ export const ARCHETYPES: readonly ArchetypeDef[] = [
   { ...def('titan', 'Titan', h(3.8, 1.4, 1.18), 0xff5a1e, 30000, 'heavy', 1), stumps: 'machine' },
   // The regular troops' two light bodies (docs/notes/troop-variants.md). What each subtype carries is fitted by src/characters/variants.
   { ...def('trooperLight', 'Trooper (light)', h(1, 1, 1), 0x22d6c4, 12000, 'rifle', 0.2), onRequest: true },
+  // The Spotter who goes everywhere with a sniper: the light body in the sniper's drab, his violet for an accent.
+  { ...def('spotterBody', 'Spotter (body)', h(1.03, 1.08, 1), 0x9a5cff, 12000, 'rifle', 0.32), onRequest: true },
+  // The two snipers of the round modes: one long and light, one broad under his plate.
+  { ...def('deadeyeBody', 'Deadeye', h(1.06, 0.92, 1.03), 0x9a5cff, 13000, 'rifle', 0.2), onRequest: true },
+  { ...def('heavySniperBody', 'Heavy Sniper', h(1.07, 1.12, 1.02), 0x9a5cff, 13000, 'rifle', 0.36), onRequest: true },
   // The Ultra Heavy Grenadier's bomb suit: green, and the widest man under a Brute.
   { ...def('bombSuit', 'Bomb suit', h(1.08, 1.24, 1), 0x10ffb0, 14000, 'rifle', 0.6), onRequest: true },
   { ...def('gunnerLight', 'Shotgunner (light)', h(1.04, 1.06, 1), 0xffb020, 12000, 'rifle', 0.28), onRequest: true },

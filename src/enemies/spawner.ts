@@ -130,8 +130,10 @@ export class Spawner {
     const bearing = Math.atan2(point.position.x - player.position.x, point.position.z - player.position.z);
     const squad = director.makeSquad(ids.length, bearing);
     let made = 0;
+    let last: Enemy | null = null;
     for (let i = 0; i < ids.length; i++) {
-      const e = this.spawnAt(ids[i]!, point, i);
+      const e = this.m.pairUp(last, ids[i]!, point.position, () => this.spawnAt(ids[i]!, point, i));
+      last = e;
       if (!e) continue;
       director.joinSquad(e, squad, i);
       made++;

@@ -83,12 +83,15 @@ import { STEALTH_TUNING, StealthDirector, type PatrolPoint, type PatrolRoute, ty
 import { SpotterDrones } from './spotter';
 import { Suppression, soldierDaze } from './suppression';
 import { dropGrenade, soldierAttacks } from './weapons';
+import { Desperate } from './desperate';
 import { OutpostWaves } from './waves';
 import { WoundSystem } from '../wounds';
 import { ARMOUR, endlessPlateCount, INFANTRY_KIT } from '../wounds/armour';
 import { Medics } from './medic';
+import { SniperTeams } from './sniperTeam';
 import { Wards } from './ward';
 import { Variants } from './variants';
+import { isSniperPair } from './variants/roster';
 import { WoundTuning } from '../wounds/rules';
 import { isMelee } from '../../weapons/melee/data';
 import { bladeNotShot } from '../../weapons/bayonet';
@@ -162,6 +165,8 @@ const BACK_ARC = 0.5;
 const PUSH_PER_METRE = 7;
 /** How far a search for a way back goes before that way is given up. */
 const PULL_BUDGET = 3600;
+/** The same for a sniper and his Spotter on their way to a post. */
+const PAIR_BUDGET = 60000;
 /** Seconds a man who has been propped up lasts. */
 const PROPPED_FOR = 26;
 /** Odds a beaten squad kneels as one when its leader does. */
@@ -273,6 +278,8 @@ export class Outpost {
   readonly nerve = new Nerve(this);
   /** How a wave ends (lastMen.ts). */
   readonly lastMen = new LastMen(this);
+  /** The man who runs at you with the pin out, and the fake surrenders counted out for each round (desperate.ts). */
+  readonly desperate = new Desperate(this);
   /** What one man does on his own account: ducking your aim, throwing a table over, taking up a dead man's gun (moments.ts). */
   readonly moments = new Moments(this);
   /** Two men on one corner, the cap on a rifle, a door left open, the blood you leave (scenes.ts). */
@@ -305,6 +312,8 @@ export class Outpost {
   readonly medics = new Medics(this);
   /** The Wardens' bubbles (ward.ts). */
   readonly wards = new Wards(this);
+  /** Every sniper and the Spotter who stays with him (sniperTeam.ts). */
+  readonly snipers = new SniperTeams(this);
   /** A mission's rank for every squad formed from here on. Null rolls one from the threat level. */
   private fixedGrade: Rank | null = null;
   private readonly dropped: DroppedWeapons;
@@ -742,6 +751,7 @@ export class Outpost {
     this.fireDrill.reset();
     this.nerve.reset();
     this.lastMen.reset();
+    this.desperate.reset();
     this.moments.reset();
     this.scenes.reset();
     this.vaults.reset();
@@ -754,6 +764,7 @@ export class Outpost {
     this.variants.reset();
     this.medics.reset();
     this.wards.reset();
+    this.snipers.reset();
     this.fixedGrade = null;
     this.gradeRoll = null;
     this.stealthMode = false;
@@ -855,6 +866,11 @@ export class Outpost {
     const squad = new OutpostSquad(++this.squadSerial, name, this);
     squad.size = size;
     squad.roster = roster ?? null;
+    // A mission says where its pairs stand: they keep together there, and do not go looking for a window (sniperTeam.ts).
+    if (roster && isSniperPair(roster) && !this.stealthMode) {
+      squad.sniperTeam = true;
+      squad.directed = !MISSION_ID;
+    }
     squad.grade = this.fixedGrade ?? this.gradeRoll?.() ?? rollGrade(this.level);
     squad.thinkAt = this.w.now + 1.5;
     this.squads.push(squad);
@@ -924,6 +940,20 @@ export class Outpost {
     const e = this.manager.spawn(id, at);
     this.forming = waiting;
     return e;
+  }
+
+  /** Whoever `spawn` brings on joins `squad` (null: whichever is forming). */
+  withSquad<T>(squad: OutpostSquad | null, spawn: () => T): T {
+    const waiting = this.forming;
+    if (squad) {
+      this.forming = squad;
+      if (!this.squads.includes(squad)) this.squads.push(squad);
+    }
+    try {
+      return spawn();
+    } finally {
+      this.forming = waiting;
+    }
   }
 
   /** One man through the gate. */
@@ -1160,6 +1190,7 @@ export class Outpost {
     if (!this.guest()) {
       this.medics.update(now);
       this.wards.update(now);
+      this.snipers.update(now);
     }
     if (now >= this.aidAt) this.assignAid(now);
     if (!this.guest()) {
@@ -1168,6 +1199,7 @@ export class Outpost {
     if (this.lively()) {
       this.nerve.update(now);
       this.lastMen.update(now);
+      this.desperate.update(now);
       this.moments.update(now);
       this.scenes.update(now);
       this.vaults.update(now);
@@ -1466,7 +1498,7 @@ export class Outpost {
     s.pendingMove = false;
     s.pendingSpot = null;
     // Out of his sight if there is a way; if the search for one runs out first, any way at all beats standing where he is.
-    if (this.walkTo(s, s.dest, this.intel) || (!this.overtimeActive && this.walkTo(s, s.dest, this.roundSnags()))) {
+    if (this.walkTo(s, s.dest, this.intel) || ((!this.overtimeActive || s.squad.sniperTeam) && this.walkTo(s, s.dest, this.roundSnags()))) {
       if (delayed) {
         if (s.spot && s.spot !== pending && s.spot.claimedBy === s.e.uid) s.spot.claimedBy = 0;
         if (s.spot !== pending) s.burstsAtSpot = s.fireSide = 0;
@@ -1489,7 +1521,8 @@ export class Outpost {
   }
 
   private walkTo(s: Soldier, to: THREE.Vector3, avoid: Exposure | null): boolean {
-    if (!this.routes.find(s.e.position, to, s.route, avoid, undefined, s.e.combatBounds)) return false;
+    // A pair goes the length of the map and up a tower: a longer search than anybody else's.
+    if (!this.routes.find(s.e.position, to, s.route, avoid, s.squad.sniperTeam && !MISSION_ID ? PAIR_BUDGET : undefined, s.e.combatBounds)) return false;
     if (this.overtimeActive && s.fighting && !s.squad.breachEntryOpen) {
       const pRoom = this.platoon.graph.roomAt(this.w.player.position);
       if (pRoom && pRoom.isIndoorRoom) {
@@ -2340,7 +2373,7 @@ export class Outpost {
     if (s.elite && (!s.elite.abandoned || fate !== 'surrender')) return;
     // Not while he has a man under his hands: afterwards, perhaps.
     if (s.role === 'medic' && s.patient) return;
-    if (!s.fighting || s.holdout || this.moraleOfficers?.isProtected(s) || (!this.commanderDisabled && !s.elite && this.commander.feign(s))) return;
+    if (!s.fighting || s.holdout || this.moraleOfficers?.isProtected(s) || this.desperate?.takes(s)) return;
     const { w } = this;
     const e = s.e;
     if (e.attack) finishAttack(e, w, true);
@@ -2358,6 +2391,7 @@ export class Outpost {
     e.attacks = [];
     e.shield = false;
     s.fate = fate;
+    if (fate === 'surrender') this.desperate?.fakesIt(s, w.now);
     // Force the change now: a man mid-burst should not finish his think tick first.
     e.thinkAt = 0;
     e.behaviourUntil = 0;

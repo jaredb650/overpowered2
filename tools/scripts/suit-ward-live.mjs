@@ -86,7 +86,7 @@ export default async function (page, { sleep, shot }) {
       const score = hit ? hit.distance - 40 : -Math.abs(len - 15);
       if (!best || score > best.score) best = { score, spot };
     }
-    const roster = ['trooper', 'trooper', 'warden', 'trooper', 'gunner'];
+    const roster = ['trooper', 'trooper', 'warden', 'trooper', 'brute'];
     const squad = o.muster(5, best.spot, roster);
     const men = roster.map((id, i) => { const at = new V(); nav.nearest(best.spot.clone().add(new V((i % 3 - 1) * 1.5, 0, Math.floor(i / 3) * 1.5)), 3, at); return o.enlistInto(squad, id, at); });
     o.fix?.(true);
@@ -112,6 +112,25 @@ export default async function (page, { sleep, shot }) {
     if (at.up && pics < 4) { await shot(`ward-${pics++}`); }
     if (i % 6 === 0) out.ward.log.push(at);
   }
+  // Whom he looks after: the gunner; with the gunner dead, the medic; then the lead. Each is killed once his bubble has been seen.
+  out.ladder = await page.evaluate(async () => {
+    const { ctx } = window.__op2, o = ctx.enemies.outpost, m = window.__sw, rows = [];
+    const S = e => o.soldiers.find(s => s.e === e), kind = s => (s.role === 'machinegun' ? 'gunner' : s.role === 'medic' ? 'medic' : s.isLeader ? 'lead' : s.role);
+    for (let k = 0; k < 3; k++) {
+      const men = m.men.filter(e => e.alive && e !== m.ward && S(e)?.fighting);
+      for (const e of men) ctx.enemies.dropWard(e);
+      if (S(m.ward)) S(m.ward).ownAt = 0;
+      let first = null;
+      for (let i = 0; i < 80 && !first; i++) { await new Promise(r => setTimeout(r, 100)); o.intel.report(ctx.player.position, ctx.time.elapsed, true); for (const q of o.squads) q.seenAt = ctx.time.elapsed; first = men.find(e => e.alive && e.ward > 0); }
+      rows.push({ had: men.filter(e => S(e)).map(e => kind(S(e))), first: first && S(first) ? kind(S(first)) : null });
+      if (!first) break;
+      ctx.enemies.dropWard(first);
+      for (let i = 0; i < 4 && first.alive; i++) ctx.enemies.applyDamage(first, { amount: 9000, type: 'bullet', point: first.center.clone(), dir: ctx.player.forward.clone(), force: 6, source: 'harrow', region: 'head', bone: 4 });
+      await new Promise(r => setTimeout(r, 300));
+    }
+    return rows;
+  });
+  console.error(`[ladder] ${JSON.stringify(out.ladder)}`);
   // Break one, then kill him: his others go with him.
   out.ward.end = await page.evaluate(async () => {
     const { ctx } = window.__op2, m = window.__sw;

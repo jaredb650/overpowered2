@@ -82,7 +82,8 @@ describe('waves', () => {
         const squads = composeOutpostWave(wave, roll);
         expect(squads.flat()).toHaveLength(waveStrength(wave));
         for (const s of squads) {
-          expect(s.length).toBeGreaterThanOrEqual(MIN_SQUAD);
+          // A sniper and his Spotter are the one team of two (sniperTeam.ts).
+          expect(s.length).toBeGreaterThanOrEqual(s.includes('sniper') ? 2 : MIN_SQUAD);
           expect(s.length).toBeLessThanOrEqual(MAX_SQUAD);
           for (const id of s) expect(ROLE_OF[id]).toBeDefined();
         }

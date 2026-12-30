@@ -18,7 +18,7 @@ import type { Replicas } from './replicas';
 
 export type ChatterEvent =
   /** A line the host's rule table chose (src/enemies/outpost/chatter) or a voiced relay (`line: -1` with `clip` and `text`). */
-  | { t: 'chatter'; uid: number; line: number; name: number; dead: number; rank: number; squad: string; slots?: Record<string, string>; voice?: number; speaker?: string; radio?: boolean; ally?: boolean; clip?: string; text?: string }
+  | { t: 'chatter'; uid: number; line: number; name: number; dead: number; rank: number; squad: string; slots?: Record<string, string>; voice?: number; speaker?: string; radio?: boolean; ally?: boolean; off?: boolean; clip?: string; text?: string }
   /** The speaker `uid` (or bodiless callsign `speaker`) was cut off `at` characters into the line. */
   | { t: 'chatcut'; uid: number; at: number; radio?: boolean; speaker?: string };
 
@@ -53,6 +53,7 @@ export class Chatter {
           ...(line.speaker && (!line.enemy || isTextRelay) ? { speaker: line.speaker.slice(0, 48) } : {}),
           ...(line.radio ? { radio: true } : {}),
           ...(line.ally ? { ally: true } : {}),
+          ...(line.offAir ? { off: true } : {}),
         });
       });
       w.listen('comms:cut', cut => {
@@ -123,6 +124,7 @@ export class Chatter {
       position: (enemy?.center ?? ctx.player.position).clone(),
       radio: value.radio === true,
       ally: value.ally === true,
+      offAir: value.off === true,
     };
     ctx.events.emit('comms:line', line);
   }

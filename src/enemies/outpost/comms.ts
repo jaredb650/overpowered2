@@ -41,7 +41,7 @@ import { KIND_FACT } from './variants/plan';
 const KIND_GAP: Partial<Record<CommsKind, number>> = {
   fix: 24, behindUs: 8, contact: 4, lost: 8, noise: 10, moving: 5, covering: 6, reloading: 4, flanking: 8, fear: 7, panic: 5, surrender: 6, regroup: 6, fallback: 6,
   set: 6, playerHit: 10, rocketOut: 2.5, gunDown: 4, hold: 6,
-  patchGo: 9, patchDone: 8, tieOff: 5, medicLost: 4, wardUp: 7, wardGone: 8, tubeOut: 5, smokeOut: 4, cannonOut: 6, runnerGo: 9, doubleGo: 6, kindNear: 26, kindDown: 5, kindNet: 45,
+  patchGo: 9, patchDone: 8, tieOff: 5, medicLost: 4, wardUp: 7, wardGone: 8, spotCall: 6, sniperMove: 8, tubeOut: 5, smokeOut: 4, cannonOut: 6, runnerGo: 9, doubleGo: 6, kindNear: 26, kindDown: 5, kindNet: 45,
   shieldUp: 8, stackOn: 4, shieldPush: 10, breakOut: 4, shieldFlanked: 6, shieldDown: 3, merge: 4,
   habit: 3, flee: 4, holdout: 2, fakeOut: 1, revenge: 4, taunt: 12,
   contactReport: 22, copy: 4, status: 20, squadWiped: 14, sayAgain: 14, radioCheck: 14, radioLost: 14, radioGrab: 14, hit: 3, dying: 6, plateHeld: 15, plateGone: 4, pierced: 10, artery: 5, gut: 5, limbLost: 1, downed: 6, beg: 5, scream: 4, rescue: 6, lastStand: 5, pinning: 7, flushing: 6, rushing: 5, cutoff: 6, opening: 8, wounded: 7, dry: 5, hostage: 5, clearShot: 5,
@@ -78,14 +78,6 @@ const SAME_SHOUT_TEXT_GAP = 15;
 const RADIO_KINDS: ReadonlySet<CommsKind> = new Set(RULES.filter(r => r.radio).map(r => r.concept));
 /** Follow-up steps of an active missing-radioman check: allowed to complete their sequence on the net without waiting for RADIO_TAIL_GAP. */
 const RADIO_FOLLOWUP: ReadonlySet<CommsKind> = new Set<CommsKind>(['radioCheck', 'radioLost', 'radioGrab']);
-/** What radio silence takes off the air. A man on fire does not keep radio discipline. */
-const DISCIPLINED: ReadonlySet<CommsKind> = new Set<CommsKind>([
-  'contact', 'lost', 'noise', 'moving', 'covering', 'flanking', 'breach', 'fallback', 'regroup', 'fix', 'reloading', 'takingCommand', 'frag', 'flash',
-  'pinning', 'flushing', 'rushing', 'cutoff', 'ambushSet', 'opening', 'wounded', 'dry', 'obey', 'behindUs', 'ack',
-  'set', 'playerHit', 'rocketOut', 'hold',
-  'contactReport', 'copy', 'status',
-  'holdHere', 'needHelp', 'helpComing', 'droneUp', 'droneFound', 'droneLost', 'droneDown',
-]);
 /**
  * Said to somebody. The last man of his squad, with nobody of his in earshot, has nobody to say them to: he says his own version (a row
  * with `alone`) or keeps his mouth shut. He used to shout "Form on me!" to an empty corridor, and 85 "Moving!"s in a hundred were his.
@@ -704,7 +696,8 @@ export class Comms {
     const burnt = cond === 'burnt';
     if (burnt && !BURN_LINES_HOOK.has(kind)) return this.refuse('burnt');
     if (s && !conceptOpen(kind, cond)) return this.refuse('condition');
-    if (DISCIPLINED.has(kind) && w.enemies.outpost?.doctrine?.radioSilence) return this.refuse('radioSilence');
+    // The men talk on as ever and the player's set is dead (`offAir`). Command has nothing but the set.
+    if (!s && this.radiosOff) return this.refuse('radioSilence');
     const force = extra?.force === true;
     // An answer keeps to its call's pace, not the map-wide gap of its kind ("Covering!" for one squad's reload is not held up by
     // another squad's); its rows' own cooldowns still hold.
@@ -835,7 +828,7 @@ export class Comms {
     this.talks.set(key, { kind, s, from: now, until, priority: rule.priority, interruptible: rule.interruptible, text: line.text, pain: PAIN.has(kind), radio: rule.radio, light: extra?.light === true });
     setReactedInSay(true);
     try {
-      w.ctx.events.emit('comms:line', line);
+      this.send(line);
     } finally {
       setReactedInSay(false);
     }
@@ -937,7 +930,7 @@ export class Comms {
     const until = now + Math.max(airtime(line.text), rule.hold ?? 0);
     if (rule.radio) this.noteRadio(until);
     this.talks.set(squad, { kind: rule.concept, s, from: now, until, priority: rule.priority, interruptible: rule.interruptible, text: line.text, pain: key === 'painSelf' || key === 'burnScream', radio: rule.radio, light: false });
-    w.ctx.events.emit('comms:line', line);
+    this.send(line);
     if (!line.clip) shout(s.e, w, rule.channel === 'scream' ? 'vox_scream' : s.e.def.voice.attack, 0.45);
     s.spokeAt = now;
     return until;
@@ -982,6 +975,16 @@ export class Comms {
     for (const m of s.squad.members) if (m !== s && m.fighting && m.e?.position && m.e.position.distanceToSquared(s.e.position) < 60 * 60) return false;
     for (const m of this.w.enemies.outpost?.soldiers ?? []) if (m !== s && m.fighting && !m.elite && m.e.position.distanceToSquared(s.e.position) < COMPANY * COMPANY) return false;
     return true;
+  }
+
+  private get radiosOff(): boolean {
+    return this.w.enemies?.outpost?.doctrine?.radioSilence === true;
+  }
+
+  /** Every line that goes out goes out here. */
+  private send(line: CommsLine): void {
+    line.offAir = this.radiosOff;
+    this.w.ctx.events.emit('comms:line', line);
   }
 
   /** Nothing said, and why (`refusal`, for a probe). */
@@ -1052,7 +1055,7 @@ export class Comms {
     line.ally = false;
     line.position.copy(e.center);
     line.why = `${rule.id}  burnt${e.alive ? '' : ', dying'}  ${rule.priority}`;
-    w.ctx.events.emit('comms:line', line);
+    this.send(line);
     return hold;
   }
 
@@ -1184,6 +1187,7 @@ export class Comms {
     const { w, line } = this;
     const now = w.now;
     if (this.deaf || s?.injuries.mute || s?.silent || (s && !this.interrupts.allows(s.e, 'order')) || (s && burnMuted(s.e))) return;
+    if (!s && radio && this.radiosOff) return;
     if (radio && this.textDuplicate(text, SAME_RELAY_TEXT_GAP, now)) return;
     if (s) {
       const prev = this.talks.get(s.squad);
@@ -1210,6 +1214,6 @@ export class Comms {
       line.position.copy(s.e.center);
       this.talks.set(s.squad, { kind: 'order', s, from: now, until, priority: 'tactical', interruptible: true, text, pain: false, radio, light: false });
     } else line.position.copy(w.player.position);
-    w.ctx.events.emit('comms:line', line);
+    this.send(line);
   }
 }

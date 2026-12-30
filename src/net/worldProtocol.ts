@@ -30,6 +30,7 @@ import type { EnemyFireEvent } from './world/enemyFire';
 import type { FireSyncEvent } from './world/fire';
 import type { FortEvent } from './world/fort';
 import type { VillainPropsEvent } from './world/villainProps';
+import type { CommanderExoEvent } from './world/commanderExo';
 import type { GunEvent } from './world/guns';
 import type { HitEvent } from './world/hits';
 import type { PodEvent } from './world/pods';
@@ -73,6 +74,7 @@ import { SONAR_WIRE } from './world/sonar';
 import { TARGETING_WIRE } from './world/targeting';
 import { VEHICLES_WIRE } from './world/vehicles';
 import { VILLAIN_PROPS_WIRE } from './world/villainProps';
+import { COMMANDER_EXO_WIRE } from './world/commanderExo';
 import { VILLAIN_WIRE } from './world/villain';
 import { WARNINGS_WIRE } from './world/warnings';
 import { TIAMAT_WIRE } from './world/tiamat';
@@ -125,7 +127,7 @@ export type WorldEvent =
   | DriveablesEvent // world/driveables.ts: drv, drvx, drvf, vhijack, vhijackok
   | DogfightEvent   // world/dogfight.ts: dfstate, dfhit, dfshatter, dfbuy, dfnext, dfflare, dfrwr, dfdmg
   | FortEvent       // world/fort.ts: fort, fortstate, wallblast, wallhit, repair, repaired, fortbuy, fortsold, shell, fortsay, fortradio, gunseat
-  | VillainPropsEvent // world/villainProps.ts: dev, devshot, snared, shutter, smoke
+  | VillainPropsEvent | CommanderExoEvent // world/villainProps.ts: dev, devshot, snared, shutter, smoke
   | AlliesEvent     // world/allies.ts: allies, ashot, aorder, arefund
   | CrowdEvent      // world/crowd.ts: note, jam
   | EliteEvent      // world/elite.ts: egear, epose, erel, edes, emercy, efrag, eflash
@@ -175,6 +177,7 @@ const gather = (): { readonly [K in WorldEvent['t']]: WireClass } => ({
   ...TARGETING_WIRE,
   ...VEHICLES_WIRE,
   ...VILLAIN_PROPS_WIRE,
+  ...COMMANDER_EXO_WIRE,
   ...VILLAIN_WIRE,
   ...WARNINGS_WIRE,
   ...TEAM_WIRE,

@@ -12,8 +12,9 @@
 //   TEAM_CASE=wipe node tools/shot.mjs --port 5310 --dpr 2 --w 1440 --h 900 --wait 500 --timeout 900 \
 //     --script tools/scripts/coop-team-endings.mjs --out tools/out/team/endings-final.png
 import { writeFileSync } from 'node:fs';
-import { button, fireAt, kit } from './coop-kit.mjs';
+import { button, kit } from './coop-kit.mjs';
 import { BAD_NET, allIn, backInLobby, down, ending, invulnerable, netName, players, teamParty, world } from './coop-team-kit.mjs';
+import { bringHimToHisKnees, shootHim } from './lib/commander-exo.mjs';
 
 const CASE = process.env.TEAM_CASE ?? 'wipe';
 const PLAYERS = players(2);
@@ -103,8 +104,7 @@ export default async function (host, { sleep, outDir }) {
         ctx.waves.jumpTo(10);
       });
       await host.waitForFunction(() => window.__op2.ctx.waves.wave === 10 && window.__op2.ctx.waves.phase !== 'intermission', null, { timeout: 30000, polling: 250 });
-      await host.evaluate(() => window.__op2.ctx.enemies.outpost.commander.person.summon());
-      await host.waitForFunction(() => !!window.__op2.ctx.enemies.outpost.commander.person.body?.alive, null, { timeout: 30000, polling: 250 });
+      await bringHimToHisKnees(host, sleep);
       const boss = await host.evaluate(() => window.__op2.ctx.enemies.outpost.commander.person.body.uid);
       const killer = pages[pages.length - 1];
       await killer.waitForFunction(uid => window.__op2.ctx.enemies.alive.some(e => e.uid === uid), boss, { timeout: 30000, polling: 250 });
@@ -137,7 +137,7 @@ export default async function (host, { sleep, outDir }) {
       for (let i = 0; i < 40; i++) {
         const alive = await host.evaluate(uid => window.__op2.ctx.enemies.alive.some(e => e.uid === uid), boss);
         if (!alive) break;
-        await fireAt(killer, boss, 700, sleep);
+        await shootHim(killer, boss, 700, sleep);
         await sleep(BAD_NET ? 500 : 200);
       }
       const dead = await host.evaluate(uid => !window.__op2.ctx.enemies.alive.some(e => e.uid === uid), boss);

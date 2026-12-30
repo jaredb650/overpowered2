@@ -21,7 +21,7 @@ import type { Objects } from '../world/objects';
 import { WALL } from '../world/structures';
 import { soldierOf } from '../enemies/outpost/soldier';
 import { preloadVariants, putTogether } from '../enemies/outpost/variants';
-import { PLAIN, sheetFor, type BaseId } from '../enemies/outpost/variants/plan';
+import { PLAIN, sheetFor } from '../enemies/outpost/variants/plan';
 import type { RankLook, VariantId } from '../characters/variants/looks';
 import { dressOptic } from '../enemies/outpost/overtime/troops/optic';
 import { dressWeaponsTeamMember } from '../enemies/outpost/overtime/troops/weaponsTeam';
@@ -365,7 +365,7 @@ export class LabSpawner {
    */
   variant(id: VariantId, ai: AiMode, at?: THREE.Vector3, rank: RankLook = 'regular', lead?: 'cap' | 'helmet'): Enemy | null {
     const sheet = sheetFor(id);
-    const base = sheet?.base ?? (Object.keys(PLAIN) as BaseId[]).find(b => PLAIN[b] === id)!;
+    const base = sheet?.base ?? (Object.keys(PLAIN) as (keyof typeof PLAIN)[]).find(b => PLAIN[b] === id)!;
     const pos = at ? _at.copy(at) : this.aimPoint(ENEMIES[base].radius, _at);
     const variants = this.enemies.outpost?.variants;
     // A rank is a look here and nothing more, so it is put on by hand.

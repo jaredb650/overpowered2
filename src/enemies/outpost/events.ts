@@ -38,7 +38,7 @@ export type CommsKind =
   | 'set' | 'playerHit'
   | 'rocketOut' | 'gunDown' | 'hold'
   // The regular troops' subtypes (variants/): their own calls, and what the others say of them.
-  | 'tubeOut' | 'smokeOut' | 'cannonOut' | 'runnerGo' | 'doubleGo' | 'patchGo' | 'patchDone' | 'tieOff' | 'medicLost' | 'wardUp' | 'wardGone' | 'kindNear' | 'kindNearReply' | 'kindDown' | 'kindNet' | 'kindNetReply'
+  | 'tubeOut' | 'smokeOut' | 'cannonOut' | 'runnerGo' | 'doubleGo' | 'patchGo' | 'patchDone' | 'tieOff' | 'medicLost' | 'wardUp' | 'wardGone' | 'spotCall' | 'sniperMove' | 'kindNear' | 'kindNearReply' | 'kindDown' | 'kindNet' | 'kindNetReply'
   | 'contactReport' | 'copy' | 'status' | 'squadWiped' | 'sayAgain' | 'radioCheck' | 'radioLost' | 'radioGrab'
   | 'flee' | 'holdout' | 'fakeOut' | 'revenge' | 'taunt'
   // A cornered man with his pistol at his own head (flight.ts `selfFrame`): his personality's own words, said over anything.
@@ -146,6 +146,8 @@ export interface CommsLine {
   clip?: string | null;
   /** True when a relayed clip should play on the map-wide radio channel rather than spatially from `enemy`. */
   radio?: boolean;
+  /** The radios are off (`doctrine.radioSilence`): nothing of this comes over the air, and only somebody near him hears it, from where he stands. */
+  offAir?: boolean;
   /** True for friendly Dogfight wingmen and allied aircrews so the HUD styles them in var(--friend) while preserving semantic kind. */
   ally?: boolean;
   /** Optional speaker bubble style override (Item 9 stock label, Platoon Leader rank mark, Morale megaphone, quiet brackets). */

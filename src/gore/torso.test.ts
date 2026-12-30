@@ -172,7 +172,7 @@ beforeEach(() => gore.clear());
 afterAll(() => gore.clear());
 
 describe('a trunk opening on a corpse', () => {
-  it('opens the same size crater where the round entered and where it left', () => {
+  it('opens wide on the ribs where the round went in, and small where it left, so his back is still there', () => {
     const char = Object.assign(spawn(), { torsoTrauma: { energy: 0, at: 0, opened: false } });
     const cuts = vi.spyOn(char, 'wound');
     gore.ragdoll(char);
@@ -183,11 +183,13 @@ describe('a trunk opening on a corpse', () => {
     const d: DamageInfo = { amount: 85, type: 'bullet', point: hit.point.clone(), dir: direction, force: 30, source: 'harrow', from: origin };
     gore.damageCorpse(hit, d);
     expect(d.torso).toBe('blowout');
-    const craters = cuts.mock.calls.map(([wound]) => wound).filter(w => w.kind === WoundKind.crater && w.radius > 0.09);
-    expect(craters).toHaveLength(2);
-    expect(craters[0]!.radius).toBe(craters[1]!.radius);
-    expect(craters[0]!.point.z).toBeLessThan(d.point.z - 0.1);
-    expect(craters[1]!.point).toEqual(d.point);
+    const made = cuts.mock.calls.map(([wound]) => wound), front = made.filter(w => w.kind === WoundKind.crater && w.radius > 0.09);
+    expect(front).toHaveLength(1);
+    expect(front[0]!.point).toEqual(d.point);
+    const back = made.filter(w => w.kind === WoundKind.exit && w.point.z < d.point.z - 0.1).sort((a, b) => b.radius - a.radius)[0]!;
+    expect(back.radius).toBeLessThan(front[0]!.radius * 0.55);
+    // Too shallow to take the ribs behind it.
+    expect(back.depth).toBeLessThan(0.072);
   });
 });
 

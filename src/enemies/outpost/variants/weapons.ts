@@ -20,7 +20,7 @@ import type { Enemy } from '../../Enemy';
 import { aimRound, interceptPoint } from '../aim';
 import { calm, soldierOf, type Soldier } from '../soldier';
 import {
-  atFoe, backup, buttStroke, canAim, canAimFoe, canFire, faceFoe, grenade, machineGun, nerveOf, soldierAttacks, soldierGun, withinFootRange, type GunSpec,
+  atFoe, backup, buttStroke, canAim, canAimFoe, canFire, faceFoe, grenade, machineGun, marksman, nerveOf, soldierAttacks, soldierGun, withinFootRange, type GunSpec,
 } from '../weapons';
 import { TUBE_RANGE, VARIANT_GUNS as G } from './plan';
 
@@ -57,6 +57,10 @@ const bullets = (t: GunSpec): AttackDef => either(soldierGun(t), gun({
 
 const heavyRifle = bullets({
   name: 'heavyRifle', range: [1.5, 110], ...G.heavyRifle, miss: 0.86, sound: 'enemy_heavy_rifle', muzzle: 'rifle', moveMul: 0.4, token: 'ranged',
+  requires: e => canFire(e) && withinFootRange(e, 70),
+});
+const spotterRifle = bullets({
+  name: 'spotterRifle', range: [1.5, 110], ...G.spotterRifle, miss: 0.9, sound: 'enemy_heavy_rifle', pitch: 1.04, muzzle: 'rifle', moveMul: 0.5, token: 'ranged',
   requires: e => canFire(e) && withinFootRange(e, 70),
 });
 /** The Brute plants himself and works a lane; this one walks with his squad and stops it moving when it wants to. */
@@ -401,6 +405,9 @@ const OWN: Partial<Record<VariantId, readonly AttackDef[]>> = {
   smokeMan: [smokeTube, smokeLive, buttStroke],
   flasher: [flasherSmg, buttStroke, flashTube],
   combatMedic: [medicSmg, buttStroke],
+  sniperSpotter: [spotterRifle, buttStroke],
+  deadeye: [marksman({ ...G.deadeye, pitch: 1.16 })],
+  heavySniper: [marksman({ ...G.bigRifle, pitch: 0.8 })],
   ultraGrenadier: [heavyTube, buttStroke],
   ultraCannon: [cannon, buttStroke],
 };

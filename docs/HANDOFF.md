@@ -5,6 +5,19 @@ Update this file when the state below changes.
 
 ## Live vs local
 
+- **Gore 13, solid flesh (2026-12-30): pushed on the 30th; the owner has approved the look ("this is beautiful") from films.** Skin, fat, muscle and clothes have real
+  thickness, no black round wounds, heavy flaps hang and swing, a chest is destroyed in stages, scalps peel past the break. Single player.
+  **Open: phase two, co-op.** The co-op proofs have not been run on it. `docs/notes/gore13/README.md`.
+- **The Commander, version 2 (2026-12-27): pushed on the 27th, not yet played by the owner.** Endless
+  Humans rounds 1 to 10. New words in his own recorded voice, one line and a short overheard order between rounds; red smoke thrown by a man, a sapper
+  squad that sets every trap and pays when you defuse one, a man with a jammer box, cloaked ambushers, a door ambush on the Office, suicide runners, whole-radio
+  silence, and the green exosuit from mission 1 on round 10. Claymores, trip cables, foil, dead men's switches, playing dead and false calls are gone.
+  Spec `docs/proposals/commander-2.md`, as built `docs/notes/commander.md`. Open: his mid-fight orders are in his old words, two orders are the agent's own.
+
+- **Sniper teams and the Warden's ladder (2026-12-27): pushed on the 27th, not yet played by the owner.** Snipers come in twos with a Spotter as
+  bodyguard, take the high windows (the Office's tower), glint, and show no beam until half a second before the shot while the Spotter lives. Two new
+  snipers replace the rag suit everywhere, and the campaign and The Crucible have the pairs too (only the Elites' sniper is still alone). The Warden shields the gunner first, then the medic, then the lead. The 29 new lines are
+  voiced in all four trooper voices (116 clips). `docs/notes/troop-variants.md`, "Sniper teams".
 - **The Office works like the Kill House (2026-12-27): pushed on the 27th, not yet played by the owner.** Mortar teams work there
   (only on players in the open), Item 9 comes at last, the swordsmen and the Provost walk in from the far side and can climb to any floor, and
   soldiers now come up to the roof and the tower. `docs/notes/commander.md`, "The mortar on the Office"; `docs/notes/overtime.md`, "Getting about on

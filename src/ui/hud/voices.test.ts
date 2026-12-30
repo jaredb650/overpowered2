@@ -9,7 +9,7 @@ import { discharge, enlist, Soldier } from '../../enemies/outpost/soldier';
 import { VOICED, VOICE_INDEX, clipFor } from '../../enemies/outpost/chatter/voices';
 import type { CommsLine } from '../../enemies/outpost/events';
 import type { Settings } from '../settings';
-import { ChatterVoices, EARSHOT, VOICE_POOL } from './voices';
+import { ChatterVoices, CLOSE_BY, EARSHOT, VOICE_POOL } from './voices';
 
 class FakeAudio {
   src = '';
@@ -378,4 +378,16 @@ it('asks the burn voices before a burnt man\'s words, with the row\'s hold: no s
   } finally {
     burnVoiceGate.admit = null;
   }
+});
+
+it('with the radios off, hears a man talking into his set only from close by, and as a voice', () => {
+  const { voices } = setup();
+  const off = (at: number) => ({ ...line(RADIO, man(at), 0, { squad: 'Charlie' }), offAir: true });
+  expect(voices.near(off(CLOSE_BY + 2))).toBe(false);
+  expect(voices.say(off(CLOSE_BY + 2))).toBe(false);
+  expect(voices.near(off(CLOSE_BY - 2))).toBe(true);
+  expect(voices.say(off(CLOSE_BY - 2))).toBe(true);
+  expect(voices.pool.find(p => p.playing)!.radio).toBe(false);
+  // Nobody there at all: Command, a pilot. Nothing.
+  expect(voices.near({ ...line(FIX, null, -1), offAir: true })).toBe(false);
 });

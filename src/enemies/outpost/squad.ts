@@ -71,6 +71,9 @@ export interface Door {
   dx: number;
   dz: number;
   w: number;
+  /** Its own floor and the height of its opening, on a map that says. */
+  y?: number;
+  h?: number;
 }
 
 /** Seconds a sighting counts as contact, and a position as worth acting on. */
@@ -245,12 +248,16 @@ export class OutpostSquad implements Squad {
   /** Bearing from the threat this squad's base sits on. Spread by the Outpost so two squads make a crossfire. */
   sector = NaN;
   flankSide: 1 | -1 = 1;
+  /** The side the Commander named for the next flank (commander/orders.ts), or 0. It is taken whatever the ground says. */
+  flankSideOrdered: 1 | -1 | 0 = 0;
   coverFireUntil = 0;
   thinkAt = 0;
   /** A long way off: moving in file, not by bounds. */
   filing = false;
   /** Answers to the Commander: its men have posts, so this brain stays out of it. */
   directed = false;
+  /** A sniper and his Spotter (sniperTeam.ts): `directed` as well, for as long as they are a pair. */
+  sniperTeam = false;
   /** Set on a squad that is an Elite team (elite/index.ts). */
   eliteTeam: EliteTeam | null = null;
 
@@ -2110,6 +2117,11 @@ export class OutpostSquad implements Squad {
   /** The side whose ground the threat cannot see, because a flank is worth nothing once it has been watched coming. */
   private chooseFlankSide(): void {
     const { outpost: o } = this;
+    if (this.flankSideOrdered !== 0) {
+      this.flankSide = this.flankSideOrdered;
+      this.flankSideOrdered = 0;
+      return;
+    }
     const nav = o.w.ctx.world.nav;
     this.centroid(_c);
     let best = Infinity;

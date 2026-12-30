@@ -42,6 +42,10 @@ import { FloorWatch } from '../world/floorWatch';
 import { loseFooting, updateMovement } from './movement';
 import { EnemySpatialGrid } from './spatialGrid';
 import { Outpost, outpostActive, soldierOf } from './outpost';
+import { preloadPairs } from './outpost/variants';
+import { SNIPER_PAIR } from './outpost/variants/roster';
+import { SwarmPairs } from './swarmPair';
+import { onScope } from './outpost/soldier';
 import { preloadOvertimeModels } from './outpost/overtime/models';
 import { prepareOvertimeModels } from './overtimePreload';
 import { MISSION_ID } from '../campaign/select';
@@ -79,6 +83,9 @@ import { report } from '../core/report';
 import { classifyError } from '../core/errors';
 import { ACTIVE } from '../contracts/select';
 import { bladeNotShot } from '../weapons/bayonet';
+
+/** The missions with a sniper in them: they wait at boot for what he and his Spotter wear. */
+export const SNIPER_MISSIONS: ReadonlySet<string> = new Set(['outpost', 'foreclosure', 'bank_run', 'desert_raid', 'crossfire_airbase', 'deprecation']);
 
 /** A death's own step or last act that threw: reported once a kind, as the frame guard does, and the death carries on. */
 const deathFailures = new Set<string>();
@@ -275,6 +282,8 @@ export class EnemyManager implements EnemySystem {
 
   /** The human faction's rules. Null on every other contract, which is what keeps the swarm game as it is. */
   readonly outpost: Outpost | null;
+  /** The Crucible's snipers and who guards each (swarmPair.ts). The soldiers have their own (outpost/sniperTeam.ts). */
+  readonly pairs: SwarmPairs;
   /** F's scenes: the Outpost's own, or with no Outpost the creatures' (outpost/executions/creatures.ts). */
   readonly executions: Executions;
   readonly juggernautExecutions: JuggernautExecutions;
@@ -359,6 +368,7 @@ export class EnemyManager implements EnemySystem {
     this.debris = new PlateDebris(ctx);
     this.spawner = new Spawner(this.w, this);
     this.model = new DamageModel(this.w, this);
+    this.pairs = new SwarmPairs(this);
     this.outpost = outpostActive() ? new Outpost(this.w, this) : null;
     // A homing rocket's wind-up on the pilot of a Frame. The rockets steer at the host's own player, so a guest has none.
     ctx.events?.on?.('frame:threats', sink => {
@@ -398,11 +408,17 @@ export class EnemyManager implements EnemySystem {
     this.vehicles?.init();
     // The Crucible's Tallow zombies wear on-request models, outside the cast that boot loads: boot waits for them here, on
     // every screen of a co-op match too (a guest's waves never start, but its replicas wear these bodies).
-    if (ACTIVE.def.id === 'crucible') return this.preloadTallow();
+    if (ACTIVE.def.id === 'crucible') {
+      // Nobody waits for the sniper teams: they come on wave 12, and are in long before it.
+      void preloadPairs(ctx);
+      return this.preloadTallow();
+    }
     // The Sandbox's Wave Control can send them on any wave it is asked for: they load in the background from the run's start,
     // and boot does not wait (src/proving/waves; the terminal and every Start ask again, and the library loads each model once).
     if (ACTIVE.def.id === 'proving_ground') void this.preloadTallow();
     prepareOvertimeModels(ctx, ACTIVE.def.id, MISSION_ID);
+    // A mission opens with its snipers already posted.
+    if (MISSION_ID && SNIPER_MISSIONS.has(MISSION_ID) && this.outpost && !ctx.pvp?.active) return preloadPairs(ctx);
   }
 
   /** Loads the Elite Troops' bodies. Until they are in, an Elite wears the normal man he is built on. */
@@ -473,6 +489,8 @@ export class EnemyManager implements EnemySystem {
       const ot = waves.overtimeLoop?.capturedFrames?.hudState() ?? null;
       if (ot) return ot;
     }
+    const commander = this.outpost?.commander?.person?.hud() ?? null;
+    if (commander) return commander;
     const coopHud = (this.ctx.coop?.world as {
       overtimeBosses?: { hudState(): OvertimeBossHud | null };
     } | undefined)?.overtimeBosses?.hudState() ?? null;
@@ -574,6 +592,25 @@ export class EnemyManager implements EnemySystem {
     this.place(e);
     ctx.events.emit('enemy:spawned', { enemy: e });
     return e;
+  }
+
+  /**
+   * One man of a pack that is not a soldiers' squad. A sniper and the trooper right after him become a team: the soldiers' own kind where
+   * there are soldiers (the Sandbox), the swarm's kind in The Crucible. `last` is who came in before him.
+   */
+  pairUp(last: Enemy | null, id: EnemyId, at: THREE.Vector3, spawn: () => Enemy | null): Enemy | null {
+    const his = last?.id === 'sniper' && id === 'trooper';
+    if (this.outpost && (id === 'sniper' || his)) return this.outpost.withSquad(his ? (soldierOf(last)?.squad ?? null) : this.outpost.muster(2, at.clone(), SNIPER_PAIR), spawn);
+    const e = spawn();
+    if (e && his && last.alive && !this.outpost) this.pairs.join(last, e);
+    return e;
+  }
+
+  /** More of him than his type has, as he comes in. */
+  toughen(e: Enemy, by: number): void {
+    e.maxHealth *= by;
+    e.health = e.maxHealth;
+    this.initLimbHp(e);
   }
 
   private initLimbHp(e: Enemy): void {
@@ -880,7 +917,7 @@ export class EnemyManager implements EnemySystem {
       // Men a kick stuck to a wall: a guest holds its own copies, from the host's `wallSplat` hit (plan 3.12).
       this.model.walls.tick(dt);
       this.model.kickKills.tick(dt);
-      this.telegraphs.update(dt);
+      this.telegraphs.update(dt, this.alive);
       this.outpost?.suppression.update(dt);
       // What the villain's jammer does to this player's own sonar and minimap, from the host's word.
       this.outpost?.commander.jam.updateGuest();
@@ -938,7 +975,7 @@ export class EnemyManager implements EnemySystem {
     this.model.walls.tick(dt);
     this.model.kickKills.tick(dt);
     this.updateStrikes();
-    this.telegraphs.update(dt);
+    this.telegraphs.update(dt, this.alive);
     this.debris.update(dt);
     this.flushRecycle();
   }
@@ -1711,6 +1748,13 @@ export class EnemyManager implements EnemySystem {
     const point = this.spawner.pick(['ground', 'gate'], RESCUE_MIN_PATH, RESCUE_MAX_PATH);
     if (!point || (e.combatBounds && !e.combatBounds.containsPoint(point.position))) return;
     this.rescues++;
+    this.bringIn(e, point);
+    // A sniper and his Spotter come back together, or one of them is alone on the far side of the map.
+    const other = this.pairs.partnerOf(e);
+    if (other && !other.pinned && !other.doomed) this.bringIn(other, point, 1.4);
+  }
+
+  private bringIn(e: Enemy, point: Ctx['world']['spawnPoints'][number], aside = 0): void {
     if (e.attack) finishAttack(e, this.w, true);
     if (e.physical) {
       this.ctx.gore.giveBack?.(e.char);
@@ -1718,7 +1762,11 @@ export class EnemyManager implements EnemySystem {
       e.bodyStrength = 1;
     }
     e.position.copy(point.position);
-    e.groundY = point.position.y;
+    if (aside > 0) {
+      e.position.x += aside;
+      if (!this.ctx.world.nav.nearest(e.position, 3, e.position)) e.position.copy(point.position);
+    }
+    e.groundY = e.position.y;
     e.velocity.set(0, 0, 0);
     e.push.set(0, 0, 0);
     e.pinned = e.airborne = e.ballistic = false;
@@ -1798,6 +1846,8 @@ export class EnemyManager implements EnemySystem {
     const s = soldierOf(e);
     // The locomotion input is shared by the whole cast. Clear even on a non-human.
     l.attention = undefined;
+    // A sniper at his post has the rifle up whether he can see anyone or not: he is on his scope (outpost/sniperTeam.ts).
+    if (s && !aiming && !isGuest(this.ctx) && onScope(s)) aiming = true;
     l.aiming = s ? aiming : undefined;
     if (s) {
       // The worse off he is, the more he stoops (on a guest too: his health crosses). Not a prisoner's or an execution's pose.

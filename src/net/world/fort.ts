@@ -62,7 +62,7 @@ const REPAIR_REACH = 6;
 declare module '../../core/contracts' {
   interface GameEvents {
     /** Co-op host: a guest's blast, for what stands only on the host and a blast knocks down (sandbags, pads, shutters, devices). */
-    'coop:blast': { center: THREE.Vector3; radius: number };
+    'coop:blast': { center: THREE.Vector3; radius: number; by?: string };
   }
 }
 
@@ -278,7 +278,7 @@ export class Fort implements WorldModule {
     const amount = Math.min(3000, value.amount);
     walls.blast(at, value.radius, amount, source);
     // What else of the fort a blast reaches on the host: the attackers' sandbags and pads, the villain's shutters and devices.
-    if (amount >= 20) this.w.ctx.events.emit('coop:blast', { center: at, radius: value.radius });
+    if (amount >= 20) this.w.ctx.events.emit('coop:blast', { center: at, radius: value.radius, by: from });
   }
 
   /** Host: a guest finished boarding up a piece. Theirs if they stand at it, it still stands where they saw it, and nobody is in the gap. */

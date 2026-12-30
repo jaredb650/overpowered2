@@ -111,6 +111,12 @@ Their clips, measurements and generator: "Elite Troops (2026-12-08)" below.
 #### Blacklisted / Deleted Voices (DO NOT RECREATE OR USE)
 - `transport_union_driver` (`.tunion`), `transport_hotdrop_surfer` (`.tsurf`), `transport_convoy_trucker` (`.ttruck`), and `tank_smug_tactician` (`.tsmug`) have been permanently deleted and blacklisted (`BLACKLISTED_VOICES` in `src/enemies/outpost/chatter/voices.ts`). Do not recreate or assign them.
 
+#### The Commander (`src/enemies/commander/said.ts`)
+
+His lines in Endless Humans are ElevenLabs, not Breeze: the owner's saved voice "VOID", model `eleven_v3`, with a feeling in square brackets
+before each line (`[EVIL][smug]`). Recorded 2026-12-27 with the owner's go. His men's replies in the intercepted orders are Breeze `trooper1` to
+`trooper4`.
+
 #### Crossfire Campaign Commanders (`src/campaign/missions/crossfire.lines.ts`)
 
 | Voice ID (`voice_id`) | Speaker ID | Character / role | Game file convention |
@@ -702,3 +708,14 @@ OP2_WHISPER=<folder with faster-whisper large-v3> PYTHONPATH=tools/voice:<folder
 
 `OP2_WHISPER` is new: `/opt/wyoming-whisper` no longer has the large-v3 model, and the smaller ones mishear shouts. The graphics card was full (two Breeze servers, two
 speech-to-text runs and browsers): a Breeze server with `--parallel 3` fits where one with 8 does not. "Eyes front" is always heard as "Icefront", which `SPELL` now forgives.
+
+## Sniper teams (2026-12-27)
+
+Breeze TTS 2 voiced all 29 new rows in each of `t2` through `t5` using each row's own direction.
+The 116 MP3s total 1,062,468 bytes and run 0.96 to 4.32 seconds each. All passed `--post-check`
+with faster-whisper large-v3 and measured between -18.2 and -17.9 LUFS, with a maximum peak of -1.2 dBFS.
+The manifest now has 28,655 clips. The existing panic line already had all four voices.
+
+The checks were automated. Whisper sometimes heard “spotter's” as “spot is” and “he's stopped” as
+“he stopped” even after retries. The rotating listening reel is `tools/out/review/sniper-teams/voices.mp3`
+in the main checkout.

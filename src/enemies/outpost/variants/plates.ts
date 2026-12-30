@@ -11,6 +11,8 @@ const BLUE: PlatePaint = { body: 0x3c4a5c, rib: 0x27313f, edge: 0x5b6d82, bolt: 
 const IRON: PlatePaint = { body: 0x4a4238, rib: 0x3b352e, edge: 0x6b6154, bolt: 0xa09a90, stripe: 0xffb020 };
 const RED: PlatePaint = { body: 0x4a2420, rib: 0x24262a, edge: 0x6c4a44, bolt: 0x9aa2aa, stripe: 0xc02a18 };
 const PALE: PlatePaint = { body: 0xb4b7b4, rib: 0x6d7276, edge: 0xd6d8d4, bolt: 0x9aa4ae, stripe: 0x1fae86 };
+const DRAB: PlatePaint = { body: 0x5e5a40, rib: 0x3b3a2c, edge: 0x837d5e, bolt: 0x9a9a8c, stripe: 0x9a5cff };
+const SLATE: PlatePaint = { body: 0x43414c, rib: 0x26252c, edge: 0x6a6776, bolt: 0x9c9aa6, stripe: 0x9a5cff };
 const GREEN: PlatePaint = { body: 0x394a42, rib: 0x2a3128, edge: 0x5f7368, bolt: 0x8f9a92, stripe: 0x10ffb0 };
 
 /** `size` and `offset` are the piece's own, for the shards it breaks into. */
@@ -90,6 +92,19 @@ export const VARIANT_PLATES: Partial<Record<VariantId, readonly PlateSpec[]>> = 
     helmet('flashHelmet', GREEN),
   ],
   combatMedic: [helmet('medicHelmet', PALE)],
+  // A bodyguard: his front takes a magazine, and his back, where the scope is, takes nothing.
+  sniperSpotter: [
+    piece('spotterChest', B.chest, ['chest'], 0.62, DRAB, [0.36, 0.34, 0.09], [0, 0.09, 0.14], { facing: 'front' }),
+    helmet('spotterHelmet', DRAB, 0.42),
+    ...sides(s => piece(`spotterShoulder${s}`, LIMB.upper[s], [`arm${s}`], 0.18, DRAB, [0.2, 0.2, 0.06], [0, -0.03, 0])),
+    ...sides(s => piece(`spotterThigh${s}`, LIMB.thigh[s], [`leg${s}`], 0.2, DRAB, [0.17, 0.28, 0.06], [0, -0.18, 0.08], { facing: 'front' })),
+    ...sides(s => piece(`spotterShin${s}`, LIMB.shin[s], [`shin${s}`], 0.16, DRAB, [0.14, 0.32, 0.06], [0, -0.14, 0.07], { facing: 'front' })),
+  ],
+  heavySniper: [
+    piece('recoilPlate', B.chest, ['chest'], 0.5, SLATE, [0.34, 0.32, 0.08], [0, 0.08, 0.14], { facing: 'front' }),
+    helmet('cyclopsHelmet', SLATE, 0.4),
+    piece('recoilShoulder', B.upperArmR, ['armR'], 0.26, SLATE, [0.24, 0.24, 0.08], [0, -0.02, 0]),
+  ],
   ultraGrenadier: BOMB,
   ultraCannon: BOMB,
 };

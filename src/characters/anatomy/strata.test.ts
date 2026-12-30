@@ -14,6 +14,9 @@ import { captureEdges, restoreEdges, stepEdges } from './looseMaterial';
 import { fitTears } from './tears';
 import { newWoundSpec, WoundRegion } from './wounds';
 
+// The lining and loose chips from before gore 13, which `?gore13=0` still draws.
+vi.mock('../../core/gore13', () => ({ Gore13: { solid: false, flaps: false, chest: false, head: false } }));
+
 function sample() {
   const data = new Float32Array(EXTRA_ALL * 4), first = EXTRA_WOUNDS * 4;
   const book = new SurfaceWoundBook(data, first, () => {});

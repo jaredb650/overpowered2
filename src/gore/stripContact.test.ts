@@ -15,6 +15,9 @@ import { Splinter } from './splinter';
 import { StripContact } from './stripContact';
 import { registerImpactPlate } from './surface';
 
+// The lining and loose chips from before gore 13, which `?gore13=0` still draws.
+vi.mock('../core/gore13', () => ({ Gore13: { solid: false, flaps: false, chest: false, head: false } }));
+
 const H = 1 / 120;
 const rig = humanoidRig('strips');
 const material = new MeshBasicMaterial();

@@ -114,7 +114,7 @@ the names the game used before).
 | `world/pods.ts` | Carries the news of the drop pods for `progression/pickups/pods.ts` | `pod` |
 | `world/props.ts` | Barrels, tanks and props: a guest's hits, the host's breaks, chairs, the late guest's state, the machinery clock | `prop` |
 | `world/vehicles.ts` | The host's ground vehicles drawn on guests, 5 Hz, stamped with the host's clock and drawn through a `MotionBuffer`; their working parts (wheels, tracks, springs, guns, fires, engine) and their wrecks. See "Enemy vehicles on a guest are working machines" | `vehicles`, `wreck` |
-| `world/villainProps.ts` | The villain's devices, shutters and smoke on every screen; a guest's round on a device; a snare on a guest. See "The villain's props on every screen" | `dev`, `devshot`, `snared`, `shutter`, `smoke` |
+| `world/villainProps.ts` | The villain's devices, shutters and smoke on every screen; a guest's round on a device, and its pay for one defused. See "The villain's props on every screen" | `dev`, `devshot`, `snared`, `shutter`, `smoke` |
 | `world/fort.ts` | Outpost Defense's fort for the whole team: walls, gates and shacks by index, the fort's facts, a guest's blasts, boarding up and Barracks purchases, mortar rounds, the Defense radio. See "Outpost Defense: one fort" | `fort`, `fortstate`, `wallblast`, `wallhit`, `repair`, `repaired`, `fortbuy`, `fortsold`, `shell`, `fortsay`, `fortradio`, `gunseat` |
 | `world/allies.ts` | The host's garrison drawn on guests, 5 Hz, the same way, and its tracers (30 a second); a guest's E key on them, asked of the host | `allies`, `ashot`, `aorder`, `arefund` |
 | `world/crowd.ts` | Every player for the host's soldiers and their Commander (`Outpost.crowd`); a guest's notes of itself; the jammer's word to guests. See "The enemy side and every player" | `note`, `jam` |
@@ -1741,7 +1741,7 @@ and its own Commander (who fields nothing). fix-hits found the first symptom (a 
 | **How many enemies are left** (`EnemyManager.remaining`: alive, plus the wave's queue, less the prisoners) | A guest has no queue and no prisoners: its HUD counted only the copies alive (8 where the host said 31), and its minimap "revealed the last few" with dozens still to come | The host's count beyond its enemies alive goes with the cards four times a second (`team { more }`); a guest adds it to the copies alive on its own screen (`hostMore`) |
 | **A copy's armour plates** (a plate is a share of the body's health when it is fitted) | Cut from the guest's idea of his health: a helmet came off under fewer or more rounds than the host's | Scaled with the limb pools when the copy is fitted to the host's health (`fitReplicaHealth`) |
 | **A soldier's rank** (rolled on each page; toughness multiplies health *after* the limb pools are cut) | Limb pools 15 to 35 % too strong or too weak on a copy whose rank the guest rolled differently | Put right when the host says his rank (`who`, `rerankReplica`) |
-| **What each man wears** (`commander/props.ts`: the jammer's whip antenna, the radio man's mast, the spotter's designator, a hider's foil, a rigged casualty's vest, a raised grenade, a dead man's switch, the elite's visor, the Commander's cap; and the "helmets" answer's heavy helmet, three times the plate) | A guest dressed its copies by its own roll of their rank and its own Commander: no tell was on the right man, and most were on nobody. These are the tells the design promises for every one of the villain's answers | The host says each man's gear in his `who` row (a tenth number: `Commander.gearOf`, the props as bits and `GEAR_HEAVY`), and says it again when it changes; a guest dresses the copy by it (`Commander.wear`, `Props.dress`) and fits nothing of its own |
+| **What each man wears** (`commander/props.ts`: the jammer's whip antenna, the radio man's mast, the spotter's designator, a sapper's pack, the jammer's box, a raised grenade, the elite's visor, the Commander's cap; and the "helmets" answer's heavy helmet, three times the plate) | A guest dressed its copies by its own roll of their rank and its own Commander: no tell was on the right man, and most were on nobody. These are the tells the design promises for every one of the villain's answers | The host says each man's gear in his `who` row (a tenth number, under `GEAR_END`: `Commander.gearOf`, the props as bits, `GEAR_HEAVY`, and a cloak up or standing still), and says it again when it changes; a guest dresses the copy by it (`Commander.wear`, `Props.dress`) and fits nothing of its own |
 | The wave number, the phase, the break clock | Already the host's (every chunk, and the wave's own events) | Unchanged |
 | What the shop has released (`lockWave`, `cleared`) | Already the host's wave; the contract is the match's | Unchanged; proven below |
 | Prices, kill pay, wave pay, streak thresholds, score | Fixed tables, and paid on the host's events (`wave`, `kill`) | Unchanged |
@@ -3604,20 +3604,20 @@ His words and warning chips are `world/villain.ts`; what he leaves lying around 
 host's: laid, lit, tripped and blown there. `Devices`, `Barricades` and `Smoke` (enemies/commander/) each have a `link` the module
 sets (null alone, where nothing changed).
 
-- **Devices** (mines, tripwires, claymores, snares, beacons, charges, mortar tubes; Outpost Defense's satchels and tubes are the
+- **Devices** (mines, tripwires, beacons, charges, the jammer box, mortar tubes; Outpost Defense's satchels and tubes are the
   same class). The host numbers each one as it is laid and sends `dev { add: [[id, kind, place, far post, facing, model yaw, fuse]] }`,
   `dev { lit: [id, fuse] }` when a fuse lights and `dev { gone: [id, how] }` (0 taken away, 1 shot apart with sparks, 2 gone off).
   A guest draws the same model in the same place with the same blink, and hears the tick quicken as its own player closes
   (`Devices.animate`, run from the module because a guest's Commander never runs). Nothing trips or blows on a guest.
 - **Any player sets one off.** On the host `Devices.update` reads every living player (`link.walkers()`, from
-  `Targeting.players()`): a mine under any feet, a wire any shin crosses, a claymore's fan, a snare. The blast is the host's
-  `combat.explode`, which already reaches every player (`boom` and `hurt`). A snare on a running guest sends that guest `snared`
-  (the stop and the jolt are felt on its own screen) and the 8 damage as `hurt`.
+  `Targeting.players()`): a mine under any feet, a wire any shin crosses. The blast is the host's
+  `combat.explode`, which already reaches every player (`boom` and `hurt`).
 - **Any player shoots one.** A guest's own shot is tested against its own copies (`Devices.onShot`, as solo); a hit sends
   `devshot { id }`; the host checks the device is live, within 400 m of the guest's body and not behind the world, then does
-  what a round does (`Devices.shoot`): a mine, wire, claymore or charge goes off, a beacon or a cable dies with sparks. 30 a second.
+  what a round does (`Devices.shoot`): a mine, a wire's end or a charge goes off or comes apart, a beacon or the jammer box dies with sparks. 30 a second.
+  Whoever dealt with it from outside its blast is told `defused` and paid by its own game.
 - **Blasts.** A guest's blast reaches the host's devices and shutters through `coop:blast` (raised by `fort.ts` on `wallblast`).
-- **Shutters** are real colliders on every screen: `shutter { put: [x, z, dx, dz, width, floor] }` drops one (it falls, with the
+- **Shutters** are real colliders on every screen: `shutter { put: [x, z, dx, dz, width, floor, height] }` drops one (it falls, with the
   dust and the slam), `shutter { take, blown }` removes it. The host never drops one on any player standing in a doorway.
 - **Smoke:** `smoke { at, left }`; a guest's cloud is drawn for the seconds it has left. The canister is thrown at whichever
   player is up high.
@@ -3626,7 +3626,7 @@ sets (null alone, where nothing changed).
 - Not built: the sonar jammer's false men (`jam.ts`) are still only on the host's sonar; the tracker still learns from the
   host's shots, pickups, sonar and call-ins (and everyone's kills).
 
-Proof: `tools/scripts/coop-worldb-props.mjs` (a host and two guests in Endless Humans: 40 checks), unit tests
+Proof: `tools/scripts/coop-worldb-props.mjs` (a host and two guests in Endless Humans: 34 checks), unit tests
 `src/net/world/villainProps.test.ts` (9, his real `Devices`, `Barricades` and `Smoke` on every side).
 
 ## The enemy side and every player (review fix "fix-game", 2026-11-19)
@@ -3665,11 +3665,10 @@ mechanic is about, learns from every player, and nothing is multiplied by the nu
 | Command's fix on a hidden player | the player | one living player, at random, per pass (so nobody on the team can win by hiding) |
 | A gate out of sight, a prisoner's way out, where it is safe to drag a casualty | the player | out of every player's sight; measured from the nearest living player |
 | The spotter and the mortars (`mortars.watch`, `lase`) | the player he sees | the player the spotter is after and can see: that one is painted and shelled. One mission at a time, as ever |
-| Danger close | 3 men within 8 m of the player | 3 men after one player and within 8 m of them; one call, on the player with the most |
-| In person, on the roof | shells on the player | on the player he is fighting |
-| Men with a job (`units.tick`: spotter, sniper, possum, bait, lane, ambush) | about the player | about the player that man is after (where to watch from, whose back is turned) |
+| In person, round 10 (`person.ts`, the suit) | fights the player | fights the nearest living player, and changes his mind only for one 6 m nearer; 60 % more health a player (`commanderExo.ts`) |
+| Men with a job (`units.tick`: spotter, sniper, jammer, sapper, cloaker) | about the player | about the player that man is after (where to watch from, whose back is turned) |
 | Keeping their distance | back away from the player | from the player the man is after |
-| Traps: where (`traps.watched`, claymore side, the wired room) | out of the player's sight; the far side of the door from the player; not with the player in the room | out of every player's sight; the far side from the nearest player; not with any player in the room, and it goes off for whoever walks in |
+| Traps: where (`sappers.watched`, the wired room) | out of the player's sight; not with the player in the room | out of every player's sight; not with any player in the room, and it goes off for whoever walks in |
 | Traps and ambushes: which doors and floor (`hotDoors`, `hotCells`) | the player's crossings | every player's crossings added up: the routes the team uses, weighted by who uses them |
 | The far gate for the tubes | far from the player | far from the nearest player |
 | What he answers (`pickAdaptation`) | the player's habits | each habit at the strength of whoever leans on it most (never a sum); `Books.leader` names them |
@@ -3678,7 +3677,7 @@ mechanic is about, learns from every player, and nothing is multiplied by the nu
 | Shots, sonar, pickups, damage taken, his traps that landed | the notebook | each guest's own, from their notes and from `coop:hurt` (what the host's damage on a guest was and what did it) |
 | Call-ins | the notebook | the caller's (`callin:teammate` carries the slot) |
 | Walking toward a voice on the radio | the player | whichever players walked toward it |
-| The jammer on the sonar and minimap (`jam.ts`) | hides men past 13 m, five false blips | the same on every screen, each from its own player's place: the host sends who is working a jammer, hiding under foil or playing dead (`jam`, on change and every 2 s), and a guest's `SonarJam.updateGuest` hides, invents and lights from that |
+| The jammer on the sonar and minimap (`jam.ts`) | hides men past 13 m, five false blips | the same on every screen, each from its own player's place: the host sends who is working a jammer or standing cloaked (`jam`, on change and every 2 s), and a guest's `SonarJam.updateGuest` hides, invents and lights from that |
 
 **Squad allies for a guest** (`net/world/allies.ts`). A guest has the game's own E key on the garrison (`allies/orders.ts`, run on
 stand-ins for the bodies it draws), with the same prompts: a tap sends one man after the guest or back to his post, a hold the

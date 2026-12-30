@@ -38,6 +38,64 @@ export function arrange(ids: readonly EnemyId[], round: number, most: number, ro
   return out;
 }
 
+/** A sniper never comes alone, or with a squad: he and his Spotter are a team of two (outpost/sniperTeam.ts). */
+export const SNIPER_PAIR: readonly EnemyId[] = ['sniper', 'trooper'];
+export const isSniperPair = (ids: readonly EnemyId[]): boolean => ids.length === 2 && ids[0] === 'sniper' && ids[1] === 'trooper';
+
+/**
+ * A squad as somebody wrote it (a mission, a Crucible pack), with a Spotter right behind each sniper: one of its own troopers if it has
+ * one, and else one man more. Everyone else comes first, in the order they were in. The same list back if there is no sniper in it.
+ */
+export function withSpotters(ids: readonly EnemyId[]): readonly EnemyId[] {
+  const snipers = ids.filter(id => id === 'sniper').length;
+  if (snipers === 0) return ids;
+  const rest: EnemyId[] = ids.filter(id => id !== 'sniper');
+  for (let i = 0; i < snipers; i++) {
+    const at = rest.lastIndexOf('trooper');
+    if (at >= 0) rest.splice(at, 1);
+  }
+  for (let i = 0; i < snipers; i++) rest.push(...SNIPER_PAIR);
+  return rest;
+}
+
+/**
+ * Takes the snipers out of their squads and pairs each with one of its other men, so a list of squads keeps its head count. A squad
+ * left with one or two goes into others with room for them; with no room anywhere they come as they are.
+ */
+export function pairSnipers(squads: readonly (readonly EnemyId[])[], most: number): EnemyId[][] {
+  const out: EnemyId[][] = [], pairs: EnemyId[][] = [], left: EnemyId[] = [];
+  for (const squad of squads) {
+    if (isSniperPair(squad) || !squad.includes('sniper')) {
+      (isSniperPair(squad) ? pairs : out).push([...squad]);
+      continue;
+    }
+    const rest = squad.filter(id => id !== 'sniper');
+    for (let n = squad.length - rest.length; n > 0; n--) {
+      // His Spotter's seat: a trooper's if the squad has three, and somebody else's before its lead's or its medic's.
+      const spare = rest.length === 0 ? -1 : rest.filter(id => id === 'trooper').length > 2 ? rest.lastIndexOf('trooper') : rest.findIndex(id => id !== 'trooper');
+      if (rest.length > 0) rest.splice(spare >= 0 ? spare : rest.length - 1, 1);
+      // Nobody left to go with him: he is a rifleman today.
+      else {
+        left.push('trooper');
+        continue;
+      }
+      pairs.push([...SNIPER_PAIR]);
+    }
+    if (rest.length >= 3) out.push(rest);
+    else left.push(...rest);
+  }
+  for (const id of left.splice(0)) {
+    const room = out.find(s => s.length < most);
+    if (room) room.push(id);
+    else left.push(id);
+  }
+  if (left.length > 0) out.push(left);
+  // Not first: the round opens on a fight.
+  const at = Math.min(1, out.length);
+  out.splice(at, 0, ...pairs);
+  return out;
+}
+
 /** What is known of a squad as one of its men arrives. */
 export interface Coming {
   /** Ordinary trooper seats still to come after this one (0 when nobody said who is coming). */

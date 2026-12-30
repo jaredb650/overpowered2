@@ -1,8 +1,9 @@
 /**
- * The Warden in a human squad (docs/notes/troop-variants.md; owner, 2026-12-27): no medic, a protector. He stays behind his squad and
- * throws a shield bubble round whoever needs one most: the medic at work and the man under his hands, a man being hit, a man crossing
- * the open, the one doing the shooting. Two at a time, each until it is shot down, and he needs a while after losing one. They die
- * with him, as everywhere (EnemyManager `stopEffects`), so he is still the man to kill first.
+ * The Warden in a human squad (docs/notes/troop-variants.md; owner, 2026-12-27): no medic, a protector. He looks after the one man his
+ * squad can least do without: its machine gunner, because every drill is built round the gun. With the gunner down it is the medic,
+ * then the team lead, and so on down `LADDER`. That man gets his first bubble, and his Warden stays a few metres behind him; the
+ * second goes to the next man down. Each lasts until it is shot down, and he needs a while after losing one. They die with him, as
+ * everywhere (EnemyManager `stopEffects`), so he is still the man to kill first.
  *
  * The cast is an attack of his own (`wardCast`), aimed at a friend: a gold glint, the projector swung round, and the bubble. He
  * decides here, on the host; a co-op guest sees the attack and the bubble (the snapshot's `WARD` flag).
@@ -13,6 +14,7 @@ import type { AiWorld } from '../aiWorld';
 import { hasGun, muzzleOf } from '../attacks';
 import type { AttackDef } from '../brain';
 import type { Enemy } from '../Enemy';
+import type { Role } from './doctrine';
 import type { Outpost } from './index';
 import { calm, soldierOf, type Soldier } from './soldier';
 
@@ -26,8 +28,10 @@ export const WARD = {
   /** Seconds between casts, and after one of his is shot down. */
   every: [3.6, 5.2] as readonly [number, number],
   broken: 6.5,
-  /** Nobody gets one because he is bored: a man has to be worth this much. */
-  worth: 40,
+  /** Metres behind his man he keeps, how far apart they may get before he goes after him, and seconds between looks. */
+  behind: 3.4,
+  apart: 9,
+  follow: 1.6,
   /** Seconds since anyone saw the player, past which he saves them. */
   quiet: 7,
 } as const;
@@ -35,26 +39,31 @@ export const WARD = {
 const THINK = 0.3;
 const _m = new THREE.Vector3();
 
-/** How much a man wants a bubble right now. */
-export function wants(s: Soldier, now: number, exposed: boolean): number {
-  const e = s.e;
-  let score = 0;
-  // The two of them bent over in the open is the shot everybody takes.
-  if (s.role === 'medic' && s.patient && s.aidStage !== 'reach') score += 100;
-  else if (s.role === 'medic' && s.patient) score += 55;
-  if (s.rescuer && s.rescuer.aidStage !== 'reach' && s.rescuer.aidStage !== 'none') score += 90;
-  if (s.evacuee > 0 && !s.rescuer) return 0;
-  if (now - s.hitAt < 1.6) score += 60;
-  if (e.pressure > 0.4) score += 22;
-  if (s.task === 'move' && exposed) score += 38;
-  if (s.exposed && s.sees) score += 26;
-  if (s.isLeader || s.role === 'machinegun') score += 12;
-  score += 26 * (1 - e.health / Math.max(1, e.maxHealth));
-  return score;
+/**
+ * How much his squad can spare a man, the most needed first. The gun; the man who puts the others back on their feet; the man who tells
+ * them what to do; then the heavy weapons, the men who hold a door, and the rifles.
+ */
+const LADDER: Readonly<Record<Role, number>> = { machinegun: 100, medic: 90, rocket: 60, marksman: 55, shield: 45, shotgun: 40, rifle: 30, ward: 0 };
+const LEAD = 80;
+
+/** His place on the ladder. A lead who carries the gun is the gunner. */
+export const standing = (s: Pick<Soldier, 'role' | 'isLeader'>): number => Math.max(LADDER[s.role], s.isLeader ? LEAD : 0);
+
+/** Of two men on the same rung, the one in more trouble. Never enough to climb one. */
+function trouble(s: Soldier, now: number): number {
+  return (now - s.hitAt < 1.6 ? 2 : 0) + (s.e.pressure > 0.4 ? 1 : 0) + 1.5 * (1 - s.e.health / Math.max(1, s.e.maxHealth)) + (s.exposed && s.sees ? 0.5 : 0);
+}
+
+/** The men of his squad in the order he looks after them. Only men still in the fight: one on the floor is the medic's business. */
+export function ladder(squad: { readonly members: readonly Soldier[] }, by: Soldier, now: number): Soldier[] {
+  return squad.members
+    .filter(s => s !== by && s.role !== 'ward' && s.fighting && s.e.alive && !s.elite && s.evacuee === 0)
+    .sort((a, b) => standing(b) + trouble(b, now) - standing(a) - trouble(a, now));
 }
 
 export class Wards {
   private thinkAt = 0;
+  private readonly followAt = new WeakMap<Soldier, number>();
   /** For tests and the balance bots. */
   cast = 0;
 
@@ -71,10 +80,12 @@ export class Wards {
     for (const s of o.soldiers) {
       if (s.role !== 'ward' || !s.e.alive) continue;
       this.watch(s, now);
+      const men = ladder(s.squad, s, now);
+      this.follow(s, men[0] ?? null, now);
       if (s.wardFor && (!s.wardFor.e.alive || s.wardFor.e.ward > 0 || now > s.ownUntil)) s.wardFor = null;
       if (s.wardFor || now < s.ownAt || !s.fighting || s.silent || !calm(s) || s.weapon !== 'primary' || s.e.attack || !hasGun(s.e)) continue;
       if (o.isStealthMode || now - s.squad.seenAt > WARD.quiet || this.up(s.e) >= WARD.most) continue;
-      const who = this.choose(s, now);
+      const who = this.choose(s, men, now);
       if (!who) continue;
       s.wardFor = who;
       s.ownUntil = now + 2.5;
@@ -97,20 +108,30 @@ export class Wards {
     s.wardsUp = n;
   }
 
-  private choose(by: Soldier, now: number): Soldier | null {
+  /** The first man down the ladder without one that he can reach. With his own squad gone, anybody's. */
+  private choose(by: Soldier, men: readonly Soldier[], now: number): Soldier | null {
     const { o } = this;
-    let best: Soldier | null = null;
-    let bestScore: number = WARD.worth;
-    for (const s of o.soldiers) {
-      if (s === by || s.role === 'ward' || !s.e.alive || s.e.ward > 0 || s.fate !== 'none' || s.executing !== null || s.elite) continue;
-      const d = s.e.position.distanceTo(by.e.position);
-      if (d > WARD.range) continue;
-      const score = wants(s, now, o.intel.exposed(s.e.position.x, s.e.position.z)) + (s.squad === by.squad ? 12 : 0) - d * 0.8;
-      if (score <= bestScore || !o.w.director.clearLine(by.e.center, s.e.center)) continue;
-      bestScore = score;
-      best = s;
-    }
-    return best;
+    const open = (s: Soldier): boolean => s.e.ward <= 0 && s.e.position.distanceTo(by.e.position) <= WARD.range && o.w.director.clearLine(by.e.center, s.e.center);
+    const one = men.find(open);
+    if (one || men.length > 0) return one ?? null;
+    return ladder({ members: o.soldiers }, by, now).find(open) ?? null;
+  }
+
+  /** Behind the man he is there for, on the side the player is not: near enough that the next bubble always reaches. */
+  private follow(s: Soldier, man: Soldier | null, now: number): void {
+    const { o } = this;
+    if (!man || now < (this.followAt.get(s) ?? 0) || !s.fighting || s.silent || !calm(s) || s.squad.directed || o.isStealthMode) return;
+    this.followAt.set(s, now + WARD.follow);
+    if (s.hasOrder || s.task === 'move' || s.e.attack || s.patient) return;
+    const at = man.e.position;
+    if (s.e.position.distanceTo(at) < WARD.apart && o.w.director.clearLine(s.e.center, man.e.center)) return;
+    const { threat } = s.squad;
+    _m.set(at.x - threat.x, 0, at.z - threat.z);
+    const d = _m.length() || 1;
+    _m.set(at.x + (_m.x / d) * WARD.behind, at.y, at.z + (_m.z / d) * WARD.behind);
+    if (!o.w.ctx.world.nav.nearest(_m, 3, _m)) return;
+    const spot = s.squad.coverNear(s, _m, 4);
+    o.order(s, spot ? spot.position : _m, spot, 2, 0, 1, 1.5);
   }
 
   /** The cast lands. */

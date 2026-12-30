@@ -31,6 +31,7 @@ import { cloneGear, finishPieces } from './plateStress';
 import { islandDistance, islandSpec, type Island } from './anatomy/islandShape';
 import { captureEdges, restoreEdges, settleEdges, stepEdges } from './anatomy/looseMaterial';
 import { fitTears, needsSectionFit } from './anatomy/tears';
+import { fitFlesh, fleshDue, newFleshFit } from './anatomy/flesh';
 import { oldCutDepth } from './anatomy/cutHistory';
 import { MAX_WOUNDS, newWoundSpec, STAIN_MARGIN, STAIN_RADII, WOUND_TEXELS, WoundBook, WoundKind, WoundRegion, type WoundKindId } from './anatomy/wounds';
 import type { CorpseSnapshot, FarBuffers } from '../gore/far';
@@ -97,6 +98,10 @@ export interface ArchetypeData {
   /** Shared pooled DataArrayTexture for dynamic character blood stains. */
   bloodPool?: BloodSurfacePool;
   interiorMaterial: THREE.Material | null;
+  /** The solid edges of whatever has been opened (anatomy/flesh, gore 13). */
+  fleshMaterial?: THREE.Material | null;
+  /** The same, for what hangs off them (gore/flaps.ts). */
+  flapMaterial?: THREE.Material | null;
   /** The inside of an opened body's skin, which is also what it casts its shadow with. */
   backingMaterial: THREE.Material | null;
   /** World clock, read lazily so blood keeps soaking into bodies at rest. */
@@ -1500,7 +1505,23 @@ export class Character implements CharacterInstance {
     return this.book.open > 0 || this.opens.any;
   }
 
+  private veil: THREE.Material | null = null;
+
+  /**
+   * A cloak (enemies/commander/cloakLook.ts): while it is up his skin is drawn with this and nothing he wears or carries is drawn at all.
+   * Every change of level or wound asks `skinMaterialFor`, so it stays up through them. Null takes it off.
+   */
+  get cloak(): THREE.Material | null {
+    return this.veil;
+  }
+  set cloak(material: THREE.Material | null) {
+    if (material === this.veil) return;
+    this.veil = material;
+    this.mesh.material = this.skinMaterialFor(this.lod);
+  }
+
   private skinMaterialFor(lodIndex: number): THREE.Material {
+    if (this.veil) return this.veil;
     if (lodIndex >= FAR_LOD) {
       return DevFlags.preciseHits && this.book.count > 0 ? this.a.farWoundMaterial ?? this.a.farMaterial : this.a.farMaterial;
     }
@@ -1559,6 +1580,7 @@ export class Character implements CharacterInstance {
       if (this.lod === 0 && needsSectionFit(this.inside)) {
         fitTears(this.inside, this.mesh.geometry, this.book, this.data, this.extras + EXTRA_WOUNDS * 4, true, this.hidden);
       }
+      fleshDue(this);
     }
   }
 
@@ -1576,7 +1598,25 @@ export class Character implements CharacterInstance {
     this.backing!.castShadow = casts && open;
     if (this.opens.any && !this.book.collectingTracks) this.book.exposeTracks();
     fitTears(this.inside!, this.mesh.geometry, this.book, this.data, this.extras + EXTRA_WOUNDS * 4, lod === 0, this.hidden);
+    if (this.a.def.rig === 'humanoid') fleshDue(this);
+    if (!this.holed && this.flesh.mesh) this.flesh.mesh.visible = false;
   }
+
+  fitSolidNow(): boolean {
+    return !this.inside || fitFlesh(this.flesh, this.inside, this.a.model.lods[0]!, this.inside.geometry, this.a.fleshMaterial, this.data, this.extras, this.lod, this.hidden);
+  }
+
+  /** Between which heights of him, standing, a broken rib can hang. */
+  private get ribBand(): readonly [number, number] {
+    const b = this.a.bindPositions, s = this.a.def.proportions.scale;
+    return [b[H.chest]!.y - 0.07 * s, b[H.neck]!.y - 0.06 * s];
+  }
+
+  /** What hangs off a torn edge is made of the same flesh as the edge (gore/flaps.ts), and cut from the same skin. */
+  get fleshSource() { return this.a.flapMaterial ? { skin: this.a.model.lods[0]!, hidden: this.hidden, material: this.a.flapMaterial, ribs: this.ribBand } : undefined; }
+
+  /** The solid edges of what is open on him now (anatomy/flesh). */
+  readonly flesh = newFleshFit();
 
   /**
    * Snaps a limb at `bone`, the joint at its top. Holds in animation, and a ragdoll made from this body gets that joint
@@ -2897,6 +2937,7 @@ export class Character implements CharacterInstance {
       if (lods && lods.length > 0) (p.object as THREE.Mesh).geometry = lods[0]!;
     }
     this.mesh.geometry = this.a.model.lods[0]!;
+    this.veil = null;
     this.mesh.material = this.a.material;
     this.mesh.visible = true;
     this.lod = 0;
@@ -3104,7 +3145,21 @@ export class SeveredPart implements SeveredLimb {
     this.mesh.castShadow = casts && !on;
     this.backing!.castShadow = casts && on;
     fitTears(this.inside!, this.mesh.geometry, this.book, this.data, this.extras + EXTRA_WOUNDS * 4, on, undefined, interior);
+    this.solidOn = on;
+    if (!on && this.flesh.mesh) this.flesh.mesh.visible = false;
+    if (this.a.def.rig === 'humanoid') fleshDue(this);
   }
+
+  private solidOn = false;
+
+  fitSolidNow(): boolean {
+    return !this.inside || fitFlesh(this.flesh, this.inside, this.mesh.geometry, this.inside.geometry, this.a.fleshMaterial, this.data, this.extras, this.solidOn ? 0 : 3);
+  }
+
+  get fleshSource() { return this.a.flapMaterial ? { skin: this.mesh.geometry, hidden: undefined, material: this.a.flapMaterial } : undefined; }
+
+  /** The solid edges of what is open on it now (anatomy/flesh). */
+  readonly flesh = newFleshFit();
 
   /** As the body's: the limb goes on burning after it has left it. */
   setBurn(amount: number): void {

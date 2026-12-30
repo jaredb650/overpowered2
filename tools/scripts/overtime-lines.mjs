@@ -7,6 +7,8 @@
 // Writes <out>-handover.png (Whitcombe's page up) and <out>-commit.png (the authorisation with its stamp), and prints every Overtime
 // clip the page started and finished. Troops are not built yet, so the probe registers a stand-in Flame Trooper builder (the desk
 // reads an authorisation only for a troop that will really come) and raises the break and the commitment itself.
+import { bringHimToHisKnees } from './lib/commander-exo.mjs';
+
 export default async function overtimeLines(page, h) {
   const out = {};
   const shot = name => h.shot(name).catch(e => console.error(`shot ${name} failed: ${e.message.split('\n')[0]}`));
@@ -59,9 +61,8 @@ export default async function overtimeLines(page, h) {
     w.seat = 0;
     ctx.enemies.queued = 0;
     ctx.enemies.killAll('test');
-    window.__c.person.summon();
   });
-  await until(() => !!window.__c.person.body, 15000);
+  await bringHimToHisKnees(page, h.sleep);
   const t0 = Date.now();
   while (Date.now() - t0 < 20000 && !(await page.evaluate(() => window.__c.person.dead))) {
     await page.evaluate(() => {

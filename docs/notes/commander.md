@@ -1,97 +1,110 @@
 # The Commander
 
-`src/enemies/commander/` and `src/ui/commander/`. Sections 16, 18 and 19 of DESIGN.md. It lives on the Outpost, so it exists only when `ACTIVE.def.ai === 'outpost'`. On the swarm `enemies.outpost` is null, the HUD builds no box, and nothing here runs.
+`src/enemies/commander/` and `src/ui/commander/`: Endless Humans, rounds 1 to 10. Version 2, built 2026-12-27 from the owner's own words.
+**The spec is `docs/proposals/commander-2.md`** (what he asked for and why) and his approved lines are `docs/proposals/commander-lines.md`.
+This note is how it is built. It lives on the Outpost, so it exists only when `ACTIVE.def.ai === 'outpost'`; on the swarm nothing here runs.
+
+Four rules, which every change must keep: nothing appears by itself (a man you can kill sets it or throws it); a clean kill is never
+punished; every answer can be stopped, and stopping it is worth something; he says little.
 
 ## Public API
 
 ```ts
 const c = ctx.enemies.outpost.commander;
 c.fielded;                 // answers in play, in order. Nothing leaves this list during a run
-c.has('mortars');          // also hasTrick('deadMan')
+c.has('mortars');          // ever fielded
+c.here('mortars');         // his team came this round
 c.adopt('jammers');        // puts an answer into play now. Tests and dev flags use this
+c.send('cloakers');        // sends that team now (the dev panel)
 c.tracker.habits();        // 0..1 per habit, c.tracker.round is this wave's counts
 c.describe();              // one read of everything in play, for bots
 c.callInDelay;             // above 0 while a radio operator lives. Progression reads it
 ```
 
-Events, typed in `events.ts`: `commander:briefing`, `commander:skipped`, `commander:status`, `commander:bark`, `commander:person`, `commander:gift`, `commander:fulfilled`.
+Events, typed in `events.ts`: `commander:briefing`, `skipped`, `status`, `bark`, `speaking`, `person`, `gift`, `defused`, `fulfilled`.
 
-## Dev flags
+## Trying it
 
-Need `?dev=1`. `/?map=killhouse&autostart=1&dev=1&cmd=mortars,jammers&cmdwave=6` fields those answers and starts on wave 6. Ids are the rows of `ADAPTATIONS`. Tricks follow the wave.
+- The dev panel (`?dev=1`) has a section "The Commander": a button for each of his teams, the desperate men and the suit.
+- `/?contract=outpost&map=killhouse&autostart=1&dev=1&cmd=mortars,jammers&cmdwave=6` fields those answers and starts on round 6.
 
 ## How it fits together
 
 | File | Job |
 |---|---|
-| `adaptations.ts` | Every answer and trick with its tell and counterplay, and the arc of a run. Data |
-| `tracker.ts` | What the player did, as counts. Touches nothing, so tests feed it a play style |
-| `director.ts` | Which answer comes next, who turns up for it |
-| `units.ts` | Men with a job and a post. A `directed` squad skips its own brain |
-| `posts.ts` | Where they stand |
-| `mortars.ts` | Fire missions |
-| `devices.ts` | Mines, wires, claymores, cables, beacons, charges, tubes |
-| `traps.ts` | What gets laid where as a wave starts. Dead man's switch, rigged rooms, false chatter |
-| `jam.ts` | What the sonar and the minimap are allowed to say |
+| `adaptations.ts` | The 13 answers with their tell and counterplay, and the arc of a run. Data |
+| `tracker.ts`, `books.ts` | What each player did, as counts. Touches nothing, so tests feed it a play style |
+| `director.ts` | Which answer comes next, which teams come this round (`teamsFor`), who is in each (`plansFor`) |
+| `units.ts`, `posts.ts` | Men with a job and a post. A `directed` squad skips its own brain |
+| `mortars.ts`, `thrower.ts` | Fire missions; the man who throws the smoke for them |
+| `sappers.ts` | Who sets the traps, and where |
+| `jammerBox.ts`, `jam.ts` | The man with the box; what the sonar and the minimap may say |
+| `cloakers.ts`, `cloakLook.ts`, `ambush.ts` | The men you cannot see, how that looks, and the Office room whose doors shut |
+| `devices.ts` | Mines, wires, charges, decoy beacons, the jammer box, tubes |
 | `smoke.ts`, `barricades.ts`, `props.ts`, `behaviours.ts` | The rest of the kit |
-| `person.ts` | The end of a run |
-| `orders.ts` | On the radio mid-fight, in endless |
-| `lines.ts` | Every word |
-| `src/ui/commander/pick.ts` | What gets said about a round. No DOM |
-| `src/ui/commander/index.ts` | The box, the chips, the boss name |
-| `src/ui/commander/portrait.ts`, `voice.ts` | The face and the recordings |
+| `person.ts` | Round 10. The suit itself is `src/campaign/outpost/commanderBoss.ts`, its floor `bossGround.ts` |
+| `orders.ts` | On the radio mid-fight |
+| `said.ts`, `lines.ts` | His own approved words; every other word, with the ids and the takes |
+| `outpost/desperate.ts` | The suicide runner and the counted fake surrenders |
+| `src/ui/commander/pick.ts`, `index.ts` | What gets said about a round (no DOM); the box, the chips, the boss name |
 
-A run: `Outpost` calls `compose` as a wave is built, `onSquadFormed` as each squad opens, `onWaveStart` once the banner is up (traps go down here), and `intermission` when it clears. `intermission` closes the tracker's books, picks one answer and raises `commander:briefing`. The box spends up to 14 s on it and never stops the game. E finishes a line, then moves on, and skipping the last page brings the wave forward to 3 s.
+A run: `Outpost` calls `compose` as a wave is built, `onSquadFormed` as each squad opens, `onWaveStart` once the banner is up, and
+`intermission` when it clears: the books close, one answer is picked, `commander:briefing` is raised.
 
-## The table
+**The break.** Page 1 is one line about what the player did. About three times in ten the Council files one dry line on the same subject.
+The last page is the intercept: his order and the man's reply, which is what explains the coming round. A break is stretched, to 42 s at the
+very most, so that he is heard out; E moves on, and skipping the last page brings the wave to 3 s. A rant at most once in a break
+and twice in a run (`RANTS`). Each line carries the rounds and the facts it needs, so it is never untrue.
 
-Priority order as given. "Chrome" means it ran in the real game with a screenshot read. "Headless" means `commander-sim.ts` on the real map with real squads and physics, and stand-ins for bullets and blasts.
+## The answers
 
-| Answer | Built | Proved |
+One new answer a break, to the strongest habit. All stay for the run, except `noSurrender` and `radioSilence`, which wear off after two
+rounds. At most three of his teams come in a round (`MOST_TEAMS`), the newest always, on top of the ordinary wave. Cloakers come in two
+rounds of a run at most.
+
+| Answer | Habit | What happens |
 |---|---|---|
-| Mortars, spotter, smoke, tube | Yes | Chrome: line, PAINTED, red smoke, rings, shells. Spotter killed: no new mission. Blast on the tube: headless |
-| Snipers | Yes | Chrome: laser from a perch. Repositioning: headless |
-| Sonar jammer | Yes | Chrome: 4 men on the map read as 9 blips, back to truth once he died |
-| Decoy beacons | Yes | Chrome: ghost figures that flicker. Shot dead: headless |
-| Foil hiders | Yes | Chrome: off the radar at 44 m, on it at 9 m, sprung at 6 m |
-| Mines | Yes | Chrome: trigger and blast. Shot: headless |
-| Tripwires | Yes | Walked through: headless. Seen: Chrome |
-| False surrender | Yes | Chrome: hands up with the gun kept, pin at 6 m, grenade out |
-| Rigged pickups | Yes | Chrome: lit on lift, 39 damage |
-| Bait pickup | Yes | Chrome: lasers crossing on it |
-| Spread | Yes | Doctrine only. Not looked at in a fight |
-| Shotgun pairs, flamer, backing off | Yes | Pairs: test. Backing off: not watched |
-| Claymores | Yes | Laid and chain-detonated. The fan trigger has not fired on its own |
-| Crossfire | Yes | Chrome: lasers. Men firing on the door: not watched |
-| Cable snares | Yes | Headless at a walk: alarm. At a run: not run |
-| Smoke | Yes | Chrome: the cloud. Soldiers losing sight through it: not measured |
-| Anti-air | Yes | Chrome through real keys: AA LOCK, Warthog cut off. Seated call-ins eject by the same path, not run |
-| Call-in radio jammer | Yes | Chrome through real keys: call held, went the moment he died |
-| Heavier helmets | Yes | Chrome: visor, his own helmet 1.1 times larger, head plate 21 to 63 |
-| Nobody surrenders | Yes | Doctrine, one flag |
-| Rigged casualties | Yes | Chrome: goes when the player closes |
-| Radio silence, false chatter | Yes | Headless: `Alpha-7` naming a wired room |
+| `mortars` | camping | Crew of two at a tube, a spotter with a guard. The spotter sees you: red line, marker round, red smoke, four shells. He has not for 5 s: he asks the nearest ordinary man 7 to 26 m from you, who pulls red smoke and throws it (0.85 s). Kill him first and nobody else tries for 8 s |
+| `snipers` | camping | A canister of smoke on your spot, then a sniper pair |
+| `smoke` | high ground | The same, for the high ground |
+| `jammers` | sonar | One armed man with a box and a guard, far back. Down and working: jammed, with false blips. After 20 to 30 s, or with you within 16 m, he carries it elsewhere and sonar works meanwhile. Under 11 m he drops it and fights. Killing him or the box ends it. Decoys from its second round |
+| `sappers` | pickups | Three men with packs set up to 6 traps, 8 from round 7, one at a time, 3 s each, on their knees: mines, wires across doors you use, bombs by pickups, a baited mega health, a charge on a body, a wired room late. Whatever is left is swept as the round ends |
+| `spread` | explosives | Men stand apart |
+| `shotguns` | melee | Shotgun pairs, a flamer late, riflemen back away |
+| `cloakers` | speed | A pair who wait on your route. Still: a faint bend, off the radar and the sonar. Walking: on the radar. The cloak drops when he fires or is hit and takes 4 s to come back. On the Office, the door ambush |
+| `manpads`, `radioJammer` | call-ins | The anti-air man; the man whose radio holds your call-ins |
+| `helmets` | headshots | Heavy helmets |
+| `noSurrender` | prisoners shot | Four or more in the run (`PRISONERS_SHOT`) |
+| `radioSilence` | following the radio | The whole radio is off. Men near you (18 m) are still heard by voice |
 
-Tricks, all built. Playing dead: Chrome, gets up behind the player and fires. Sacrificial squad, danger close, dead man's switch, rigged room: headless. Barricades: headless, the ray stops at the shutter and two blasts clear it, and a test proves men go round. Rigged corpses: laid headless, trigger not run.
+**Defusing** a trap or the box from outside its blast pays whoever did it 120 credits and 200 score (`DEFUSE_PAY`, `STYLE.defused`).
 
-Answers fielded first by bots, 150 s, seeds 3, 11, 23: camper `mortars, snipers` every time, sonar `jammers, decoys` every time, route `mines` first every time, then `tripwires` or `mortars`.
+**The door ambush** (Office only, twice a run at most) picks a room with two or three doorways that can all be sealed. Two cloakers wait
+in it. When a player is well inside, every door drops and they open fire. The doors open the moment anybody in the room dies; a blast
+also breaks one. Never with a player in a doorway or nearly dead. Rooms there have windows, which can be broken too.
+
+**Desperate men** (`outpost/desperate.ts`, from round 4). The runner stops, pulls the pin in sight (0.9 s), screams and comes, and goes off on
+you or after 5 s. Killed before the pin: no blast. After: the live grenade drops where he fell. One at a time. The rounds also count
+on a fake surrender now and then, with the old tell.
+
+**Round 10.** He walks in from the far gate in mission 1's green exosuit: shield, minigun, mortars, bash, stomp, weak reactor behind, three
+phases, 1.25 times the mission's health. He walks by the soldiers' own routes. Under 22 % he begs. The suit breaks, he is thrown clear and
+curls up on the floor with 1 health; killing him fulfils the contract. Mission 1 gives the same boss its own flat roof (`RoofGround`).
+A mission that stages him (`person.stage`) still gets the old Juggernaut in a cap.
 
 ## Decisions worth knowing
 
-- **Habit first, then table order.** A camper meets the mortars before the sniper because the row is first, and each answer already given to a habit costs it 28%. A player showing nothing gets `STANDING_ORDERS`, which are doctrine and are not being read.
-- **A device is a point, not a collider.** `weapon:fired` gives the line of a shot and `physics.radialListeners` hears every blast, so nothing here needs a hook in combat. Swords and rockets are left out of the line test: a sword reaches nothing, a rocket arrives as a blast.
-- **`render.highlight` is wrapped, the way the lab wraps `hud.pause`.** `contracts/sonar.ts` was out of bounds. A one-line filter there would be cleaner.
-- **The minimap draws every body it is handed.** It has never hidden anyone, which would have undone hiders and jammers, so `Hud.ts` swaps `s.enemies` for `jam.radar()` around that one call.
-- **The jammer shows through any wall in cyan.** He is a transmitter, and that is his tell. The thing wrecking the sonar is the one thing it can still find.
-- **Squads stop being directed when the regulars are gone.** Men with posts abandon them, so a wave never stalls on a tube in the yard.
-- **The men still see, hear, bleed and break.** A job is only a post and a prop. A spotter is killed the way anyone is.
-- **Doors are indexed by `c.doorList`.** `outpost.doors` shrinks when a shutter drops, and the tracker's numbers point into the full list.
-- **The Commander in person is a Juggernaut with a cap**, spawned by `spawnBoss`. He is not a soldier, so the wounds rules cannot one-shot him through the heart. The boss bar is renamed from `Hud.ts`.
-- **A blast rarely kills a man now.** He goes down and bleeds, so a gift can land seconds after the shell. The source carries through the bleed.
+- **A device is a point, not a collider.** `weapon:fired` gives the line of a shot and `physics.radialListeners` hears every blast. Swords and
+  rockets are left out of the line test: a sword reaches nothing, a rocket arrives as a blast.
+- **`render.highlight` is wrapped**, so the sonar's one way of drawing goes through `jam.ts`; `Hud.ts` swaps `s.enemies` for `jam.radar()`.
+- **The jammer shows through any wall in cyan.** The thing wrecking the sonar is the one thing it can still find.
+- **Squads stop being directed when the regulars are gone.** A wave never stalls on a man in a back room.
+- **His snipers find their own posts**: `outpost/sniperTeam.ts` (`docs/notes/troop-variants.md`).
+- **Doors are indexed by `c.doorList`.** `outpost.doors` shrinks when a shutter drops.
+- **A blast rarely kills a man now.** He goes down and bleeds, so a gift can land seconds after the shell.
 - **Lines take their ids from a key beside them**, so moving a line keeps its audio. Changing the words needs a new take.
-- **The box prints the true number and the take says the band.** 212 shots is a take of two hundred. A line with two different slots stays text.
-- **A weapon is said by a word, never by its id.** `WEAPON_WORDS` has the word for each, and `weaponWord` says a gun with no entry by its name with a capital. The Harrow, the Rivet and the Sabot have words and no takes: the box prints their lines and plays nothing, because `voice.ts` only queues clips the manifest lists. `voice-script.ts` will ask for their takes the next time it is run; `docs/voice` has not been regenerated for them.
-- **A renamed gun's old takes are not played.** Key 8's gun (id `buzzsaw`) is the Trommel now and its eight takes say "Buzzsaw", so `UNVOICED_WEAPONS` in `lines.ts` lists it and `spoken` in `ui/commander/pick.ts` gives any line that names it no clip: the box says "Trommel" and nothing plays. Record new takes under the same `~buzzsaw` names and empty the set to give him his voice back. `?slot8=old` brings the word "Buzzsaw" and the old takes back together.
+- **The page prints the true number and the take says it.** No take for that number, no voice.
+- **A weapon is said by a word, never by its id** (`WEAPON_WORDS`).
 
 ## The mortar on the Office (2026-12-27)
 
@@ -103,10 +116,10 @@ in 75 s on the Kill House and none on the Office.
   swordsmen and the Provost Marshal (`docs/notes/overtime.md`, "Getting about on the Office").
 - **`Commander.roofed`** is the Office. There a shell cannot find anybody under a roof (`open`, the Overtime strikes' `isUnderRoof`): no
   painting, no danger close, no shells of his own on round 10, and a shell whose scatter would take it indoors lands on the smoke instead.
-  Going under a roof while the red line is on you breaks it. The bait stands on open ground. The tube stands in the open within 56 m.
+  Going under a roof while the red line is on you breaks it.  The tube stands in the open within 56 m.
 - **Nothing is fired until a man of the crew is at the tube** (`served`), since on the Office he may be inside, fighting. The Kill
   House still fires while the crew walk to it. That is old, and was left alone.
-- **Off duty** (`units.ts`, `watchSky`): 6 s with everybody under a roof and the crew, the spotter with his guard and the bait are ordinary
+- **Off duty** (`units.ts`, `watchSky`): 6 s with everybody under a roof and the crew and the spotter with his guard are ordinary
   squads, guns and all. 3 s with somebody in the open and they go back, unless one of them is within 14 m of a player or the squad has taken
   in somebody else's man.
 - **A man who gets nowhere on the way to his post for 5 s** marks the place and goes round (`Outpost.shunAhead`); a spotter picks
@@ -116,7 +129,9 @@ Test: `office.test.ts`. In the real game: `tools/scripts/office-mortar.mjs`.
 
 ## Orders on the radio
 
-Section 22: in endless he is always there, directing the men, and they obey. Every 12 to 18 s `RadioOrders` picks the squad doing least, chooses from what the player is doing (still: frag, flash; running: cut-off; holding a prisoner: flank; few men left: rush), and asks `squad.obey`. That prices the drill at nothing and replans. If the plan does not contain the drill he tries his next choice, so **he is never heard ordering something his men cannot do.** The line goes through `commander:bark`, the squad's leader answers on the feed when it starts, and `commander:order` and `commander:obeyed` say so. `{squad}` is a new slot, and `cmd.order.<drill>.<key>` the new lines. A mission writes his words itself, so none of this runs under `MISSION_ID`. Radio silence stops it too.
+Section 22: in endless he is always there, directing the men, and they obey. Every 12 to 18 s `RadioOrders` picks the squad doing least, chooses from what the player is doing (still: frag, flash; running: cut-off; holding a prisoner: flank; few men left: rush), and asks `squad.obey`. That prices the drill at nothing and replans. If the plan does not contain the drill he tries his next choice, so **he is never heard ordering something his men cannot do.** The line goes through `commander:bark`, the squad's leader answers on the feed when it starts, and `commander:order` and `commander:obeyed` say so. `{squad}` is a new slot, and `cmd.order.<drill>.<key>` the new lines. A mission writes his words itself, so none of this runs under `MISSION_ID`. Radio silence stops it too. He is also silent while he is in the suit or dead. When his line
+before the round was "expect us on your left" (`said.ts` `FEINT`), the first order is a flank round the player's right, so the lie is one he tells
+the player and never one the radio tells. **These orders still use his old words;** the owner has not reviewed them.
 
 ## Outpost Defense: the radio
 
@@ -190,63 +205,49 @@ a director without it would make her say `fence` for the sides.
 
 ## Voice
 
-`nice -n 19 npx tsx tools/scripts/voice-script.ts` writes `docs/voice/commander-script.csv` and `.md`. 413 lines, 375 recorded, 924 takes: 850 Commander, 30 intercept, 44 Council. The rest is radio and stays text. Slots multiply a line, and that is where most of the takes come from: cut `NAMES`, `ROOM_WORDS` or a band in `COUNT_BANDS` to shorten the session.
-
-Audio goes in `public/audio/voice/<file>.mp3`, and its name goes in `public/audio/voice/manifest.json` under `clips`. That file ships empty. A clip not listed stays as text, and a variant never falls back to another variant, because a voice saying the wrong number is worse than no voice.
+His lines (`said.ts`) are recorded with the owner's ElevenLabs voice for him; the men's replies with Breeze voices trooper 1 to 4
+(`docs/notes/voices.md`). Clips are `public/audio/voice/<file>.mp3`, listed under `clips` in `manifest.json`. A clip not listed stays text, and a
+variant never falls back to another, because a voice saying the wrong number is worse than none. Thirteen Sump clips sit in that folder
+unlisted on purpose: never rebuild the manifest by listing the folder. The men's calls for the marker and the jammer box are
+`radio.marker.*` and `radio.jammer.*` in `public/audio/chatter`.
 
 ## Tuning knobs
 
 | Want | Where |
 |---|---|
-| Arc, which wave is what | `phaseOf`, `FINAL_WAVE`, `TRICKS[].from` in `adaptations.ts` |
+| Arc, which wave is what | `phaseOf`, `FINAL_WAVE` in `adaptations.ts` |
 | What counts as a habit | `habits()` and the top of `tracker.ts` |
-| Who turns up | `plansFor`, `OVER_STRENGTH` in `index.ts` |
-| Mortar warning, damage, rate | Top of `mortars.ts` |
+| Teams a round, who is in them, what he does with no habit to go on | Top of `director.ts` |
+| Mortar warning, damage, rate, who may throw | Top of `mortars.ts`; the throw in `thrower.ts` |
+| How many traps, how long each takes | `MOST`, `MOST_LATE`, `SETTING` in `sappers.ts` |
 | Trap reach, fuse, damage | Top of `devices.ts` |
-| How many get laid | Top of `traps.ts` |
-| Sonar clear ranges | `JAM_CLEAR`, `HIDER_CLEAR` in `jam.ts` |
-| Ambush, possum, casualty, feign ranges | Top of `units.ts` |
-| Box length | `readingSeconds`, `BRIEFING_SECONDS`, `AFTER_SKIP` |
-| How often the Council replies | `COUNCIL_CHANCE`, `TOPIC_CHANCE` in `pick.ts` |
-| Gift score | `STYLE.gift`, `GIFT_SOURCES` in `progression/data.ts` |
+| Jammer's stay and reach | Top of `jammerBox.ts`; `JAM_CLEAR` in `jam.ts` |
+| Cloak, spring range, faintness | Top of `cloakers.ts`; `cloakMaterial` in `cloakLook.ts` |
+| Ambush rooms and how often | Top of `ambush.ts` |
+| Runner and fakes | Top of `outpost/desperate.ts` |
+| Round 10 | Top of `person.ts` |
+| How often the Council replies, rants | `COUNCIL_CHANCE`, `RANTS` in `pick.ts` |
+| Pay | `DEFUSE_PAY`, `STYLE.defused`, `STYLE.gift` |
 
 ## Testing
 
 ```
-nice -n 19 npx vitest run src/enemies/commander
-nice -n 19 npx tsx tools/scripts/commander-sim.ts camper 150 3            # camper sonar route idle. Writes tools/out/commander-<bot>.json
-nice -n 19 npx tsx tools/scripts/commander-sim.ts camper 26 3 bench=kit kill=0   # benches: dangerClose deadMan possum room bait shutter kit
-CMD_CASES=box,mortar node tools/shot.mjs --url "/?map=killhouse&autostart=1" --w 1920 --h 1080 --script tools/scripts/commander-live.mjs --out tools/out/cmd.png --wait 500 --timeout 165
+npx vitest run src/enemies/commander src/enemies/outpost/desperate.test.ts
+CMD_SIM=1 CMD_MAP=killhouse CMD_WAVE=6 CMD_ANSWERS=mortars,sappers npx vitest run tools/scripts/commander-sim.test.ts   # the real map, no browser
 ```
 
-Live cases: `box campBot mortar sniper jammer mines surrender bodies tricks rest lanes air gift voice person finale stress swarm`. `swarm` wants `/?autostart=1`. `stress` wants `cmd=` and `cmdwave=` on the URL. Five or six cases fill a 165 s run.
+In the real game: `tools/scripts/commander-look.mjs` stages the kit for pictures (`CMD_LOOK=kit,box,throw,exo,ambush`), `commander-play.mjs` has a bot
+play a round. Read their headers for the settings.
 
-## Measured
-
-| Thing | Result |
-|---|---|
-| Real waves, camper bot, Chrome | Wave 1 clear, box quoted the round, `mortars` fielded, wave 2 brought crew and spotter, spotter on post and lasing 13 s in. Another run took over 45 s, depending on the post |
-| Forced wave 6, nine answers, 1440x900 at 2x | 58 to 60 fps, 5.7 ms CPU at worst, 218 draw calls, 417k triangles, 15 men, 0 console errors |
-| Swarm, `/?autostart=1` | `outpost` null, `Waves`, wave 1 at 24, no box, no HUD object, 0 console errors |
-| `outpost-sim.ts` | Still runs |
-| Unit tests | 30 here, 434 across the repo, all passing |
-| Screens | Box and tells at 1920x1080 and 1280x720, box at 1440x900 at 2x, all read. Files are `tools/out/cmd-*.png`, `cmd720-*.png`, `cmd2x-*.png` |
-| Voice | Stubbed manifest and a WAV served as `.mp3`: only the listed clip was fetched, and the page held for it |
+Measured 2026-12-27, Linux machine: rounds 7 and 10 on the Kill House by a bot at 60 fps with no slow frame and no error. Headless, sappers set 6 of 6 in
+34 s; the runner came in 12 of 16 late rounds and a fake in 7 of 16; the ambush sprang in 4 seeds of 5 and opened on the first death each time.
 
 ## Known limitations
 
-- **Nobody has played this.** Every number is a guess: 55 a shell, 15 s between missions, the fuses, how often traps come. Whether it reads as being learned or as being picked on needs a person.
-- **Nothing has been listened to.** All sound is existing ids reused, with no mortar whistle of its own. The mine's click is `grenade_pin`.
-- **A real recording has never played.** Only the stub above.
-- **The rows marked not watched in the table.** They run without error, and nobody has confirmed they look right in a fight.
-- **The final fight was only scripted.** He was summoned and killed by a test, and the mortar calls on himself ran headless. A real ten-wave run has not been played in Chrome.
-- **A rigged charge beside a big pickup is small.** It ticks, but the halo draws the eye away from it.
-- **A false surrender cannot be pinned on the grenade.** The gloat fires when the grenade is dropped, hit or not, because a projectile's damage does not carry a cause.
-- **Blasts that chain lose their cause.** `combat.explode` queues a blast set off by another, and the damage then lands after `boom` has cleared it, so that hit is not gloated about.
-- **Tricks and answers can both start on one wave.** Section 16.5 says one new adaptation at a time. Answers keep to that, and tricks arrive on their own clock. Wave 6 brings two.
-- **Spotters often settle closer than the band.** The Kill House kills sightlines by design, so `CLOSEST_LINE` of 10 m is common, and that is well inside rifle range.
-- **Possums are found by aiming at them.** The crosshair goes red over a living man, which is a tell nobody designed.
-- **The dev hint** `Click for the mouse` sits on the box with `?dev=1`. It is the lab's, and absent otherwise.
+- **Nobody has played this.** Every number is a guess from bots.
+- **His mid-fight orders are in his old words.**
+- **Two orders were written by the agent**, not the owner: `order.radio` and `order.cloakers`.
+- **Blasts that chain lose their cause**, so such a hit is not counted as his.
 
 ## Co-op
 
@@ -267,8 +268,15 @@ mechanic). In short:
   player's sight, never with a player standing in the room.
 - **Whom he shells and watches:** every routine that says "the player" is run about the player it concerns
   (`Commander.focus`, which is `EnemyManager.focus`): the spotter paints the player he can see, a man with a post watches
-  the player he is after, danger close falls on the player the men are crowding. One mortar mission at a time, as alone.
-- **The jammer** lies to every screen's sonar and minimap: `SonarJam.share` tells the guests who is working it, who is under
-  foil and who is playing dead; a guest's `updateGuest` and `radar` do the rest from where that guest stands.
+  the player he is after. One mortar mission at a time, as alone.
+- **The jammer** lies to every screen's sonar and minimap: `SonarJam.share` tells the guests who is working it and who is
+  standing cloaked; a guest's `updateGuest` and `radar` do the rest from where that guest stands.
 
 Alone there is no crowd (`Outpost.crowd` is null): one notebook, `focus` does nothing, and every dice roll is where it was.
+- **The cloak** goes with a man's gear (`GEAR_CLOAK`, `GEAR_CLOAK_STILL` in `props.ts`, `src/net/world/identity.ts`). A new gear bit must
+  stay under `GEAR_END`, or guests throw the whole number away: that is how the cloak was first lost.
+- **The exosuit** is no ordinary enemy, so it has its own module, `src/net/world/commanderExo.ts`: the host sends where he is and what he is at
+  ten times a second, each guest runs its own copy from that and sends its hits (`exohit`) to the host. Each extra player adds 60 % health.
+
+Proof: `tools/scripts/coop-commander.mjs` (coop-all `commander`): a cloaked man, the jammer box, red smoke, the suit fought and broken by a
+guest, and the man on his knees, on two screens.

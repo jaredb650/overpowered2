@@ -99,7 +99,7 @@ function glassWall(b: Builder, w: (typeof INNER)[number]): void {
     put(h.at - h.w / 2 - 0.05, h.at - h.w / 2 + 0.03, w.y0, w.y1, 0.07);
     put(h.at + h.w / 2 - 0.03, h.at + h.w / 2 + 0.05, w.y0, w.y1, 0.07);
     put(h.at - h.w / 2, h.at + h.w / 2, h.y1, h.y1 + 0.08, 0.07);
-    if (w.y0 < LV.roof) b.plan.doors.push({ x: alongX ? h.at : w.at, z: alongX ? w.at : h.at, dx: alongX ? 0 : 1, dz: alongX ? 1 : 0, w: h.w });
+    if (w.y0 < LV.roof) b.plan.doors.push({ x: alongX ? h.at : w.at, z: alongX ? w.at : h.at, dx: alongX ? 0 : 1, dz: alongX ? 1 : 0, w: h.w, y: w.y0, h: h.y1 - w.y0 });
   }
   if (w.y0 < LV.roof) b.plan.walls.push({ ax: alongX ? w.from : w.at, az: alongX ? w.at : w.from, bx: alongX ? w.to : w.at, bz: alongX ? w.at : w.to, half: 0.05 });
 }

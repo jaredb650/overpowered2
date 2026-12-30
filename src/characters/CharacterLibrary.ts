@@ -11,6 +11,8 @@ import { createInteriorMaterial as createInteriorMaterialLegacy } from './anatom
 import { BloodSurfacePool, buildWalkMesh } from './anatomy/bloodSurface';
 import { createInteriorMaterial } from './anatomy/interior';
 import { createBackingMaterial } from './anatomy/backing';
+import { createFleshMaterial } from './anatomy/flesh/look';
+import { Gore13 } from '../core/gore13';
 import { WoundKind } from './anatomy/wounds';
 import { createCharacterMaterial, characterDetail, type SurfaceOptions } from './material';
 import { parseModel, type LoadedModel } from './model';
@@ -55,6 +57,7 @@ const MAX_LIMBS_PER_ARCHETYPE = 24;
 const WARM_DEPTH = -2000;
 
 interface Loaded {
+  atlasA?: THREE.Texture | null;
   model: LoadedModel;
   material: THREE.Material;
   woundMaterial: THREE.Material;
@@ -159,7 +162,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
         const woundMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, wounds: true }) : material;
         const woundDiscardMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, wounds: true, woundDiscard: true }) : material;
         const farWoundMaterial = character && DevFlags.preciseHits ? createCharacterMaterial(this.ctx, { ...surface, far: true, wounds: true }) : undefined;
-        return { model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial, surface, plain: null };
+        return { atlasA, model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial, surface, plain: null };
       })().catch(err => {
         this.models.delete(id);
         throw err;
@@ -305,7 +308,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
 
   private async loadOne(id: string): Promise<void> {
     const def = archetypeById(id);
-    const { model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial } = await this.loadModel(id);
+    const { atlasA, model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial } = await this.loadModel(id);
     // An Elite's kit also has models its archetype does not mount: the minigun's barrels, the shield's wing.
     const extras = isEliteId(id) ? ELITE_EXTRA_MODELS[id] ?? [] : [];
     await Promise.all([...kitOf(def).map(p => p.model), ...extras].map(async model => {
@@ -326,6 +329,9 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     const seed = id.length * 977 + n;
     const interiorMaterial = under ? createInteriorMaterial(this.ctx, this.detail!, n * 4) : fleshy ? createInteriorMaterialLegacy(this.ctx, this.detail!, n * 4) : null;
     const backingMaterial = fleshy ? createBackingMaterial(n * 4, this.detail!) : null;
+
+    const fleshMaterial = under && Gore13.solid ? createFleshMaterial(this.ctx, this.detail!, n * 4, true, atlasA) : null;
+    const flapMaterial = fleshMaterial && Gore13.flaps ? createFleshMaterial(this.ctx, this.detail!, 0, false, atlasA) : null;
 
     // Models outside the boot cast (such as lab-only characters) can still build anatomy on demand.
     let measureBuilt = false;
@@ -383,7 +389,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
       get flesh() { return getMeasure()?.flesh ?? null; },
       get volumes() { return getMeasure()?.volumes; },
       get walkMesh() { return getWalkMesh(); },
-      bloodPool: this.bloodPool, interiorMaterial, backingMaterial, time: this.ctx.time, boneCount: n, bindInverses, bindPositions, children,
+      bloodPool: this.bloodPool, interiorMaterial, backingMaterial, fleshMaterial, flapMaterial, time: this.ctx.time, boneCount: n, bindInverses, bindPositions, children,
       free: [], active: new Set(), freeLimbs: [], activeLimbs: [],
       warmedAnatomy: false,
       warmAnatomy() {

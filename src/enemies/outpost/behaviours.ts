@@ -5,8 +5,10 @@
  */
 import * as THREE from 'three';
 import { medicBehaviours } from './medic';
+import { escortBehaviour } from './sniperTeam';
 import { moveToPose } from '../movement';
 import { chance, dampAngle, rand } from '../../core/math';
+import { CG, type RayHit } from '../../core/contracts';
 import type { AiWorld } from '../aiWorld';
 import { bolted, panic, scorched } from '../behaviours';
 import { finishAttack, type Behaviour } from '../brain';
@@ -35,6 +37,8 @@ const SPRINT_RECOVERY = 0.5;
 /** Metres to a route point before he turns for the next one. Tighter at the end, so he really reaches the spot. */
 const WAYPOINT = 0.9;
 const LAST_WAYPOINT = 0.45;
+/** Metres over or under a route point at which it is another storey's. */
+const WRONG_FLOOR = 1.7;
 /** Under this many metres in STALL_SECONDS he is stuck against something. */
 const STALL_METRES = 0.5;
 const STALL_SECONDS = 1.3;
@@ -81,15 +85,43 @@ const lookAt = (e: Enemy, at: THREE.Vector3, dt: number): void => {
 
 const paceFor = (e: Enemy, speed: number): number => speed / e.def.speed;
 
+const _boot = new THREE.Vector3();
+const _way = new THREE.Vector3();
+const _in: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
+
+/** A chair in his way: the floor plan does not know of it, and he sends it across the room. */
+function bootAside(e: Enemy, w: AiWorld, x: number, z: number): boolean {
+  const { physics, world } = w.ctx;
+  if (!world.objects?.bumpProp || w.cosmetic) return false;
+  const at = Math.atan2(x - e.position.x, z - e.position.z);
+  _boot.copy(e.position).y += 0.35;
+  for (const off of [0, 0.5, -0.5, 1, -1]) {
+    _way.set(Math.sin(at + off), 0, Math.cos(at + off));
+    if (!physics.raycastInto(_boot, _way, 0.95, CG.World, _in)) continue;
+    if (world.objects.bumpProp(_in.collider, _way.multiplyScalar(7), false)) return true;
+  }
+  return false;
+}
+
 /** Walks the route. True once he is at the end of it. */
 function walkRoute(e: Enemy, s: Soldier, w: AiWorld): boolean {
   const r = s.route;
   if (r.done) return true;
   const last = r.next === r.count - 1;
   const d = Math.hypot(r.x[r.next]! - e.position.x, r.z[r.next]! - e.position.z);
-  if (d < (last ? LAST_WAYPOINT : WAYPOINT)) {
-    r.next++;
-    if (r.done) return true;
+  const rise = r.y[r.next]! - e.position.y;
+  // On a stair he goes all the way to the turn. Cutting it a metre short slides him back down the flight he came up.
+  const stair = !last && (Math.abs(rise) > 0.3 || Math.abs(r.y[r.next + 1]! - r.y[r.next]!) > 0.6);
+  if (d < (last || stair ? LAST_WAYPOINT : WAYPOINT)) {
+    if (Math.abs(rise) < WRONG_FLOOR || e.airborne) {
+      r.next++;
+      if (r.done) return true;
+    } else if (w.now >= s.floorAt) {
+      // The right spot on the wrong floor: he took the flight down where he wanted the one up. A fresh way from here.
+      s.floorAt = w.now + 1;
+      w.enemies.outpost!.reroute(s);
+      return r.done;
+    }
   }
   const nx = r.x[r.next]!;
   const ny = r.y[r.next]!;
@@ -112,6 +144,7 @@ function walkRoute(e: Enemy, s: Soldier, w: AiWorld): boolean {
     s.progressFrom.copy(e.position);
     s.progressAt = w.now + STALL_SECONDS;
     if (moved < STALL_METRES && e.attack === null && e.stagger <= 0) {
+      if (bootAside(e, w, nx, nz)) return false;
       if (++s.stalls >= MAX_STALLS) {
         w.enemies.outpost!.snagged(s);
         return true;
@@ -303,10 +336,12 @@ export function kneels(was: boolean, dist: number, still: number): boolean {
 /** No wall to use, so he fights from where he is: on his feet up close, on a knee at a distance. */
 function openStance(e: Enemy, s: Soldier, now: number): void {
   if (Math.hypot(e.velocity.x, e.velocity.z) > 0.7) s.stillSince = now;
-  const target = s.sees || s.suppressing || s.blind || !!s.foe?.alive || e.attack !== null;
+  // A sniper at his post never takes his eye off the ground he watches.
+  const target = s.sees || s.suppressing || s.blind || !!s.foe?.alive || e.attack !== null || s.squad.sniperTeam;
   const dist = s.sees && !s.foe?.alive ? e.dist : s.aim.distanceTo(e.position);
   // A shield is a wall already, and a man with a belt-fed gun that size does not get up and down with it.
-  s.kneeling = s.role !== 'shield' && s.role !== 'machinegun' && e.id !== 'brute' && kneels(s.kneeling, dist, now - s.stillSince);
+  // Nor do a sniper and his Spotter: the sill they fire over is higher than a kneeling man's gun.
+  s.kneeling = s.role !== 'shield' && !s.squad.sniperTeam && s.role !== 'machinegun' && e.id !== 'brute' && kneels(s.kneeling, dist, now - s.stillSince);
   pose(e, s.kneeling ? 'kneelFire' : target ? 'ready' : 'guard');
 }
 
@@ -474,7 +509,7 @@ const hold: Behaviour = {
     }
     if (!s.spot) {
       // Overtime: snap immediately onto the nearest valid CoverSpot instead of standing in the open until next squad think.
-      if (o && o.overtimeActive && !s.hasOrder && s.role !== 'shield' && q.drill !== 'breach' && now >= s.orderAt + 0.35) {
+      if (o && o.overtimeActive && !s.hasOrder && s.role !== 'shield' && !q.sniperTeam && q.drill !== 'breach' && now >= s.orderAt + 0.35) {
         if (q.snapToCoverNow(s, now)) return;
       }
       // No wall to use. Frightened, he goes down where he is and stays there until his nerve or an order gets him up.
@@ -487,7 +522,7 @@ const hold: Behaviour = {
       s.stage = 'peek';
       s.exposed = now >= s.gatherUntil;
       if (!s.exposed) return void pose(e, 'guard');
-      if (s.sees && o && o.overtimeActive && !o.platoon.habits.has('swordRush') && o.platoon.hasMultiSquad && q.drill !== 'breach') {
+      if (s.sees && o && o.overtimeActive && !q.sniperTeam && !o.platoon.habits.has('swordRush') && o.platoon.hasMultiSquad && q.drill !== 'breach') {
         const pPos = w.player.position;
         const pFwd = w.player.forward;
         const dx = e.position.x - pPos.x;
@@ -1039,7 +1074,11 @@ const aid: Behaviour = {
  * disarmed rushes are out: a man who loses his gun arm reaches for a sidearm, or runs, or gives up.
  */
 export const SOLDIER_BEHAVIOURS: Behaviour[] = [panic(), scorched(), ...fireBehaviours(walkRoute), bolted(), downed, vaultBehaviour(), cuffed, held, ...nerveBehaviours(walkRoute), surrender, flee,
-  ...lastBehaviours(walkRoute), ...medicBehaviours({ walkRoute, haul, lookAt }), aid, ...momentBehaviours(walkRoute), scramble, selfAid, posted, move, hold];
+  ...lastBehaviours(walkRoute), ...medicBehaviours({ walkRoute, haul, lookAt }), aid, ...momentBehaviours(walkRoute), scramble, selfAid, posted,
+  escortBehaviour({ walkRoute, reload: (e, s, w) => {
+    finishReload(s, w.now);
+    if (s.mag <= 0 && s.reloadUntil === 0 && !e.attack) startReload(e, w, s);
+  } }), move, hold];
 
 /** Down behind his wall, now: somebody has a gun on him (moments.ts). */
 export function goToGround(e: Enemy, w: AiWorld, s: Soldier): void {

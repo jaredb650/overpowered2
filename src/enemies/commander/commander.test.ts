@@ -1,102 +1,98 @@
 import * as THREE from 'three';
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../../core/math';
-import { readingSeconds, Script, spoken } from '../../ui/commander/pick';
+import { NOTICED, RANTS, readingSeconds, sayingSeconds, Script } from '../../ui/commander/pick';
+import manifest from '../../../public/audio/voice/manifest.json';
 import { Route, RouteFinder, type NavGrid } from '../outpost/routes';
-import { ADAPTATIONS, FINAL_WAVE, phaseOf, TONE_OF, TRICKS, type AdaptationId, type HabitId } from './adaptations';
-import { pickAdaptation, plansFor, refit, tricksFrom } from './director';
+import { ADAPTATIONS, FINAL_WAVE, phaseOf, TONE_OF, type AdaptationId, type HabitId } from './adaptations';
+import { CLOAKER_ROUNDS, MOST_TEAMS, pickAdaptation, plansFor, refit, teamsFor } from './director';
 import type { Briefing } from './events';
-import { bandFor, COUNT_BANDS, councilFor, lineById, LINES, reactions, slotsOf, textOnly, type Topic } from './lines';
+import { lineById, LINES, slotsOf, textOnly } from './lines';
+import { OVERHEARD, SAID, type OrderKey, type SaidTopic } from './said';
 import { StyleTracker, type RoundReport } from './tracker';
 
 const none = (): Record<HabitId, number> => ({
-  camping: 0, sonar: 0, routes: 0, pickups: 0, explosives: 0, melee: 0, speed: 0, highGround: 0, callIns: 0, headshots: 0, executions: 0, baiting: 0, chatter: 0, range: 0,
+  camping: 0, sonar: 0, pickups: 0, explosives: 0, melee: 0, speed: 0, highGround: 0, callIns: 0, headshots: 0, executions: 0, chatter: 0, range: 0,
 });
 const steady = () => 0.5;
 
-const report = (over: Partial<RoundReport> = {}): RoundReport => {
-  const t = new StyleTracker();
-  return { ...t.closeRound(1), ...over };
+const report = (over: Partial<RoundReport> = {}): RoundReport => ({ ...new StyleTracker().closeRound(1, 'killhouse'), ...over });
+const briefing = (over: Partial<Briefing> = {}): Briefing => {
+  const wave = over.wave ?? 1;
+  return { wave, next: wave + 1, phase: phaseOf(wave + 1), report: report({ kills: 8, damageTaken: 30, seconds: 80, wave }), adaptation: null, order: null, fielded: [], seconds: 13, ...over };
 };
 
-const briefing = (over: Partial<Briefing> = {}): Briefing => ({
-  wave: 1, next: 2, phase: 'contact', report: report({ kills: 8, damageTaken: 30, seconds: 80 }), adaptation: null, tricks: [], fielded: [], seconds: 13, ...over,
-});
-
 describe('the table', () => {
-  it('gives every answer and trick a tell and a counterplay', () => {
-    for (const row of [...ADAPTATIONS, ...TRICKS]) {
+  it('gives every answer a tell, a counterplay, and an order the player overhears', () => {
+    for (const row of ADAPTATIONS) {
       expect(row.tell.length, row.id).toBeGreaterThan(10);
       expect(row.counterplay.length, row.id).toBeGreaterThan(5);
+      expect(OVERHEARD[row.id].length, row.id).toBeGreaterThanOrEqual(2);
+      if (row.team) expect(plansFor([row.id]).length, row.id).toBeGreaterThan(0);
     }
   });
 
-  it('follows section 16.4 across a run and ends on the last stand', () => {
-    expect(phaseOf(1)).toBe('contact');
-    expect(phaseOf(3)).toBe('adaptation');
-    expect(phaseOf(6)).toBe('desperation');
-    expect(phaseOf(FINAL_WAVE)).toBe('lastStand');
+  it('is sure of himself to round 3, annoyed to 6, losing it to 9, and then comes down', () => {
+    expect([1, 3, 4, 6, 7, 9, 10].map(phaseOf)).toEqual(['contact', 'contact', 'adaptation', 'adaptation', 'desperation', 'desperation', 'lastStand']);
     expect(TONE_OF.lastStand).toBe('cracked');
   });
 });
 
 describe('the director', () => {
-  const answerFor = (habit: HabitId): AdaptationId | null => pickAdaptation({ ...none(), [habit]: 1 }, new Set(), 2, steady);
+  const answerFor = (habit: HabitId, wave = 3): AdaptationId | null => pickAdaptation({ ...none(), [habit]: 1 }, new Set(), wave, steady);
 
-  it('answers each habit with its own row of section 16.2', () => {
+  it('answers each habit with its own row', () => {
     expect(answerFor('camping')).toBe('mortars');
     expect(answerFor('sonar')).toBe('jammers');
-    expect(answerFor('routes')).toBe('mines');
-    expect(answerFor('pickups')).toBe('riggedPickups');
+    expect(answerFor('pickups')).toBe('sappers');
     expect(answerFor('explosives')).toBe('spread');
     expect(answerFor('melee')).toBe('shotguns');
-    expect(answerFor('speed')).toBe('crossfire');
+    expect(answerFor('speed')).toBe('cloakers');
     expect(answerFor('highGround')).toBe('smoke');
     expect(answerFor('callIns')).toBe('manpads');
     expect(answerFor('headshots')).toBe('helmets');
     expect(answerFor('executions')).toBe('noSurrender');
+    expect(answerFor('chatter')).toBe('radioSilence');
   });
 
-  it('moves down a habit\'s answers as they are used', () => {
+  it('moves down a habit\'s answers, then to orders that say nothing about the player that is not so', () => {
     const taken = new Set<AdaptationId>(['mortars']);
-    expect(pickAdaptation({ ...none(), camping: 1 }, taken, 2, steady)).toBe('snipers');
-    taken.add('snipers');
-    // Nothing left for camping, so it falls back on standing orders rather than repeating itself.
-    expect(pickAdaptation({ ...none(), camping: 1 }, taken, 2, steady)).toBe('mines');
-  });
-
-  it('prefers an unanswered habit to a second answer to an old one', () => {
-    const taken = new Set<AdaptationId>(['jammers']);
-    expect(pickAdaptation({ ...none(), sonar: 0.9, routes: 0.8 }, taken, 4, steady)).toBe('mines');
-  });
-
-  it('still fields something for a player with no habits', () => {
-    expect(pickAdaptation(none(), new Set(), 2, steady)).toBe('mortars');
-  });
-
-  it('keeps one new thing a wave for a whole run, and never repeats', () => {
-    const roll = mulberry32(3);
-    const taken = new Set<AdaptationId>();
-    for (let wave = 2; wave <= FINAL_WAVE; wave++) {
-      const id = pickAdaptation({ ...none(), camping: 0.8, sonar: 0.5 }, taken, wave, roll);
-      expect(id).not.toBeNull();
-      expect(taken.has(id!)).toBe(false);
-      taken.add(id!);
+    const camper = { ...none(), camping: 1 };
+    const seen: (AdaptationId | null)[] = [];
+    for (let i = 0; i < 6; i++) {
+      const id = pickAdaptation(camper, taken, 4, steady);
+      seen.push(id);
+      if (id) taken.add(id);
     }
-    expect(taken.size).toBe(FINAL_WAVE - 1);
+    // Never "he keeps going for the head" to a man who has not.
+    expect(seen).toEqual(['snipers', 'sappers', 'cloakers', null, null, null]);
   });
 
-  it('holds back tricks to their wave', () => {
-    expect(tricksFrom(2)).toEqual([]);
-    expect(tricksFrom(6)).toContain('sacrifice');
-    expect(tricksFrom(6)).toContain('dangerClose');
+  it('stops men giving up only after more than three prisoners shot', () => {
+    const t = new StyleTracker();
+    for (let i = 0; i < 3; i++) t.shotPrisoner();
+    expect(t.habits().executions).toBe(0);
+    t.closeRound(1);
+    t.shotPrisoner();
+    expect(t.habits().executions).toBe(1);
+    expect(t.closeRound(2)).toMatchObject({ executions: 1, prisonersShot: 4 });
   });
 
-  it('fields a spotter with any mortar, because a mortar without one is blind', () => {
-    const plans = plansFor(3, new Set(['mortars']), new Set());
+  it('sends three teams at the most: the new one always, then whoever waited longest', () => {
+    const fielded: AdaptationId[] = ['mortars', 'helmets', 'jammers', 'sappers', 'manpads'];
+    const came = new Map([['mortars', { wave: 5, times: 3 }], ['jammers', { wave: 3, times: 1 }], ['sappers', { wave: 4, times: 1 }]] as const);
+    expect(teamsFor(fielded, 'manpads', came as never)).toEqual(['manpads', 'jammers', 'sappers']);
+    expect(teamsFor(fielded, null, came as never)).toHaveLength(MOST_TEAMS);
+    // Cloakers are rare: two rounds of a run.
+    expect(teamsFor(['cloakers'], 'cloakers', new Map([['cloakers', { wave: 4, times: CLOAKER_ROUNDS }]]))).toEqual([]);
+  });
+
+  it('fields a spotter with any mortar, and as many men as jobs', () => {
+    const plans = plansFor(['mortars']);
     expect(plans.some(p => p.jobs.includes('mortar'))).toBe(true);
     expect(plans.some(p => p.jobs.includes('spotter'))).toBe(true);
-    for (const p of plansFor(8, new Set(ADAPTATIONS.map(a => a.id)), new Set(TRICKS.map(t => t.id)))) expect(p.jobs.length).toBe(p.members.length);
+    for (const p of plansFor(ADAPTATIONS.map(a => a.id))) expect(p.jobs.length).toBe(p.members.length);
   });
 
   it('swaps rifles for shotguns in pairs', () => {
@@ -154,7 +150,6 @@ describe('a shutter on the route graph', () => {
 
 describe('the tracker', () => {
   const doors = [{ x: 0, z: 0, dx: 1, dz: 0 }, { x: 20, z: 0, dx: 1, dz: 0 }];
-
   const run = (bot: (t: StyleTracker, i: number) => void, seconds = 120): StyleTracker => {
     const t = new StyleTracker();
     t.setDoors(doors);
@@ -162,22 +157,18 @@ describe('the tracker', () => {
     return t;
   };
 
-  it('reads a camper', () => {
+  it('reads a camper, and does not read a walker as one', () => {
     const t = run(u => u.sample(0.25, 5, 0.1, 5, 0, true, 'CRATES'));
     expect(t.habits().camping).toBe(1);
     expect(t.habits().speed).toBe(0);
-    expect(t.campX).toBe(5);
+    const w = run((u, i) => u.sample(0.25, Math.sin(i / 8) * 30, 0.1, Math.cos(i / 8) * 30, 5, true, 'YARD'));
+    expect(w.habits().camping).toBeLessThan(0.1);
   });
 
-  it('does not read a walker as a camper', () => {
-    const t = run((u, i) => u.sample(0.25, Math.sin(i / 8) * 30, 0.1, Math.cos(i / 8) * 30, 5, true, 'YARD'));
-    expect(t.habits().camping).toBeLessThan(0.1);
-  });
-
-  it('counts a repeated door', () => {
+  it('knows which ground is used, for the sappers, and has no opinion about it', () => {
     const t = run((u, i) => u.sample(0.25, i % 16 < 8 ? -2 : 2, 0.1, 0, 5, true, null));
     expect(t.hotDoors(1)).toEqual([0]);
-    expect(t.habits().routes).toBe(1);
+    expect(Object.keys(t.habits())).not.toContain('routes');
   });
 
   it('forgets an old habit as the player changes', () => {
@@ -189,21 +180,17 @@ describe('the tracker', () => {
     expect(t.habits().camping).toBeLessThan(0.6);
   });
 
-  it('reports the round in numbers a line can quote', () => {
+  it('tells a blade from a boot, and which blade', () => {
     const t = new StyleTracker();
-    t.setDoors(doors);
-    for (let i = 0; i < 212; i++) t.shot('smg', 0, 1);
-    t.kill('smg', 12, true);
-    t.trapped('mine', 40);
-    t.trapped('mine', 20);
-    t.named('Dennis');
-    const r = t.closeRound(3);
-    expect(r.doorShots).toBe(212);
-    expect(r.favouriteWeapon).toBe('smg');
-    expect(r.headshots).toBe(1);
-    expect(r.trapHits).toEqual([{ cause: 'mine', hits: 2, damage: 60 }]);
-    expect(r.fallen).toEqual(['Dennis']);
-    expect(t.round.shots).toBe(0);
+    t.kill('sword_light', 2, false);
+    t.kill('greatsword', 2, false);
+    t.kill('kick', 2, false);
+    t.kill('sideKick', 2, false);
+    expect(t.round).toMatchObject({ katanaKills: 1, greatswordKills: 1, kickKills: 2, sideKicks: 1 });
+    const boots = new StyleTracker();
+    for (let i = 0; i < 6; i++) boots.kill('kick', 2, false);
+    // "He's got a sword" would be a lie.
+    expect(boots.habits().melee).toBe(0);
   });
 });
 
@@ -214,106 +201,122 @@ describe('the script', () => {
     for (const id of ids) expect(id).toMatch(/^[a-zA-Z0-9.]+$/);
   });
 
-  it('has a voice\'s worth of lines and every emotion the arc needs', () => {
-    expect(LINES.length).toBeGreaterThan(380);
-    const topics: Topic[] = ['door', 'camp', 'weapon', 'headshots', 'limbs', 'executions', 'untouched', 'fallen', 'gift', 'generic'];
-    for (const topic of topics) for (const tone of ['smug', 'irritated', 'rattled', 'cracked'] as const) expect(reactions(topic, tone).length, `${topic} ${tone}`).toBeGreaterThan(0);
-    for (const tone of ['smug', 'irritated', 'rattled', 'cracked'] as const) expect(councilFor(tone).length).toBeGreaterThan(5);
-  });
-
-  it('keeps the owner\'s own lines word for word', () => {
-    expect(lineById('cmd.generic.rattled.giftshop')?.text).toBe('Please. We have families. We have a gift shop.');
-    expect(lineById('council.smug.extinctions')?.text).toBe('Your appeal has been received. Processing time is 6-8 extinctions.');
-    expect(lineById('cmd.answer.mines.door')?.text).toBe('There are mines in it now.');
-  });
-
-  it('every line is short enough to read in the box', () => {
-    for (const l of LINES) expect(l.text.length, l.id).toBeLessThan(190);
-  });
-
-  it('allows one slot per recorded line, and marks the rest as text', () => {
-    for (const l of LINES) {
-      const slots = slotsOf(l.text);
-      expect(textOnly(l), l.id).toBe(slots.length > 1);
-      expect(l.id.startsWith('cmd') || l.id.startsWith('council') || l.id.startsWith('intercept') || l.id.startsWith('radio') || l.id.startsWith('chatter')).toBe(true);
+  it('has a recording for everything he says in Endless Humans and everything he is overheard ordering', () => {
+    const clips = new Set((manifest as { clips: string[] }).clips);
+    const his = LINES.filter(l => l.speaker === 'intercept' || (l.speaker === 'commander' && !/^cmd\.(def|order)\./.test(l.id)));
+    expect(his.length).toBeGreaterThan(110);
+    for (const l of his) {
+      expect(clips.has(l.id), l.id).toBe(true);
+      expect(existsSync(`public/audio/voice/${l.id}.mp3`), l.id).toBe(true);
     }
   });
 
-  it('records a number at the band it reached', () => {
-    expect(bandFor(COUNT_BANDS.door!, 212)[0]).toBe(200);
-    expect(bandFor(COUNT_BANDS.door!, 7)[0]).toBe(50);
-    const part = spoken(lineById('cmd.door.smug.office')!, { n: 212 }, 'door');
-    expect(part.text).toBe('212 shots from that same doorway. We\'ve started calling it your office.');
-    expect(part.clip).toBe('cmd.door.smug.office~200');
+  it('keeps the owner\'s own lines word for word', () => {
+    expect(lineById('cmd.camp.barbecue')?.text).toBe('Setting up camp, are we? Stay right there, we\'ll get the barbecue started.');
+    expect(lineById('cmd.prisoners.shot4')?.text).toBe('You shot four prisoners. Good. Saved me the bullets.');
+    expect(lineById('council.smug.extinctions')?.text).toBe('Your appeal has been received. Processing time is 6-8 extinctions.');
   });
 
-  it('names the weapon, the room and the man in the clip', () => {
-    expect(spoken(lineById('cmd.weapon.smug.others')!, { weapon: 'rocket' }, 'weapon').clip).toBe('cmd.weapon.smug.others~rocket');
-    expect(spoken(lineById('cmd.weapon.smug.others')!, { weapon: 'rocket' }, 'weapon').text).toContain('rocket launcher');
-    expect(spoken(lineById('cmd.fallen.smug.roster')!, { name: 'Big Tom' }, 'fallen').clip).toBe('cmd.fallen.smug.roster~Big_Tom');
+  it('names General Whitcombe in the sword rant and nowhere else (owner)', () => {
+    const named = LINES.filter(l => /whitcombe/i.test(l.text)).map(l => l.id);
+    expect(named.sort()).toEqual(['cmd.sword.highland', 'cmd.sword.ninja']);
+  });
+
+  it('never calls the ambush what it is not to be called, and never shows a slot nobody fills', () => {
+    for (const l of LINES) {
+      expect(l.text).not.toMatch(/raccoon/i);
+      expect(textOnly(l), l.id).toBe(slotsOf(l.text).length > 1);
+    }
+    for (const l of SAID) expect(slotsOf(l.text), l.id).toEqual([]);
   });
 });
 
 describe('the box', () => {
   const compose = (over: Partial<Briefing>, seed = 1) => new Script(mulberry32(seed)).compose(briefing(over));
-  const text = (over: Partial<Briefing>, seed = 1) => compose(over, seed).flatMap(p => p.parts.map(x => x.text)).join(' ');
 
-  it('ends up saying the owner\'s line about the door', () => {
-    const r = report({ doorShots: 212, kills: 8, damageTaken: 30, seconds: 80 });
-    const pages = compose({ report: r, adaptation: 'mines' });
-    expect(pages[0]!.parts[0]!.text).toContain('212');
-    expect(pages[0]!.parts.map(p => p.text).join(' ')).toContain('There are mines in it now.');
-  });
-
-  it('gloats when a trap landed', () => {
-    const r = report({ doorShots: 212, trapHits: [{ cause: 'mine', hits: 1, damage: 40 }] });
-    expect(text({ report: r })).toContain('mines');
-    expect(compose({ report: r })[0]!.parts[0]!.id).toBe('cmd.gloat.mine.smug');
-  });
-
-  it('speaks in the tone of the wave to come', () => {
-    for (const [phase, tone] of [['contact', 'smug'], ['adaptation', 'irritated'], ['desperation', 'rattled'], ['lastStand', 'cracked']] as const) {
-      expect(compose({ phase })[0]!.tone).toBe(tone);
-      expect(compose({ phase })[0]!.parts[0]!.id).toContain(tone);
-    }
-  });
-
-  it('communicates adaptations and tricks directly from the Commander with no intercept page', () => {
-    const pages = compose({ adaptation: 'jammers', tricks: ['dangerClose'] });
-    expect(pages.some(p => p.speaker === 'intercept')).toBe(false);
-    expect(pages.length).toBeLessThanOrEqual(2);
+  it('says one line about what the player did, then the order and the answer', () => {
+    const pages = compose({ wave: 4, report: report({ wave: 4, kills: 8, stillSeconds: 60, damageTaken: 30 }), order: 'mortars' }, 3);
     expect(pages[0]!.speaker).toBe('commander');
-    expect(pages[0]!.parts.map(p => p.id)).toEqual(['cmd.answer.jammers.early', 'cmd.trick.dangerClose']);
-    if (pages[1]) expect(pages[1].speaker).toBe('council');
+    expect(pages[0]!.parts).toHaveLength(1);
+    expect(pages[0]!.parts[0]!.id).toMatch(/^cmd\.camp\./);
+    const last = pages.at(-1)!;
+    expect(last.speaker).toBe('intercept');
+    expect(last.parts.map(p => p.text)).toEqual(['He\'s dug in. Mortars, flush him out.', 'Yes, sir.']);
   });
 
-  it('opens a run with the Council refusing to take his call', () => {
-    expect(compose({}).find(p => p.speaker === 'council')?.parts[0]?.id).toBe('council.smug.casenumber');
+  it('gives the last word when he has one', () => {
+    expect(compose({ order: 'helmets' }).at(-1)!.parts.map(p => p.text)).toEqual(['He keeps going for the head. Heavy helmets, everybody.', 'We\'ve only got six, sir.', 'Then six of you.']);
   });
 
-  it('never runs long', () => {
+  it('says nothing exasperated in the first rounds', () => {
+    const early = SAID.filter(l => l.from <= 2).map(l => l.id);
+    for (const id of ['cmd.losses.useless', 'cmd.losses.nothing', 'cmd.sonar.shutup', 'cmd.camp.timeout', 'cmd.boom.boiler']) expect(early).not.toContain(id);
+    for (let seed = 1; seed < 60; seed++) {
+      const id = compose({ report: report({ wave: 1, kills: 6, pings: 9, explosiveKills: 4, stillSeconds: 30, seconds: 40 }) }, seed)[0]!.parts[0]!.id;
+      expect(SAID.find(l => l.id === id)!.from, id).toBe(1);
+    }
+  });
+
+  it('never brings up one prisoner, and says the true number of four or more', () => {
+    for (let seed = 1; seed < 30; seed++) {
+      expect(compose({ wave: 3, report: report({ wave: 3, kills: 9, executions: 1, prisonersShot: 1 }) }, seed)[0]!.parts[0]!.id).not.toMatch(/prisoners/);
+      const id = compose({ wave: 5, report: report({ wave: 5, kills: 9, executions: 2, prisonersShot: 6 }) }, seed)[0]!.parts[0]!.id;
+      expect(id).toMatch(/^cmd\.prisoners\.(shot6|cowards|begging|culling)$/);
+    }
+  });
+
+  it('only says what is so: the right sword, the right kick, a real roof', () => {
+    const ids = (r: Partial<RoundReport>, wave: number) => {
+      const out = new Set<string>();
+      for (let seed = 1; seed < 80; seed++) out.add(compose({ wave, report: report({ wave, kills: 12, damageTaken: 30, ...r }) }, seed)[0]!.parts[0]!.id);
+      return out;
+    };
+    const katana = ids({ katanaKills: 12 }, 5);
+    expect(katana.has('cmd.sword.ninja')).toBe(true);
+    expect(katana.has('cmd.sword.highland')).toBe(false);
+    expect(katana.has('cmd.sword.lighter')).toBe(false);
+    expect(ids({ greatswordKills: 12 }, 5).has('cmd.sword.ninja')).toBe(false);
+    expect(ids({ kickKills: 12 }, 5).has('cmd.kick.sidekick')).toBe(false);
+    expect(ids({ highSeconds: 80, map: 'office' }, 5).has('cmd.high.roof')).toBe(false);
+    expect(ids({ highSeconds: 80, map: 'killhouse' }, 5).has('cmd.high.roof')).toBe(true);
+  });
+
+  it('never repeats a line in a run, keeps the long ones to two, and never sticks to a subject', () => {
     for (let seed = 1; seed < 40; seed++) {
-      const pages = compose({ adaptation: 'falseSurrender', tricks: ['sacrifice', 'dangerClose'], phase: 'desperation', next: 6 }, seed);
-      expect(pages.length).toBeLessThanOrEqual(2);
-      expect(pages[0]!.speaker).toBe('commander');
-      expect(pages.every(p => p.speaker === 'commander' || p.speaker === 'council')).toBe(true);
-      let seconds = 0;
-      for (const p of pages) seconds += readingSeconds(p);
-      expect(seconds).toBeLessThan(14);
+      const s = new Script(mulberry32(seed));
+      const seen = new Set<string>();
+      let rants = 0;
+      let last = '';
+      for (let wave = 1; wave < FINAL_WAVE; wave++) {
+        const pages = s.compose(briefing({ wave, report: report({ wave, kills: 14, stillSeconds: 40, pings: 8, headshots: 6, katanaKills: 6, damageTaken: 90, planes: 2 }) }));
+        const id = pages[0]!.parts[0]!.id;
+        expect(seen.has(id), id).toBe(false);
+        seen.add(id);
+        const said = SAID.find(l => l.id === id);
+        if (said?.rant) rants++;
+        const topic = id.split('.')[1]!;
+        expect(topic, `seed ${seed} wave ${wave}`).not.toBe(last);
+        last = topic;
+      }
+      expect(rants).toBeLessThanOrEqual(RANTS);
+      expect(seen.has('cmd.boss.thieves')).toBe(true);
     }
   });
 
-  it('does not repeat itself inside a run', () => {
-    const s = new Script(mulberry32(5));
-    const seen = new Set<string>();
-    for (let wave = 1; wave < 9; wave++) {
-      for (const p of s.compose(briefing({ wave, next: wave + 1, phase: phaseOf(wave + 1) }))) {
-        if (p.speaker !== 'commander') continue;
-        for (const part of p.parts) {
-          expect(seen.has(part.id), part.id).toBe(false);
-          seen.add(part.id);
-        }
-      }
+  it('has a line for every subject he can notice, in every round he can notice it', () => {
+    const always: Partial<Record<SaidTopic, readonly [number, number]>> = { late: [7, 8], gun: [2, 8] };
+    for (const topic of Object.keys(NOTICED) as SaidTopic[]) {
+      const [from, to] = always[topic] ?? [1, 8];
+      for (let wave = from; wave <= to; wave++) expect(SAID.some(l => l.topic === topic && !l.when && wave >= l.from && wave <= l.to) || topic === 'captured', `${topic} ${wave}`).toBe(true);
     }
+  });
+
+  it('is short: no page but a rant takes over ten seconds, and the break is told how long he needs', () => {
+    for (const l of SAID) {
+      const page = { speaker: 'commander' as const, tone: 'smug' as const, parts: [{ id: l.id, text: l.text, clip: l.id }] };
+      if (!l.rant) expect(sayingSeconds(page), l.id).toBeLessThan(20);
+      expect(sayingSeconds(page)).toBeGreaterThanOrEqual(readingSeconds(page));
+    }
+    for (const key of Object.keys(OVERHEARD) as OrderKey[]) expect(OVERHEARD[key].join(' ').length, key).toBeLessThan(105);
   });
 });

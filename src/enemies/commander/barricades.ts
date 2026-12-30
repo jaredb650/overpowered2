@@ -1,20 +1,17 @@
 /**
- * Steel shutters that drop across a door and change the map under the player's feet (section 16.3). A shutter is a real collider, and
- * the door leaves the soldiers' route graph, so nobody walks through it. Explosives take it down. Never more than two, and never the
- * last way out of anywhere: the Kill House gives every room at least three exits, and this keeps at least two of them.
+ * Steel shutters that drop across every doorway of a room at once: the door ambush (ambush.ts), and nothing else. A shutter is a real
+ * collider, and the door leaves the soldiers' route graph, so nobody walks through it. They open again when somebody in the room dies.
+ * Explosives take one down sooner.
  */
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Door } from '../outpost/squad';
 import type { Commander } from './index';
 
-const MAX_SHUTTERS = 2;
 const HEIGHT = 4.1;
 const THICK = 0.22;
 /** Blasts it takes. */
 const STRENGTH = 2;
-/** Nothing lands on a player standing in the doorway. */
-const CLEARANCE = 5;
 const DROP_SECONDS = 0.28;
 
 const _a = new THREE.Vector3();
@@ -23,7 +20,7 @@ const _q = new THREE.Quaternion();
 const _up = new THREE.Vector3(0, 1, 0);
 
 /** A doorway as a shutter needs it: where, which way it faces, how wide. */
-export type Doorway = Pick<Door, 'x' | 'z' | 'dx' | 'dz' | 'w'>;
+export type Doorway = Pick<Door, 'x' | 'z' | 'dx' | 'dz' | 'w' | 'h' | 'y'>;
 
 /**
  * Co-op (net/world/villainProps.ts): shutters are the host's. There each one dropped and each one blown is reported; on a guest (`guest`)
@@ -33,8 +30,6 @@ export interface ShutterLink {
   readonly guest: boolean;
   dropped(door: Doorway, floor: number): void;
   gone(door: Doorway, blown: boolean): void;
-  /** Host: every living player's feet, so nothing lands on one standing in a doorway. */
-  feet(): readonly THREE.Vector3[];
 }
 
 interface Shutter {
@@ -45,6 +40,7 @@ interface Shutter {
   /** Seconds left of it falling. */
   falling: number;
   floor: number;
+  height: number;
 }
 
 export class Barricades {
@@ -69,7 +65,7 @@ export class Barricades {
     const s = this.build(door as Door, floor);
     if (settled) {
       s.falling = 0;
-      s.mesh.position.y = floor + HEIGHT / 2;
+      s.mesh.position.y = floor + s.height / 2;
     }
     this.shutters.push(s);
   }
@@ -88,40 +84,47 @@ export class Barricades {
   private build(door: Door, floor: number): Shutter {
     const { ctx } = this.c.w;
     this.material ??= ctx.render.materials.world('hazard');
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(door.w, HEIGHT, THICK), this.material);
+    const height = door.h ?? HEIGHT;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(door.w, height, THICK), this.material);
     const yaw = Math.atan2(door.dx, door.dz);
     mesh.rotation.y = yaw;
-    mesh.position.set(door.x, floor + HEIGHT + 2, door.z);
+    mesh.position.set(door.x, floor + height * 1.5, door.z);
     mesh.castShadow = true;
     ctx.render.scene.add(mesh);
-    _a.set(door.x, floor + HEIGHT / 2, door.z);
-    _half.set(door.w / 2, HEIGHT / 2, THICK / 2 + 0.12);
+    _a.set(door.x, floor + height / 2, door.z);
+    _half.set(door.w / 2, height / 2, THICK / 2 + 0.12);
     _q.setFromAxisAngle(_up, yaw);
     const collider = ctx.physics.addStaticBox(_a, _half, _q, 'metal');
-    return { door, mesh, collider, hp: STRENGTH, falling: DROP_SECONDS, floor };
+    return { door, mesh, collider, hp: STRENGTH, falling: DROP_SECONDS, floor, height };
   }
 
-  /** Seals up to `count` of the doors the player uses most. Returns how many came down. */
-  drop(count: number): number {
+  /** Shuts all of these, on the floor at `y`. Returns how many came down. */
+  seal(doors: readonly Door[], y: number): number {
     const { c } = this;
-    const { o, books: tracker, w } = c;
+    const { o } = c;
     let sealed = 0;
-    const all = c.doorList;
-    for (const i of tracker.hotDoors(6)) {
-      if (sealed >= count || this.shutters.length >= MAX_SHUTTERS) break;
-      const door = all[i];
-      if (!door || this.shutters.some(s => s.door === door)) continue;
-      if (Math.hypot(w.player.position.x - door.x, w.player.position.z - door.z) < CLEARANCE) continue;
-      // Co-op: nor on any other player.
-      if (this.link?.feet().some(p => Math.hypot(p.x - door.x, p.z - door.z) < CLEARANCE)) continue;
-      if (!c.posts.doorFloor(door, _a)) continue;
-      this.shutters.push(this.build(door, _a.y));
-      o.routes.setClosed(door.x, door.z, door.dx, door.dz, door.w, true);
-      this.link?.dropped(door, _a.y);
+    for (const door of doors) {
+      if (this.shutters.some(s => s.door === door)) continue;
+      const floor = door.y ?? y;
+      this.shutters.push(this.build(door, floor));
+      o.routes.setClosed(door.x, door.z, door.dx, door.dz, door.w, true, door.y);
+      this.link?.dropped(door, floor);
       sealed++;
     }
-    if (sealed > 0) o.doors = all.filter(d => !this.shutters.some(s => s.door === d));
+    if (sealed > 0) {
+      o.doors = c.doorList.filter(d => !this.shutters.some(s => s.door === d));
+      const { audio } = c.w.ctx;
+      const at = doors[0]!;
+      audio.play('crusher_slam', { position: _a.set(at.x, y + 1, at.z), volume: 1.2 });
+    }
     return sealed;
+  }
+
+  /** They all go up again. */
+  open(): void {
+    const { audio } = this.c.w.ctx;
+    for (const s of this.shutters) audio.play('metal_groan', { position: _a.set(s.door.x, s.floor + 1.4, s.door.z), volume: 0.9 });
+    this.reset();
   }
 
   update(dt: number): void {
@@ -130,7 +133,7 @@ export class Barricades {
       if (s.falling <= 0) continue;
       s.falling -= dt;
       const t = Math.max(0, s.falling / DROP_SECONDS);
-      s.mesh.position.y = s.floor + HEIGHT / 2 + t * t * (HEIGHT + 2);
+      s.mesh.position.y = s.floor + s.height / 2 + t * t * s.height;
       if (s.falling > 0) continue;
       _a.set(s.door.x, s.floor + 0.2, s.door.z);
       ctx.fx.dust(_a, _up, 3);
@@ -145,7 +148,7 @@ export class Barricades {
     if (this.link?.guest) return;
     for (let i = this.shutters.length - 1; i >= 0; i--) {
       const s = this.shutters[i]!;
-      if (Math.hypot(center.x - s.door.x, center.z - s.door.z) > radius + s.door.w / 2) continue;
+      if (Math.hypot(center.x - s.door.x, center.z - s.door.z) > radius + s.door.w / 2 || Math.abs(center.y - s.floor - s.height / 2) > radius + s.height / 2) continue;
       if (--s.hp > 0) continue;
       this.breach(i);
     }
@@ -172,7 +175,7 @@ export class Barricades {
     s.mesh.geometry.dispose();
     w.ctx.physics.world.removeCollider(s.collider, true);
     // Co-op guest: the route graph is the host's men's.
-    if (!this.link?.guest) o.routes.setClosed(s.door.x, s.door.z, s.door.dx, s.door.dz, s.door.w, false);
+    if (!this.link?.guest) o.routes.setClosed(s.door.x, s.door.z, s.door.dx, s.door.dz, s.door.w, false, s.door.y);
   }
 
   reset(): void {

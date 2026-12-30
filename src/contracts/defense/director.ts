@@ -14,6 +14,7 @@ import { rand } from '../../core/math';
 import type { Enemy } from '../../enemies/Enemy';
 import type { EnemyManager } from '../../enemies/EnemyManager';
 import type { Outpost } from '../../enemies/outpost';
+import { isSniperPair } from '../../enemies/outpost/variants/roster';
 import { soldierOf } from '../../enemies/outpost/soldier';
 import { FORT_LANES, FORT_SPAWNS, ring } from '../../world/map/fort/plan';
 import type { DefenseWaves } from './index';
@@ -165,7 +166,7 @@ export class DefenseDirector implements DefenseWaves {
       const jobs: JobKind[] = ids.map((id, seat) => {
         if (i >= regular + plan.mortars) return 'engineer';
         if (i >= regular) return 'crew';
-        if (id === 'trooper' && seat < 2 && sappers > 0) {
+        if (id === 'trooper' && seat < 2 && sappers > 0 && !isSniperPair(ids)) {
           sappers--;
           return 'sapper';
         }
@@ -217,7 +218,9 @@ export class DefenseDirector implements DefenseWaves {
     const team = crew ? arrival.team ?? null : null;
     const e = this.manager.spawn(arrival.ids[this.seat]!, arrival.at);
     const s = e ? soldierOf(e) : undefined;
-    if (s) this.siege.assign(s, team || arrival.jobs[this.seat] !== 'crew' ? arrival.jobs[this.seat]! : 'assault', team);
+    // A sniper and his Spotter find their own place (outpost/sniperTeam.ts), and storm the wall with the rest once that is over.
+    if (s && s.squad.sniperTeam) this.o.snipers.onStandDown = m => this.siege.assign(m, 'assault', null);
+    else if (s) this.siege.assign(s, team || arrival.jobs[this.seat] !== 'crew' ? arrival.jobs[this.seat]! : 'assault', team);
     if (e) this.manager.queued = Math.max(0, this.manager.queued - 1);
     this.seat++;
     if (this.seat < arrival.ids.length) {

@@ -27,10 +27,8 @@ export interface JamState {
   on: boolean;
   /** The jammer and radio men: they always show, in cyan. */
   ops: number[];
-  /** Men under foil: unseen past a few metres. */
+  /** Cloaked men standing still: neither the sonar nor the minimap finds them. */
   cold: number[];
-  /** Men playing dead or lying wounded as bait: not on the minimap until a ping. */
-  floor: number[];
 }
 
 export interface CrowdLink {

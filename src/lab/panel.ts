@@ -10,6 +10,7 @@ import type { CallInId, EnemyId, ModId, PerkId, PowerupId, WeaponId } from '../c
 import { ENEMIES } from '../enemies/data';
 import { ADAPTATIONS, ELITE_ADAPTATIONS, ELITE_IDS, ELITE_TEAM_IDS, ELITE_TEAMS, ELITES, type EliteAdaptationId, type EliteId, type EliteTeamId } from '../enemies/outpost/elite/plan';
 import { SURVIVAL_TESTS, type SurvivalTest } from '../enemies/outpost/elite/survivalLab';
+import { ADAPTATIONS as ANSWERS, type AdaptationId } from '../enemies/commander/adaptations';
 import { SPECIAL_IDS, VARIANT_SHEETS } from '../enemies/outpost/variants/plan';
 import type { RankLook, VariantId } from '../characters/variants/looks';
 import { ELITE_SPECIALISTS, ELITE_SPECIALTY_IDS, type EliteSpecialtyId } from '../enemies/outpost/elite/specialistPlan';
@@ -172,6 +173,8 @@ export interface PanelActions {
   optic(): void;
   /** Sends up a spotter drone from a radio man on the field (a humans map only). */
   spotterDrone(): void;
+  /** One of the Commander's answers now, the last-ditch men, or himself in the suit (Endless Humans maps). */
+  commander(what: AdaptationId | 'exo' | 'runner' | 'fake'): void;
   /** Spawns a whole Elite team at the crosshair. */
   eliteTeam(type: EliteTeamId): void;
   /** Spawns one of the regular troops' subtypes, or an ordinary trooper of a rank, at the crosshair. */
@@ -720,7 +723,7 @@ export class LabPanel {
 
     // The regular troops' subtypes, and what a trooper of each rank looks like
     const kinds = this.subSection(body, 'Troop Variants', String(SPECIAL_IDS.length));
-    for (const [family, base] of [['Troopers', 'trooper'], ['Shotgunners', 'gunner'], ['Brutes', 'brute'], ['Rocketeers', 'rocketeer']] as const) {
+    for (const [family, base] of [['Troopers', 'trooper'], ['Shotgunners', 'gunner'], ['Brutes', 'brute'], ['Rocketeers', 'rocketeer'], ['Snipers', 'sniper']] as const) {
       kinds.body.appendChild(el('div', 'lab-subhead', family));
       const row = el('div', 'lab-grid wide');
       for (const id of SPECIAL_IDS) {
@@ -737,6 +740,19 @@ export class LabPanel {
     this.button(ranks, 'Team Lead (helmet)', () => this.on.variant('rifleman', 'veteran', 'helmet'), 'The man the squad follows, in armour.');
     this.button(ranks, 'Veteran', () => this.on.variant('rifleman', 'veteran'), 'Pouches over his plate. The beret only when he has no helmet.');
     kinds.body.appendChild(ranks);
+
+    // The Commander's own (Endless Humans, the Kill House and the Office)
+    const his = this.subSection(body, 'The Commander', String(ANSWERS.length + 3));
+    const HIS: Readonly<Record<AdaptationId, string>> = {
+      mortars: 'Mortars', snipers: 'Snipers', jammers: 'Sonar Jammer', sappers: 'Sappers', spread: 'Spread Out', shotguns: 'Shotgun Pairs', cloakers: 'Cloakers', smoke: 'Smoke High Ground',
+      manpads: 'Anti-Air', radioJammer: 'Call-in Jammer', helmets: 'Heavy Helmets', noSurrender: 'No Surrender', radioSilence: 'Radio Silence',
+    };
+    const answers = el('div', 'lab-grid wide');
+    for (const a of ANSWERS) this.button(answers, HIS[a.id], () => this.on.commander(a.id), `${a.tell}. ${a.counterplay}. ${a.team ? 'They come in by the gate now.' : 'In force from now.'}`);
+    this.button(answers, 'Suicide Runner', () => this.on.commander('runner'), 'The nearest soldier pulls a pin and runs at you. Stop him before it is out.');
+    this.button(answers, 'Fake Surrender', () => this.on.commander('fake'), 'The nearest soldier gives up and does not mean it.');
+    this.button(answers, 'Commander (exosuit)', () => this.on.commander('exo'), 'He comes down himself in the green suit, as on round 10.');
+    his.body.appendChild(answers);
 
     // Overtime, special units & bosses (clean 2-col grid instead of cramped 8-button row)
     const specials: readonly (readonly [string, () => void])[] = byLabel([

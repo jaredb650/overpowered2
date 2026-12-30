@@ -17,6 +17,9 @@ import { extractSurface, ROWS, type SurfaceFrame } from './peelSurface';
 import { wetFields } from './wetBindings';
 import type { WetContacts } from './wetContact';
 
+// The lining and loose chips from before gore 13, which `?gore13=0` still draws.
+vi.mock('../core/gore13', () => ({ Gore13: { solid: false, flaps: false, chest: false, head: false } }));
+
 function panel() {
   const g = new PlaneGeometry(0.5, 0.5, 6, 6);
   for (const [key, value] of [

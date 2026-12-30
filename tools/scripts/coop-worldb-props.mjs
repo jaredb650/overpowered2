@@ -1,7 +1,6 @@
 // The villain's props are real for everyone (world-b, finding V2 props). Endless Humans with a host and two guests: a mine the
 // host's villain lays is on both guests; a guest walks onto one and it goes off for all, hurting that guest; a guest shoots
-// one with its own gun and it is gone for all; a tripwire and a claymore trip under a guest; a snare's cable is cut by a
-// guest's round; a shutter drops across a door as a real wall on every screen and a guest's two blasts take it down; smoke is
+// one with its own gun and it is gone for all; a tripwire trips under a guest; a shutter drops across a door as a real wall on every screen and a guest's two blasts take it down; smoke is
 // on every screen; and a late joiner gets everything standing.
 //   node tools/shot.mjs --port 5390 --dpr 2 --w 1440 --h 900 --wait 500 --timeout 600 --script tools/scripts/coop-worldb-props.mjs --out tools/out/coop/world-b/props.png
 //   COOP_SIM=lag:120,jitter:40,loss:0.05 for the bad network; COOP_PLAYERS=2 for one guest.
@@ -80,37 +79,23 @@ export default async function (host, { sleep, outDir }) {
     await guest.evaluate(() => window.__op2.ctx.input.simulate('fire', false));
     for (const page of pages) await until(page, () => window.__op2.ctx.enemies.outpost.commander.devices.live.length === 0, null, 'The shot mine is gone on every screen');
 
-    // --- A tripwire and a claymore under a guest; a snare cut by a round ---------------------------------------------------------
+    // --- A tripwire under a guest ---------------------------------------------------------
     const a = await spot(-3, 0), b = await spot(3, 0), clay = await spot(0, 5);
-    const laid = await host$(host, ([a, b, clay, spawn]) => {
+    const laid = await host$(host, ([a, b]) => {
       const { ctx } = window.__op2; const V = ctx.player.position.constructor; const d = ctx.enemies.outpost.commander.devices;
       const wire = d.tripwire(new V(...a), new V(...b)).id;
-      const claymore = d.claymore(new V(...clay), new V(spawn[0] - clay[0], 0, spawn[2] - clay[2]).normalize()).id;
-      return { wire, claymore };
-    }, [a, b, clay, base.spawn]);
-    now = await agree(pages, devicesOf, 'A tripwire and a claymore');
-    check(now.length === 2, 'Both are on every screen', now);
+      return { wire };
+    }, [a, b]);
+    now = await agree(pages, devicesOf, 'A tripwire');
+    check(now.length === 1, 'It is on every screen', now);
     await teleport(guest, [mineAt[0] + 1.2, mineAt[1], mineAt[2] + 4], 0);
     await lookAt(guest, [mineAt[0], mineAt[1] + 0.3, mineAt[2]]);
     await sleep(900);
     await shot(guest, 'guest-tripwire');
     await teleport(other, [(a[0] + b[0]) / 2, a[1], (a[2] + b[2]) / 2], 0);
     await until(host, id => !window.__op2.ctx.enemies.outpost.commander.devices.live.some(d => d.id === id), laid.wire, 'A guest walks through the wire and it goes off on the host');
-    await teleport(other, [clay[0] + (base.spawn[0] - clay[0]) * 0.4, clay[1], clay[2] + (base.spawn[2] - clay[2]) * 0.4], 0);
-    await until(host, id => !window.__op2.ctx.enemies.outpost.commander.devices.live.some(d => d.id === id), laid.claymore, "A guest in the claymore's fan sets it off on the host");
-    for (const page of pages) await until(page, () => window.__op2.ctx.enemies.outpost.commander.devices.live.length === 0, null, 'Both are gone on every screen');
+    for (const page of pages) await until(page, () => window.__op2.ctx.enemies.outpost.commander.devices.live.length === 0, null, 'It is gone on every screen');
     for (const page of pages) await teleport(page, base.spawn, base.yaw);
-
-    const snare = await host$(host, ([a, b]) => { const { ctx } = window.__op2; const V = ctx.player.position.constructor; return ctx.enemies.outpost.commander.devices.snare(new V(...a), new V(...b)).id; }, [a, b]);
-    await agree(pages, devicesOf, 'A snare');
-    await teleport(other, base.spawn, base.yaw);
-    await give(other, 'smg');
-    await other.evaluate(() => { window.__op2.game.setState('playing'); window.__op2.ctx.weapons.refillMagazines(); window.__op2.ctx.input.simulate('fire', true); });
-    const aim2 = setInterval(() => { lookAt(other, [a[0], a[1] + 0.15, a[2]]).catch(() => {}); }, 100);
-    await until(host, id => !window.__op2.ctx.enemies.outpost.commander.devices.live.some(d => d.id === id), snare, "Another guest's rounds cut the cable at its post, on the host");
-    clearInterval(aim2);
-    await other.evaluate(() => window.__op2.ctx.input.simulate('fire', false));
-    for (const page of pages) await until(page, () => window.__op2.ctx.enemies.outpost.commander.devices.live.length === 0, null, 'The cable is gone on every screen');
 
     // --- A shutter: a real wall on every screen, down to a guest's two blasts ----------------------------------------------------
     const door = await host$(host, () => {

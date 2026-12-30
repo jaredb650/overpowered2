@@ -39,7 +39,7 @@ function villain(ctx: Ctx) {
   const parts = { devices: new Devices(c), barricades: new Barricades(c), smoke: new Smoke(c) };
   Object.assign(c, parts);
   (ctx.enemies as unknown as { outpost: unknown }).outpost = { commander: parts };
-  return { ...parts, booms, hurts, colliders, sense };
+  return { ...parts, doors, booms, hurts, colliders, sense };
 }
 
 function game(guests = 2) {
@@ -68,8 +68,7 @@ describe('the villain\'s props on every screen', () => {
     const d = g.host.devices;
     d.mine(V(1, 0, 1));
     d.tripwire(V(2, 0, 0), V(2, 0, 3));
-    d.claymore(V(3, 0, 0), V(0, 0, 1));
-    d.snare(V(4, 0, 0), V(4, 0, 3));
+    d.jammer(V(4, 0, 0), 0.7);
     d.beacon(V(5, 0, 0));
     d.charge(V(6, 0, 0), 'satchel', 0);
     d.tube(V(7, 0, 0), 1.2);
@@ -80,7 +79,7 @@ describe('the villain\'s props on every screen', () => {
       expect(wire.end.toArray()).toEqual([2, 0, 3]);
       expect(wire.wire).not.toBeNull();
       expect(wire.model!.visible).toBe(true);
-      expect(guest.devices.live.find(x => x.kind === 'claymore')!.facing.z).toBe(1);
+      expect(guest.devices.live.find(x => x.kind === 'jammer')!.model!.rotation.y).toBeCloseTo(0.7);
       expect(guest.devices.live.find(x => x.kind === 'tube')!.model!.rotation.y).toBeCloseTo(1.2);
     }
     g.dispose();
@@ -141,22 +140,16 @@ describe('the villain\'s props on every screen', () => {
     g.dispose();
   });
 
-  it('springs a snare on a running guest: the stop is felt on their screen, the hurt is the host\'s', () => {
+  it('pays the guest who shot the trap, on their own screen and nobody else\'s', () => {
     const g = game();
-    g.host.devices.snare(V(0, 0, -2), V(0, 0, 2));
+    g.host.devices.mine(V(0, 0, 0));
+    const paid: string[] = [];
+    g.sides.forEach((s, i) => s.ctx.events.on('commander:defused', e => { if (e.by === null) paid.push(`${i}:${e.kind}`); }));
     g.step();
-    const [a, b] = g.guests as [typeof g.host, typeof g.host];
-    a.player.velocity.set(12, 0, 0);
-    // The host reads each guest's speed from their pose.
-    const remote = [...(g.hw as unknown as { w: { session: { remotes: Map<string, { buffer: { sample(): unknown } }> } } }).w.session.remotes.values()][0]!;
-    remote.buffer.sample = () => ({ velocity: [12, 0, 0], yaw: 0 });
-    g.bodies[0]!.position.set(0.1, 0, 0);
+    g.bodies[0]!.position.set(0, 0, -8);
+    g.guests[0]!.devices.onShot(V(0, 1.6, -8), V(0, 0.15 - 1.6, 8).normalize());
     g.step(); g.step();
-    expect(a.player.push).toHaveBeenCalledOnce();
-    expect(a.player.takeDamage).toHaveBeenCalledWith(expect.objectContaining({ source: 'snare' }));
-    expect(b.player.push).not.toHaveBeenCalled();
-    expect(g.host.hurts).toHaveLength(0);
-    for (const s of g.sides) expect(s.devices.live).toHaveLength(0);
+    expect(paid).toEqual(['1:mine']);
     g.dispose();
   });
 
@@ -175,16 +168,12 @@ describe('the villain\'s props on every screen', () => {
 
   it('drops a shutter on every screen as a real collider, and a blast takes it down for all', () => {
     const g = game();
-    expect(g.host.barricades.drop(1)).toBe(1);
+    expect(g.host.barricades.seal(g.host.doors.slice(0, 1), 0)).toBe(1);
     g.step();
     for (const guest of g.guests) {
       expect(guest.barricades.count).toBe(1);
       expect(guest.colliders.size).toBe(1);
     }
-    // Never on a player standing in the doorway: guest 1 is in the other one.
-    g.bodies[0]!.position.set(-10, 0, 1);
-    g.step();
-    expect(g.host.barricades.drop(1)).toBe(0);
     // Two blasts on the host (one of them a guest's) bring it down, on every screen.
     g.guests[0]!.barricades.onBlast(V(10, 1, 0), 4);
     expect(g.guests[0]!.barricades.count).toBe(1);
@@ -215,7 +204,7 @@ describe('the villain\'s props on every screen', () => {
     const mine = d.mine(V(1, 0, 1));
     d.tripwire(V(2, 0, 0), V(2, 0, 3));
     d.trigger(mine, 99);
-    g.host.barricades.drop(1);
+    g.host.barricades.seal(g.host.doors.slice(0, 1), 0);
     g.host.smoke.pop(V(3, 0, 3));
     g.step();
     // The guest's page reloads: nothing of his stands there, and one stale device does.

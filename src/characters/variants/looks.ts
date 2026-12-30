@@ -7,13 +7,14 @@
 import type { ArchetypeDef } from '../archetypes';
 import { HumanoidBone as B } from '../rig';
 
-export type VariantFamily = 'trooper' | 'gunner' | 'brute' | 'rocketeer';
+export type VariantFamily = 'trooper' | 'gunner' | 'brute' | 'rocketeer' | 'sniper';
 export type VariantId =
   | 'rifleman' | 'heavyRifleman' | 'machineGunner' | 'lightGrenadier' | 'runner'
   | 'pump' | 'doubleBarrel' | 'slugGunner' | 'drumGunner'
   | 'minigunner' | 'gunShieldBrute' | 'cannonBrute'
   | 'rocketMan' | 'heavyGrenadier' | 'smokeMan' | 'flasher'
-  | 'combatMedic' | 'ultraGrenadier' | 'ultraCannon';
+  | 'combatMedic' | 'ultraGrenadier' | 'ultraCannon'
+  | 'sniperSpotter' | 'deadeye' | 'heavySniper';
 
 export interface Worn { readonly model: string; readonly bone: number }
 
@@ -43,6 +44,13 @@ const HEAVY: readonly Worn[] = [
 
 const BOMB: readonly Worn[] = [
   on(B.chest, 'bombPlate'), on(B.upperArmL, 'bombShoulderL'), on(B.upperArmR, 'bombShoulderR'), on(B.thighL, 'bombThighL'), on(B.thighR, 'bombThighR'),
+];
+
+const SPOTTER: readonly Worn[] = [
+  on(B.chest, 'spotterChest'), on(B.chest, 'spotterPack'),
+  on(B.upperArmL, 'spotterShoulderL'), on(B.upperArmR, 'spotterShoulderR'),
+  on(B.thighL, 'spotterThighL'), on(B.thighR, 'spotterThighR'),
+  on(B.shinL, 'spotterShinL'), on(B.shinR, 'spotterShinR'),
 ];
 
 export const VARIANTS: Record<VariantId, VariantLook> = {
@@ -76,6 +84,14 @@ export const VARIANTS: Record<VariantId, VariantLook> = {
   // One man with either of two guns. His suit is his body; the plates over it are his armour.
   ultraGrenadier: { name: 'Ultra Heavy Grenadier', family: 'rocketeer', body: 'bombSuit', gun: 'drumLauncher', head: null, stance: 'rifle', worn: BOMB },
   ultraCannon: { name: 'Ultra Heavy Grenadier', family: 'rocketeer', body: 'bombSuit', gun: 'bruteCannon', head: null, stance: 'heavy', worn: BOMB },
+  // The sniper's colours, not the troopers': olive drab with a violet eye. One big shape: the periscope and its tripod on his back.
+  sniperSpotter: { name: 'Spotter', family: 'trooper', body: 'spotterBody', gun: 'spotterRifle', head: 'spotterHelmet', stance: 'rifle', worn: SPOTTER },
+  // The two snipers of the round modes. The rag suit is the missions' and the Crucible's (owner: "the ghillie look is meh").
+  deadeye: { name: 'Deadeye', family: 'sniper', body: 'deadeyeBody', gun: 'deadeyeRifle', head: null, stance: 'rifle', worn: [] },
+  heavySniper: {
+    name: 'Heavy Sniper', family: 'sniper', body: 'heavySniperBody', gun: 'bigRifle', head: 'cyclopsHelmet', stance: 'rifle',
+    worn: [on(B.chest, 'bigRounds'), on(B.chest, 'recoilPlate'), on(B.upperArmR, 'recoilShoulder')],
+  },
 };
 
 /** In a fixed order: a co-op guest is told a place in this list. Append, never insert. */
@@ -96,7 +112,7 @@ export function rankLook(id: VariantId, rank: RankLook, helmeted: boolean, roll:
   // Two or three shells among the ordinary troopers, so a squad is not one man four times.
   const shell = plain ? (roll < 0.5 ? 'trooperHelmet' : roll < 0.78 ? 'plainHelmet' : 'coveredHelmet') : v.head;
   // A medic is a medic, whatever his rank: nothing goes over his marks.
-  if (id === 'combatMedic') return { body: v.body, head: v.head, extra: [] };
+  if (id === 'combatMedic' || id === 'sniperSpotter' || v.family === 'sniper') return { body: v.body, head: v.head, extra: [] };
   if (plain && lead) return { body: v.body, head: helmeted ? 'leadHelmet' : 'leadCap', extra: rank === 'veteran' ? [on(B.chest, 'vetChest'), on(B.hips, 'vetHips')] : [] };
   if (rank === 'conscript' && plain) return { body: 'trooperLight', head: helmeted ? shell : roll < 0.6 ? 'patrolCap' : null, extra: [] };
   if (rank === 'veteran' && v.family === 'trooper' && id !== 'runner') {

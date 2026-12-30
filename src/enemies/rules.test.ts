@@ -13,6 +13,7 @@ import {
   COUNT_LIMIT, DEFAULT_RULES, EVERY_LIMIT, ROSTER, RULE_LIMITS, SWARM_IDS, WAVE_LIMIT, bossesFor, cloneRules, diffRules, firstEnemyWave,
   TALLOW_IDS, isCustom, juggernautCount, rosterFor, rulesEqual, sanitizeRules, snap, type CrucibleRules, type NumberRule,
 } from './rules';
+import { withSpotters } from './outpost/variants/roster';
 import { MAX_ALIVE, Waves, composeWave, isBossWave, isJuggernautWave, isTitanWave } from './waves';
 
 // --- The wave logic as it was, copied before the rules went in. Do not edit. ------------------------------------------
@@ -182,7 +183,8 @@ class OldWaves {
     const { ctx, manager } = this;
     this.wave = wave;
     manager.setWave(wave);
-    this.queue = oldComposeWave(wave);
+    // The one change since: every sniper brings a Spotter (owner, 2026-12-27).
+    this.queue = oldComposeWave(wave).map(squad => [...withSpotters(squad)]);
     this.queueCursor = 0;
     this.spawnClock = 0.4;
     const boss = oldIsBossWave(wave);

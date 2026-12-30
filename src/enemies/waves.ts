@@ -10,6 +10,7 @@ import { clamp, randInt } from '../core/math';
 import { crucibleRules } from '../contracts/crucible';
 import type { EnemyManager } from './EnemyManager';
 import { ENEMIES } from './data';
+import { withSpotters } from './outpost/variants/roster';
 import { DEFAULT_RULES, ROSTER, bossesFor, juggernautWave, rosterFor, titanWave, type CrucibleRules, type RosterEntry } from './rules';
 
 /** The manager's hard cap, for every contract. The rules' `maxAlive` can only hold the feed below it. */
@@ -234,7 +235,8 @@ export class Waves implements WaveSystem {
     const { ctx, manager } = this;
     this.wave = wave;
     manager.setWave(wave);
-    this.queue = this.composeFor(wave);
+    // On top of the wave's count: a sniper's Spotter is his armour, not one of the crowd.
+    this.queue = this.composeFor(wave).map(squad => [...withSpotters(squad)]);
     this.queueCursor = 0;
     this.spawnClock = 0.4;
     // Popped from the end: Juggernauts land in turn, and a Titan, whose death clears the field, comes alone.

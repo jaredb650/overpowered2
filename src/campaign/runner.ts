@@ -12,6 +12,7 @@
  */
 import type { ModId, WeaponId } from '../core/gameplay';
 import type { Line } from '../enemies/commander/lines';
+import { withSpotters } from '../enemies/outpost/variants/roster';
 import { arm, type Watch, type WatchFacts } from './watch';
 import type { Beat, Cue, Loadout, Mark, Mission, MissionHost, ObjectiveState, RadioReplies, Script, Step, Subject, Zone } from './types';
 
@@ -498,11 +499,14 @@ export class MissionRunner implements WatchFacts {
         });
         return;
       }
-      case 'squad':
+      case 'squad': {
         if (step.ensure && this.spawned(step.tag) > 0) return;
-        this.book(step.tag, step.men.length);
-        host.squad(step, this.mark(step.at));
+        // A sniper is never alone: whoever wrote the squad need not think of his Spotter.
+        const men = withSpotters(step.men);
+        this.book(step.tag, men.length);
+        host.squad(men === step.men ? step : { ...step, men }, this.mark(step.at));
         return;
+      }
       case 'release':
         host.release(step.tag);
         return;
