@@ -1,7 +1,7 @@
 # The Commander's new lines (Endless Humans, rounds 1 to 10)
 
-Working script, started 2026-12-27. Nothing here is recorded or in the game yet. The owner approves lines; nobody records before
-the tone is agreed.
+Every approved line below is recorded and in the game, live since 2026-12-27. The words are in `src/enemies/commander/said.ts` and show
+on screen as he speaks. New lines still need the owner's approval before anybody records them.
 
 ## Who he is
 
@@ -220,6 +220,17 @@ wants the player to leave so he can stop filling in forms, and he is terrified o
 **Rules these lines set for the build**
 - The ambush doors open as soon as anyone in the room dies.
 - The whispered part of the fake left attack is written out in the talk box, and a squad really does come from the right.
+
+## Approved, batch 5 (2026-12-30)
+
+**Intercepted orders**
+- *(running, on a map with no doors to shut)* He won't stand still. Get the cloakers in there. / Cloakers moving.
+- *(air support)* He's calling planes again. Jam his radio. / On it, sir.
+
+## Still in his old words
+
+- His orders to squads in the middle of a fight (`ORDERS` in `src/enemies/commander/lines.ts`). The owner wants new ones (2026-12-30).
+- His two last words when he dies (`DEAD` in the same file).
 
 ## Rejected, and why
 

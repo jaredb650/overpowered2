@@ -131,7 +131,7 @@ Test: `office.test.ts`. In the real game: `tools/scripts/office-mortar.mjs`.
 
 Section 22: in endless he is always there, directing the men, and they obey. Every 12 to 18 s `RadioOrders` picks the squad doing least, chooses from what the player is doing (still: frag, flash; running: cut-off; holding a prisoner: flank; few men left: rush), and asks `squad.obey`. That prices the drill at nothing and replans. If the plan does not contain the drill he tries his next choice, so **he is never heard ordering something his men cannot do.** The line goes through `commander:bark`, the squad's leader answers on the feed when it starts, and `commander:order` and `commander:obeyed` say so. `{squad}` is a new slot, and `cmd.order.<drill>.<key>` the new lines. A mission writes his words itself, so none of this runs under `MISSION_ID`. Radio silence stops it too. He is also silent while he is in the suit or dead. When his line
 before the round was "expect us on your left" (`said.ts` `FEINT`), the first order is a flank round the player's right, so the lie is one he tells
-the player and never one the radio tells. **These orders still use his old words;** the owner has not reviewed them.
+the player and never one the radio tells. **These orders still use his old words;** the owner has asked for new ones.
 
 ## Outpost Defense: the radio
 
@@ -245,8 +245,7 @@ Measured 2026-12-27, Linux machine: rounds 7 and 10 on the Kill House by a bot a
 ## Known limitations
 
 - **Nobody has played this.** Every number is a guess from bots.
-- **His mid-fight orders are in his old words.**
-- **Two orders were written by the agent**, not the owner: `order.radio` and `order.cloakers`.
+- **His mid-fight orders and his two last words are in his old words.** The owner wants new orders (2026-12-30).
 - **Blasts that chain lose their cause**, so such a hit is not counted as his.
 
 ## Co-op

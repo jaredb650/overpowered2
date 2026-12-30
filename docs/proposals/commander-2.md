@@ -152,9 +152,9 @@ Playing dead. The wired screaming casualty. The bait squad. False radio calls. T
 with lasers on a door. Men under foil. Anything chosen by "the door you use most". The announcement, trick, gloat and door lines, with
 their recordings.
 
-## 12. Two orders the owner has not seen
+## 12. Two orders written by the agent
 
-Two orders had no approved line. Written and recorded by the agent, to be shown to the owner:
+Two orders had no line. Written and recorded by the agent; the owner approved both on 2026-12-30:
 
 - `order.radio` (call-in jammer): "He's calling planes again. Jam his radio." / "On it, sir."
 - `order.cloakers` (Kill House, where no doors shut): "He won't stand still. Get the cloakers in there." / "Cloakers moving."
