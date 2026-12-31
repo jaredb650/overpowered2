@@ -40,7 +40,7 @@ import { clamp, rand } from '../../core/math';
 import { MOVE } from '../../player/tuning';
 import type { Combat } from '../Combat';
 import { extraDamage } from '../../progression/implants';
-import { KICK_DEFS, type Cue } from '../viewmodels/kicks';
+import { KICK_CAMS, KICK_DEFS, type Cue } from '../viewmodels/kicks';
 import { MeleeShow } from './show';
 import { KickFlight } from './kickFlight';
 import { confirmKickKill } from './kickKill';
@@ -628,7 +628,8 @@ export class Kick {
         this.mode = follow;
         this.duration = k.duration;
         // Keep movement input from walking out of the juggle. The back kick releases this plant into a slide.
-        this.lunge(flat.x, flat.z, 0, k.impactAt, 0);
+        if (follow === 'spinningBackKick') this.plantForSpin(flat);
+        else this.lunge(flat.x, flat.z, 0, k.impactAt, 0);
         c.viewmodel.kick?.(follow, k.duration);
         this.cue(follow, 'start');
         return follow;
@@ -883,7 +884,7 @@ export class Kick {
       if (fwdIn > 0 && this.links >= CHAIN.spinFrom && this.findLaneTarget(flat, S.reach, 0.86)) {
         this.mode = 'spinningBackKick';
         this.duration = S.duration;
-        this.lunge(flat.x, flat.z, 0, S.impactAt, 0);
+        this.plantForSpin(flat);
         this.ctx.viewmodel.kick?.('spinningBackKick', S.duration);
         this.cue('spinningBackKick', 'start');
         return 'spinningBackKick';
@@ -1239,6 +1240,8 @@ export class Kick {
     this.kickSide = dir;
     this.duration = TORNADO.duration;
     c.viewmodel.kick?.(move, TORNADO.duration);
+    // The boot goes where he is: from the top of a jump his chest is well under head height.
+    this.aimLegs(this.findLaneTarget(flat, TORNADO.reach + 1.5, 0.2));
     // Dramatic aerial spin whip camera roll & yaw snap.
     this.cue(move, 'start');
 
@@ -1660,6 +1663,38 @@ export class Kick {
     this.setFlat(dx, dz, want);
   }
 
+  /** The middle of the man the spinning back kick is for: the one the chain just hit, wherever gore has him, else one in the lane. */
+  private spinTarget(flat: THREE.Vector3): THREE.Vector3 | null {
+    const k = SPINNING_BACK_KICK;
+    const p = this.ctx.player.position;
+    const man = this.linkMan;
+    if (man?.alive) {
+      const gore = this.ctx.gore as unknown as GoreGroundQuery & { centerOf?(c: CharacterInstance, out: THREE.Vector3): boolean };
+      if (!gore?.downed?.(man.char) || !gore.centerOf?.(man.char, this.hips)) this.hips.copy(man.center);
+      const dx = this.hips.x - p.x;
+      const dz = this.hips.z - p.z;
+      const ahead = dx * flat.x + dz * flat.z;
+      if (ahead > -0.3 && ahead < k.slideDistance + k.stopShort && Math.abs(dx * flat.z - dz * flat.x) < 1) return this.hips;
+    }
+    const target = this.findLaneTarget(flat, k.slideDistance + k.stopShort, 0.85);
+    return target ? (this.inAir(target) ? this.hips : target.center) : null;
+  }
+
+  /** The turn of the spinning back kick: planted, or stepped back out of a man too close for the leg (`stopShort`). */
+  private plantForSpin(flat: THREE.Vector3): void {
+    const k = SPINNING_BACK_KICK;
+    const at = this.spinTarget(flat);
+    if (at) {
+      const p = this.ctx.player.position;
+      const near = k.stopShort - ((at.x - p.x) * flat.x + (at.z - p.z) * flat.z);
+      if (near > 0.05) {
+        this.lunge(-flat.x, -flat.z, Math.min(near, k.backStep) / k.slideAt, k.slideAt, 0);
+        return;
+      }
+    }
+    this.lunge(flat.x, flat.z, 0, k.impactAt, 0);
+  }
+
   /** Commit along the look at the end of the turn. Only shorten the step for a body directly in the way. */
   private slideIntoBackKick(): void {
     const k = SPINNING_BACK_KICK;
@@ -1667,16 +1702,16 @@ export class Kick {
     const left = k.impactAt - this.timer;
     if (!p.grounded || left <= 0) return;
     const dir = this.computeFlatForward();
-    const target = this.findLaneTarget(dir, k.slideDistance + k.stopShort, 0.85);
+    const at = this.spinTarget(dir);
     let distance: number = k.slideDistance;
-    if (target) {
-      const at = this.inAir(target) ? this.hips : target.center;
+    if (at) {
       const depth = (at.x - p.position.x) * dir.x + (at.z - p.position.z) * dir.z;
-      distance = clamp(depth - k.stopShort, 0, distance);
+      distance = clamp(depth - k.stopShort, -k.slideDistance, distance);
     }
     // Bound the speed even if a long frame skipped much of the slide.
-    const speed = Math.min(distance / left, k.slideDistance / (k.impactAt - k.slideAt));
-    this.lunge(dir.x, dir.z, speed, left, 0);
+    const speed = Math.min(Math.abs(distance) / left, k.slideDistance / (k.impactAt - k.slideAt));
+    const way = distance < 0 ? -1 : 1;
+    this.lunge(dir.x * way, dir.z * way, speed, left, 0);
   }
 
   /** A lunge on the player's dash state (`kickLunge`), or, on a stand-in player, the velocity set once. */
@@ -2764,6 +2799,10 @@ export class Kick {
    * what was struck (a machine, a shield, a wall) are played by the strike code, not here.
    */
   private cue(move: KickMove, event: 'start' | 'tick' | 'hit' | 'kill' | 'miss'): void {
+    if (event === 'start') {
+      const cam = KICK_CAMS[move];
+      if (cam) this.ctx.camera.path?.(cam);
+    }
     const cues = KICK_DEFS[move].cues;
     for (let i = 0; i < cues.length; i++) {
       const q = cues[i]!;

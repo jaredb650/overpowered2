@@ -19,6 +19,16 @@ export const ROUTES = {
   crowd: { men: [[0, 4.3], [-2.6, 3.2], [2.0, 3.6]], steps: [[null], ['left', 0.1], ['right', 0.1]], still: true },
   knee: { men: [[0, 4.4]], steps: [['back'], ['jump', 0.14], ['back', 0.30]] },
   kneeBlade: { men: [[0, 4.4]], weapon: 'sword', steps: [['back'], ['jump', 0.14], ['back', 0.30]] },
+  // One kick at a man, for looking at it (CHAIN_CLEAN=1 hides the lab's and the game's overlays).
+  oneSparta: { men: [[0, 4.2]], steps: [[null]] },
+  oneSide: { men: [[0, 3.6]], steps: [['forward']] },
+  oneKnee: { men: [[0, 4.2]], steps: [['back']] },
+  oneDive: { men: [[0, 1.8]], steps: [['jump'], [null, 0.15]] },
+  oneFlySide: { men: [[0, 0]], steps: [['jump'], ['forward', 0.15]] },
+  oneRound: { men: [[0, 4.1]], steps: [['left']] },
+  oneTornado: { men: [[0, 3.6]], steps: [['jump'], ['left', 0.12]] },
+  oneAxe: { men: [[0, 4.4]], steps: [['back'], ['back', 0.10]] },
+  oneSpin: { men: [[0, 4.4]], steps: [['back'], ['back', 0.10], ['forward', 0.10]] },
   kneeSolo: { men: [[0, 4.4]], steps: [['jump'], ['back', 0.2]] },
 };
 
@@ -70,7 +80,7 @@ export function drive({ steps, still }) {
     while (dyaw > Math.PI) dyaw -= 2 * Math.PI;
     while (dyaw < -Math.PI) dyaw += 2 * Math.PI;
     P.yaw += dyaw * 0.14;
-    P.pitch += (Math.max(-0.4, Math.min(0.3, Math.atan2(dy, flat) - 0.06)) - P.pitch) * 0.14;
+    P.pitch += (Math.max(-0.55, Math.min(0.3, Math.atan2(dy, flat) - 0.06)) - P.pitch) * 0.14;
   };
   requestAnimationFrame(step);
 }
@@ -92,6 +102,13 @@ export default async function kickChain(page, h) {
   }
   await pg.ev(men => { window.pg.put(0, 6, -0.08); for (const [x, z] of men) window.kp.man(x, z); }, route.men);
   await h.sleep(3000);
+  if (process.env.CHAIN_CLEAN) {
+    await pg.ev(() => {
+      const s = document.createElement('style');
+      s.textContent = 'body > *:not(canvas) { opacity: 0 !important; } canvas { opacity: 1 !important; }';
+      document.head.appendChild(s);
+    });
+  }
   await pg.ev(() => window.kp.mark());
   await page.evaluate(drive, route);
   if (!process.env.CHAIN_MEASURE) return { name };

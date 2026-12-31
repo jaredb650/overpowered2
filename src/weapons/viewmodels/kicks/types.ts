@@ -83,11 +83,11 @@ export interface Cue {
 }
 
 /** What kind of strike a move is, for the laws (5.2). A `step` is held only to laws 6, 8 and 9; a `stomp` to none. */
-export type LawKind = 'thrust' | 'swing' | 'axe' | 'knee' | 'stomp' | 'step';
+export type LawKind = 'thrust' | 'swing' | 'knee' | 'stomp' | 'step';
 
 /**
  * The part that strikes (5.1, law 4). `sole`, `heel` and `blade` are measured by the sole's normal (in each the sole faces
- * the target). The straight-leg axe kick strikes with the back of the heel, opposite the toes.
+ * the target).
  * Measure `instep` by the top of the foot and `knee` by the thigh's line through the knee.
  */
 export type StrikeFace = 'sole' | 'heel' | 'blade' | 'instep' | 'knee';
@@ -109,10 +109,10 @@ export interface LawSpec {
    */
   readonly camYaw?: number;
   /**
-   * A swing whose knee gets there first and whose lower leg then whips round it (the roundhouse, the tornado): law 4's lead is
-   * read in the last fifth of the stroke, not its second half.
+   * Made by hand against its films (the keyed kicks, `keyed.ts`, and the grounded knee): held to laws 5 (on the picture), 6, 8 and 9 and to `keyed.test.ts`, not to the
+   * strokes' marks (fold, hold, extension, lead, load, line), which describe a leg driven down one straight stroke.
    */
-  readonly whips?: boolean;
+  readonly keyed?: boolean;
   /** Law 1 is read on this leg when the chamber the player sees is not the striking leg's; default `leg`. */
   readonly chamberLeg?: 'L' | 'R';
   /**
@@ -134,7 +134,15 @@ export interface LawSpec {
   };
 }
 
+/**
+ * The view with the body behind a kick: `[seconds, pitch, yaw, roll, height]`, degrees (pitch + up, yaw + left, roll + leans left)
+ * and centimetres, joined by one smooth curve from rest to rest (`CameraRig.path`). A yaw may end on a whole turn.
+ */
+export type CamKey = readonly [t: number, pitch: number, yaw: number, roll: number, height: number];
+
 export interface KickDef {
+  /** The view's own path through the move. Its cues may still jolt it on the hit. */
+  readonly cam?: readonly CamKey[];
   readonly anim: KickAnim;
   /** `view`: posed in view space. `body`: the same axes turned against the look's pitch (the slide's frame). */
   readonly space: 'view' | 'body';

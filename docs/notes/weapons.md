@@ -60,6 +60,8 @@ Punches and kicks stay separate (the owner's call). Numbers `CHAIN` in `melee/ki
 - **Next man.** A chained Sparta kick or roundhouse with nobody in reach steps up to 5.2 m to the next man, to where the boot
   goes.
 - **Spinning back kick** on W from the third link, with a man in the lane; after the axe kick as before.
+- **The ground knee throws him 2.2 m/s away as he goes up** (was 0.6, with a topple): his boot swung through the player's eye. The axe
+  still reaches him. **The spinning back kick steps back** out of a man nearer than a leg's length (`stopShort` 1.45 m) while it turns.
 - **No spring off a man popped up** by the ground knee or a lift: a jump goes up after him, not over him.
 - **The flying knee.** In a chain: its 150 m/s launch and slow motion, 1.5 s with the katana in hand (F cuts him, see below),
   0.55 s with anything else and no prompt. On its own (source `kneeSolo`): no slow motion, no shockwall, no tracer, thrown at
@@ -122,7 +124,7 @@ the press).
   12 m/s, and never slows the body below its own speed. `reachOf(move)` / `LEG_REACH` are the animators' numbers: the leg
   must be at exactly that reach at `impactAt`. The ground kicks still strike within their `reach` from the eye.
 - **Times** (since 2026-12-31, for a wind-up the eye can see): every hit lands 0.03 to 0.05 s after `chamberEnd`: the Sparta kick
-  0.145 s, back kick 0.14, roundhouse 0.165, dive 0.16, tornado 0.17, dash, tackle and ledge 0.115, vault 0.11, boost 0.125,
+  0.145 s, back kick 0.14, roundhouse 0.17, dive 0.16, tornado 0.175, dash, tackle and ledge 0.115, vault 0.11, boost 0.125,
   ground knee 0.125; sweep 0.11 and wall kick 0.09 unchanged; see `kickData.ts`.
 - **Sweeping kicks strike each man when the boot reaches him** (owner playtest, 2026-12-05: a swept man went down while
   the boot was still in the bottom-left corner). The leg sweep, roundhouse and tornado (`ARC_MOVES`,

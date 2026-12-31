@@ -160,7 +160,8 @@ export const FLYING_SIDE_KICK = {
   force: 380,
   hitStop: 0.085,
   killStop: 0.11,
-  shake: 0.6,
+  // Soft: the shake's roll is random, and in the air over him it tipped the horizon against the kick's own lean.
+  shake: 0.24,
 } as const;
 
 /**
@@ -278,10 +279,10 @@ export const LEG_SWEEP = {
 } as const;
 
 export const ROUNDHOUSE = {
-  duration: 0.50,
+  duration: 0.52,
   /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
-  chamberEnd: 0.12,
-  impactAt: 0.165,
+  chamberEnd: 0.13,
+  impactAt: 0.17,
   liveEnd: 0.27,
   cooldown: 0.04,
   stepSide: 4.2,
@@ -298,8 +299,8 @@ export const ROUNDHOUSE = {
 export const TORNADO = {
   duration: 0.58,
   /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
-  chamberEnd: 0.13,
-  impactAt: 0.17,
+  chamberEnd: 0.135,
+  impactAt: 0.175,
   liveEnd: 0.36,
   cooldown: 0.06,
   /** Aerial hang/lift on launch (m/s). */
@@ -596,7 +597,7 @@ export const GROUND_KNEE = {
   hitStop: 0.08,
   killStop: 0.1,
   kickScale: 1.4,
-  throw: { away: 0.6, up: 6.0, topple: 0.6 } as KickThrow,
+  throw: { away: 2.2, up: 6.0, topple: 0 } as KickThrow,
   heavy: false,
   /** After a hit the axe kick opens immediately, the push and roundhouse at `earlyFrom`. All close at `earlyUntil`. */
   earlyFrom: 0.12,
@@ -614,7 +615,9 @@ export const AXE_KICK = {
 export const SPINNING_BACK_KICK = {
   duration: 0.64, chamberEnd: 0.29, impactAt: 0.34, liveEnd: 0.415, cooldown: 0.11,
   // Plant through the turn, then glide straight into the extension, leaving room for a close target.
-  slideAt: 0.20, slideDistance: 0.8, stopShort: 0.46,
+  // `stopShort` is a leg's length from his middle to yours: nearer, the turn is stepped back out of him (`backStep` at most), or
+  // the view is inside him as the heel lands (Astra's review, 2026-12-31).
+  slideAt: 0.20, slideDistance: 0.8, stopShort: 1.45, backStep: 1.3,
   reach: 3.8, halfWidth: 0.25, verticalReach: 1.42,
   damage: 100, force: 370, hitStop: 0.085, killStop: 0.1, shake: 0.64,
   // Keep the lift so the target clears the boot, even at the slower forward speed.

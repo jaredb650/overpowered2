@@ -6,6 +6,7 @@
  * signature means updating every caller.
  */
 import type * as THREE from 'three';
+import type { Track } from './track';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { EventBus } from './events';
 import type { GameTime } from './time';
@@ -1877,6 +1878,11 @@ export interface CameraRig extends GameSystem {
    * remaining time. The player's aim stays independent.
    */
   turn?(pitch: number, yaw: number, seconds: number, yawMode?: 'spin', peakAt?: number): void;
+  /**
+   * Follows a path of [pitch, yaw, roll (radians), height (metres)] on the player's clock, on top of the look, to its end. One at
+   * a time: a new one takes over from wherever the last had the view. `mirror` -1 flips yaw and roll.
+   */
+  path?(track: Track, mirror?: 1 | -1): void;
   /** Continuous FOV override for scopes; null restores it. */
   setZoom(fov: number | null): void;
   /**

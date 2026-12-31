@@ -10,6 +10,7 @@
  * Shake and kicks run on real time so a hit-stop freeze still jolts. Bob and speed FOV follow player time.
  */
 import * as THREE from 'three';
+import { sampleTrack, trackEnd, type Track } from '../core/track';
 import type { CameraRig, Ctx, SeatView } from '../core/contracts';
 import { clamp, damp, lerp, rand, smoothstep, TAU } from '../core/math';
 import { adsZoomFov, focusArms } from '../weapons/adsZoom';
@@ -33,6 +34,8 @@ export function spinYaw(yaw: number, elapsed: number, peakAt: number, duration: 
   const t = clamp((elapsed - peakAt) / (duration - peakAt));
   return lerp(yaw, Math.sign(yaw) * TAU, snap(t));
 }
+/** Seconds a path cut short by another takes to let the view go. */
+const PATH_LET_GO = 0.14;
 const DEG = Math.PI / 180;
 const UP = new THREE.Vector3();
 const FORWARD = new THREE.Vector3();
@@ -66,6 +69,13 @@ export class CameraRigSystem implements CameraRig {
   private liftY = 0;
   /** Additive, view-only turns on the player clock. */
   private turns = Array.from({ length: 4 }, () => ({ pitch: 0, yaw: 0, left: 0, duration: 1, spin: false, peakAt: 1 }));
+  /** A move's own path for the view (`path`), and what the one before it left, let go over `PATH_LET_GO`. */
+  private track: Track | null = null;
+  private trackT = 0;
+  private trackSide: 1 | -1 = 1;
+  private readonly trackV = new Float64Array(4);
+  private readonly trackLeft = new Float64Array(4);
+  private trackLeftT = 1;
   private turnP = 0;
   private turnY = 0;
 
@@ -202,6 +212,35 @@ export class CameraRigSystem implements CameraRig {
     slot.peakAt = slot.spin ? clamp(peakAt, 1e-3, slot.duration) : slot.duration;
   }
 
+  path(track: Track, mirror: 1 | -1 = 1): void {
+    this.trackLeft.set(this.trackV);
+    // The short way back from part of a full turn.
+    this.trackLeft[1] = Math.atan2(Math.sin(this.trackV[1]!), Math.cos(this.trackV[1]!));
+    this.trackLeftT = 0;
+    this.track = track;
+    this.trackSide = mirror;
+    this.trackT = 0;
+  }
+
+  private stepPath(dt: number): void {
+    const v = this.trackV;
+    if (this.track) {
+      this.trackT += dt;
+      if (this.trackT >= trackEnd(this.track)) this.track = null;
+      else {
+        sampleTrack(this.track, this.trackT, v);
+        v[1]! *= this.trackSide;
+        v[2]! *= this.trackSide;
+      }
+    }
+    if (!this.track) v.fill(0);
+    if (this.trackLeftT < PATH_LET_GO) {
+      this.trackLeftT += dt;
+      const k = 1 - smoothstep(0, PATH_LET_GO, this.trackLeftT);
+      for (let i = 0; i < 4; i++) v[i]! += this.trackLeft[i]! * k;
+    }
+  }
+
   /** A spin finishes at the original bearing. Remove its offset on that frame. */
   private stepTurns(dt: number): void {
     let p = 0;
@@ -282,7 +321,8 @@ export class CameraRigSystem implements CameraRig {
     springStep(this.kickY, VIEW.kickOmega, VIEW.kickZeta, real);
     springStep(this.kickR, VIEW.kickOmega, VIEW.kickZeta, real);
     springStep(this.dip, VIEW.dipOmega, VIEW.dipZeta, dt);
-    this.liftY = this.stepLifts(dt);
+    this.stepPath(dt);
+    this.liftY = this.stepLifts(dt) + this.trackV[3]!;
     this.stepTurns(dt);
 
     const yaw = player.yaw;
@@ -343,9 +383,9 @@ export class CameraRigSystem implements CameraRig {
         }
       }
       cam.rotation.set(
-        player.pitch + this.kickP.x + this.turnP + this.shakeP + tumble,
-        yaw + this.kickY.x + this.turnY + this.shakeY,
-        this.roll * (player.alive ? motion : 1) + (this.wallRoll + bodyRoll) * motion + this.kickR.x + this.shakeR + tumbleRoll,
+        player.pitch + this.kickP.x + this.turnP + this.trackV[0]! + this.shakeP + tumble,
+        yaw + this.kickY.x + this.turnY + this.trackV[1]! + this.shakeY,
+        this.roll * (player.alive ? motion : 1) + (this.wallRoll + bodyRoll) * motion + this.kickR.x + this.shakeR + this.trackV[2]! + tumbleRoll,
       );
     }
     if (Math.abs(this.fov - cam.fov) > 0.01) {
@@ -426,6 +466,9 @@ export class CameraRigSystem implements CameraRig {
     this.dip.x = this.dip.v = 0;
     for (const t of this.turns) t.left = 0;
     this.turnP = this.turnY = 0;
+    this.track = null;
+    this.trackV.fill(0);
+    this.trackLeftT = PATH_LET_GO;
     this.speedFov = 0;
     this.roll = this.wallRoll = 0;
     this.zoomFov = null;

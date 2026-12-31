@@ -187,13 +187,14 @@ describe('Elites in steel plate', () => {
 });
 
 describe('plan 3.14: the ground knee and the launch after it', () => {
-  it('kickKnee on a standing trooper launches him 8.0 to 8.8 up with under 1.5 flat', () => {
+  it('kickKnee on a standing trooper launches him 8.0 to 8.8 up with about 3 flat, so his boots clear the eye', () => {
     const w = world();
     w.manager.applyDamage(w.spawn(), hit('kickKnee', new THREE.Vector3(0, 1, -0.3), GROUND_KNEE.force));
     const v = w.knocks[0]!.velocity;
     expect(v.y).toBeGreaterThanOrEqual(8.0);
     expect(v.y).toBeLessThanOrEqual(8.8);
-    expect(flat(v)).toBeLessThan(1.5);
+    expect(flat(v)).toBeGreaterThan(2.5);
+    expect(flat(v)).toBeLessThan(3.5);
   });
 
   it('keeps a live target on his feet through repeated lead jabs to the head', () => {

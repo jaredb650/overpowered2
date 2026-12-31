@@ -1102,13 +1102,29 @@ light on it is the sights' white paint, the reflex sight's dot, the laser and th
 **One standard (owner, 2026-12-31: the Sparta and dive kicks looked stubby).** Every kick has a wind-up of at least four frames, a
 whole leg with the thigh in the picture at the hit, about 0.08 s held out in him, and a recovery you can follow.
 
-- *Straight kicks* (`kicks/drive.ts`: Sparta, back, dash, boost, ledge push, vault, dive): the boot goes to 1.32 to 1.46 m ahead,
-  where it stopped at 1.00 to 1.31, with the knee two thirds down the picture. Law marks `HELD_OUT`.
-- *Spinning kicks* (`kicks/whip.ts`: roundhouse, tornado): the knee comes up folded on the kicking side, the shin whips round it
-  in one tilted plane, and the leg lies across the picture at the hit, then goes out the other side. Law 4 reads the lead in the
-  last fifth of the stroke (`LawSpec.whips`), because the knee gets there first.
+- *Keyed kicks* (`kicks/keyed.ts` plays them, `kicks/keys.ts` holds the numbers): Sparta, dive, both side kicks, both roundhouses, both
+  tornados, axe, spinning back kick. Each key says where the knee and the ankle are **on the picture** (percent across and down 1440x900,
+  the knee's metres ahead), which way the thigh goes back to the hip and which way the toes point. One smooth curve runs through the
+  keys (`core/track.ts`: no stop at a key, no overshoot). `cam` is the view's own path for the kick (`KickDef.cam`, degrees and
+  centimetres), played by `CameraRig.path` from the press; it always ends where it began (the spin's on a whole turn).
+  - A hit found up to a frame late is put back on the impact pose (`FRAME`), so the hit-stop freezes on the picture that was meant.
+  - `live`: the straight kicks and the side kicks stay out until they reach him. `aim`, `aimKnee`, `aimRight`, `aimOut`: how the leg
+    follows a man above or below the usual height, and when it lets go.
+  - Written for the right leg; the left roundhouse and tornado are mirrored. `keyed.test.ts` holds them to what was settled below.
+- *Driven kicks* (`kicks/drive.ts`: back, dash, boost, ledge push, vault): the boot goes to 1.32 to 1.46 m ahead, with the knee two
+  thirds down the picture. Law marks `HELD_OUT`.
 - *Slide tackle*: the boot to 1.38 m (was 1.08), the chamber further from the lens.
-- Unchanged: both side kicks, axe, spinning back kick, flying knee, wall kick, leg sweep, stomp. The ledge hook only has its new times.
+- Unchanged: wall kick, leg sweep, stomp. The ledge hook only has its new times. The flying knee only drops right out of the picture.
+
+**What the film reviews settled (Astra 6.3 watching the films at 60 fps, 2026-12-31).** Keep these when you touch a key:
+the roundhouse lands the end of the shin on his chest with the helmet clear above it, laces to the eye and never the tread (the toes
+must tip toward the viewer from the shin's own line, or the boot flips over as the shin goes past square); the wind-up of a side
+kick or the spinning back kick shows a **wedge** between thigh and shin, or it reads as an arm; the boot passes **over** the knee on
+its way out; the Sparta's toe stays below his visor; the axe's knee starts down first and the heel overtakes it; the last 30 ms
+before a straight kick's hit are its longest reach **in depth** (14 to 23 cm): a boot that only slides across the picture there looks as
+if it arrived early. Never change `near` between two keys that are on the picture: the shin flips through the lens in one frame.
+To review: `tools/scripts/kick-sheet.mjs` (empty room) and `kick-chain.mjs` with `CHAIN_CLEAN=1` (`oneSparta`, `oneRound`... on a live
+man), filmed with `tools/sheet.mjs --video`.
 
 Every kick's leg pose is a pure function of its `KickFrame` in `kicks/ground.ts`, `air.ts` or `parkour.ts` (layout above), drawn by
 `legs.ts`, with its camera and sounds as `cues` beside it. The nine laws of a kick (chamber seen, hold, snap, reach at

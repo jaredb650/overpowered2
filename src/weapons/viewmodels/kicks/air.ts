@@ -12,10 +12,11 @@ import {
 } from '../../melee/kickData';
 import { bend, DRIVES, HELD_OUT, driveAnim, ease as smooth } from './drive';
 import { SHIN, THIGH, along, clamp01, kneeOf, lerp3, mix, setLeg } from './solve';
-import { WHIPS, whipAnim } from './whip';
+import { keyedAnim } from './keyed';
+import {
+  DIVE_CAM, DIVE_KEYS, DIVE_LAG, DIVE_LEAD, FLY_SIDE_CAM, FLY_SIDE_KEYS, FLY_SIDE_TUCK, TORNADO_CAM, TORNADO_KEYS, TORNADO_LEAD, mirrored,
+} from './keys';
 import type { Cue, KickAnim, KickDef, KickDefs, KickFrame, KickOut, LegPose } from './types';
-
-export { SIDE_TIMES } from './drive';
 
 export type AirMove = 'diveKick' | 'flyingSideKick' | 'flyingKnee' | 'tornadoL' | 'tornadoR' | 'boostKick' | 'springOff';
 
@@ -39,8 +40,6 @@ const KNEE_LINE_LEN = Math.hypot(-0.11, 0.70, -0.70);
 const KNEE_LINE = [-0.11 / KNEE_LINE_LEN, 0.70 / KNEE_LINE_LEN, -0.70 / KNEE_LINE_LEN] as const;
 
 export const POSES = {
-  diveKick: DRIVES.diveKick,
-  sideKick: DRIVES.flyingSideKick,
   /**
    * 7.11 Flying knee (switch knee, docs/proposals/flying-knee-sheet.md, slowed 2026-12-06): left lead knee rises first, then
    * the switch, the right knee driving higher along KNEE_LINE with its shin tilted 46 deg out to the right so the calf faces
@@ -61,16 +60,6 @@ export const POSES = {
     lLow: { knee: [-0.22, -0.27, -0.50], hip: [-0.17, -0.48, -0.08], shin: [0.04, -0.64, -0.77], toe: [0.03, -0.25, -0.97] },
     lGone: { knee: [-0.24, -0.56, -0.36], hip: [-0.17, -0.52, 0.10], shin: [0.03, -0.80, -0.60], toe: [0.03, -0.35, -0.94] },
   },
-  /**
-   * 7.12 Tornado kick (written for tornadoL: right leg strikes right -> left; tornadoR mirrors X):
-   * Left knee flashes up first as the body spins, then the right leg whips in a single tilted plane across head height.
-   */
-  tornado: {
-    // Other leg (left for tornadoL): flashes up clearly through lower-left of picture 0..0.09 as the body spins.
-    turnHip: [-0.18, -0.44, 0.02],
-    turnRest: [-0.24, -0.92, 0.08],
-    turnPeak: [-0.18, -0.34, -0.48],
-  },
   boostKick: DRIVES.boostKick,
 } as const;
 
@@ -86,6 +75,10 @@ const _line = new THREE.Vector3();
 const _v0 = new THREE.Vector3();
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
+
+const newLeg = (): LegPose => ({
+  hip: new THREE.Vector3(), ankle: new THREE.Vector3(), pole: new THREE.Vector3(0, 1, 0), toe: new THREE.Vector3(0, 0, -1), visible: false,
+});
 
 const easeOutCubic = (t: number): number => {
   const c = clamp01(t);
@@ -176,7 +169,7 @@ export const KNEE_TIMES = {
   lateHold: 0.048,
   /** The drop: back down the knee's line until it is `dropDown` % down the picture (out of it), by `dropEnd`; then gone. */
   dropEnd: 0.556,
-  dropDown: 108,
+  dropDown: 120,
   /** The gun starts back this long after the drop begins, once the knee is clear of the middle. */
   dipBackAfter: 0.056,
 } as const;
@@ -341,29 +334,53 @@ const kneeAnim: KickAnim = (f, out) => {
   }
 };
 
-/**
- * 7.12 Tornado kick: the other knee flashes up through the near corner as the body spins (the first half of the turn), then the
- * striking leg whips across at head height (`whip.ts`).
- */
-const TORNADO_TIMES = timesOf('tornadoL');
-const TORNADO_HOLD_END = TORNADO_TIMES.chamberEnd + 0.007;
-
+/** 7.12 Tornado kick: up off the other knee, the legs change over in the air, and the striking leg whips across at head height. */
 function tornadoAnim(dir: 1 | -1): KickAnim {
-  const P = POSES.tornado;
-  const gone = TORNADO_TIMES.chamberEnd;
-  return whipAnim('tornadoL', dir, (t, out) => {
-    const other = dir > 0 ? out.R : out.L;
+  const side = dir > 0 ? -1 : 1;
+  return withOther(keyedAnim(TORNADO_KEYS, side), keyedAnim(TORNADO_LEAD, side), TORNADO_LEAD.keys.at(-1)!.t, side);
+}
+
+/**
+ * `strike` with the other leg played beside it from `lead` until `gone` (keyed where it is seen, on the striking leg's side).
+ * With `hold` ([when, until]) it stays as it is at `when` until the hit, or `until` with none.
+ */
+function withOther(strike: KickAnim, lead: KickAnim, gone: number, side: 1 | -1, hold?: readonly [number, number]): KickAnim {
+  const own: KickOut = { L: newLeg(), R: newLeg(), dip: 0 };
+  const still: KickFrame = { t: 0, u: 0, duration: 1, hitT: -1, time: 0, variant: 0, aim: 0 };
+  return (f, out) => {
+    strike(f, out);
+    let t = f.t;
+    if (hold && t > hold[0]) {
+      const from = Math.max(hold[0], f.hitT >= 0 ? f.t - f.hitT : hold[1]);
+      t = hold[0] + Math.max(0, f.t - from);
+    }
     if (t >= gone) return;
-    const k = Math.sin((t / gone) * Math.PI);
-    _h.set(dir * -P.turnHip[0], P.turnHip[1], P.turnHip[2]);
-    _a.set(
-      dir * mix(-P.turnRest[0], -P.turnPeak[0], k),
-      mix(P.turnRest[1], P.turnPeak[1], k),
-      mix(P.turnRest[2], P.turnPeak[2], k),
-    );
-    _toe.set(dir * 0.25, 0.38, -0.89);
-    setLeg(other, _h, _a, _pole.set(dir * 0.35, 0.85, -0.35), _toe);
-  });
+    still.t = t;
+    lead(still, own);
+    // Keyed where it is seen, so on the striking leg's side of the rig: moved over to the other leg.
+    const from = side > 0 ? own.R : own.L;
+    const to = side > 0 ? out.L : out.R;
+    setLeg(to, from.hip, from.ankle, from.pole, from.toe);
+  };
+}
+
+/** 7.9 Dive kick: both feet together into him, the right leg folding away first. */
+function diveAnim(): KickAnim {
+  const right = keyedAnim(DIVE_KEYS, 1);
+  const left = keyedAnim(DIVE_KEYS, -1);
+  const own: KickOut = { L: newLeg(), R: newLeg(), dip: 0 };
+  const late: KickFrame = { t: 0, u: 0, duration: 1, hitT: -1, time: 0, variant: 0, aim: 0 };
+  return (f, out) => {
+    right(f, out);
+    // Together on the way in and on him; the left trails only once they draw back.
+    const lead = DIVE_LEAD * smooth(f.t / 0.05) * (1 - smooth((f.t - 0.09) / 0.045));
+    const lag = DIVE_LAG * smooth((f.hitT - 0.06) / 0.05) - lead;
+    Object.assign(late, f);
+    late.t = f.t - lag;
+    if (f.hitT >= 0) late.hitT = f.hitT - lag;
+    left(late, own);
+    setLeg(out.L, own.L.hip, own.L.ankle, own.L.pole, own.L.toe);
+  };
 }
 
 /**
@@ -398,60 +415,33 @@ const springOffAnim: KickAnim = (f, out) => {
   else out.dip = 0;
 };
 
-/** Helper to read full reach of a move from the hip point (used by tests and reports). */
-export function airFootReach(move: AirMove): number {
-  const r = reachOf(move);
-  if (r <= 0) return 0;
-  const hipY = -KICK_CONTACT.hipDrop;
-  if (move === 'flyingSideKick') {
-    const p = POSES.sideKick.thrust;
-    return Math.hypot(p[0], p[1] - hipY, p[2]) + 0.115;
-  }
-  if (move === 'boostKick') {
-    const p = POSES.boostKick.thrust;
-    return Math.hypot(p[0], p[1] - hipY, p[2]) + 0.115;
-  }
-  if (move === 'diveKick') {
-    const p = POSES.diveKick.thrust;
-    return Math.hypot(p[0], p[1] - hipY, p[2]) + 0.115;
-  }
-  if (move === 'flyingKnee') {
-    const p = POSES.knee.rStrike.knee;
-    return Math.hypot(p[0], p[2]);
-  }
-  const W = WHIPS.tornado;
-  const [x, d] = W.knee[1];
-  const a = (W.turn[1] * Math.PI) / 180;
-  const ax = x + SHIN * Math.sin(a);
-  const ad = d + SHIN * Math.cos(a);
-  return Math.hypot(ax, W.y + W.right * ax + W.ahead * ad - hipY, ad) + 0.115;
-}
-
 const def = (anim: KickAnim, cues: readonly Cue[], law: KickDef['law']): KickDef => ({ anim, space: 'view', cues, law });
 
-const tornadoCues = (dir: 1 | -1): Cue[] => [
-  { at: 0, sound: ['kick_swing', 1.1, 1.24, 0.04], camTurn: [-0.016, dir * 0.042, 0.26], cam: [0, 0, -dir * 0.025] },
-  { at: TORNADO_HOLD_END, camTurn: [-0.028, -dir * 0.110, 0.37], cam: [0, 0, dir * 0.072], fov: [4.8, 0.18] },
-  { at: 'hit', cam: [0.036, -dir * 0.025, -dir * 0.030], fov: [4.2, 0.16], shake: TORNADO.shake },
+const tornadoCues: Cue[] = [
+  { at: 0, sound: ['gear_rustle', 0.6, 1.05, 0.04] },
+  { at: 0.06, sound: ['kick_swing', 0.6, 0.9, 0.04] },
+  { at: TORNADO.chamberEnd, sound: ['kick_swing', 1.15, 1.24, 0.04], fov: [4.8, 0.20] },
+  { at: 'hit', cam: [0.028, 0, 0], fov: [4.2, 0.16], shake: TORNADO.shake },
 ];
 
-export const DEFS: KickDefs<AirMove> = {
-  diveKick: def(driveAnim('diveKick'), [
-    { at: 0, sound: ['kick_swing', 1.12, 0.86, 0.04], camTurn: [-0.018, 0, 0.20] },
-    { at: DIVE_KICK.chamberEnd, cam: [-0.014, 0, 0.015], fov: [4.2, 0.18] },
-    { at: 'hit', cam: [0.044, 0, 0.018], fov: [4.8, 0.16], shake: DIVE_KICK.shake },
-  ], { kind: 'thrust', leg: 'R', face: 'sole', slow: HELD_OUT }),
+const TORNADO_LAW = { kind: 'swing', face: 'instep', keyed: true } as const;
 
-  flyingSideKick: def(driveAnim('flyingSideKick'), [
-    // Draw the shoulder back, then drive the view through the strike. The jolt belongs to contact alone.
-    { at: 0, sound: ['gear_rustle', 0.50, 0.88, 0.05], camTurn: [-0.025, -0.048, 0.58], camY: [-0.045, 0.52] },
-    { at: FLYING_SIDE_KICK.chamberEnd, sound: ['kick_swing', 1.22, 0.74, 0.04],
-      camTurn: [0.012, 0.059, 0.21], camY: [0.048, 0.23], fov: [5.6, 0.23] },
+export const DEFS: KickDefs<AirMove> = {
+  diveKick: { cam: DIVE_CAM, ...def(diveAnim(), [
+    { at: 0, sound: ['kick_swing', 1.12, 0.86, 0.04] },
+    { at: DIVE_KICK.chamberEnd, fov: [4.2, 0.18] },
+    { at: 'hit', cam: [0.044, 0, 0.018], fov: [4.8, 0.16], shake: DIVE_KICK.shake },
+  ], { kind: 'thrust', leg: 'R', face: 'sole', keyed: true }) },
+
+  flyingSideKick: { cam: FLY_SIDE_CAM, ...def(
+    withOther(keyedAnim(FLY_SIDE_KEYS, 1), keyedAnim(FLY_SIDE_TUCK, 1), FLY_SIDE_TUCK.keys.at(-1)!.t, 1,
+      [FLYING_SIDE_KICK.impactAt, FLYING_SIDE_KICK.liveEnd]), [
+    { at: 0, sound: ['gear_rustle', 0.50, 0.88, 0.05] },
+    { at: FLYING_SIDE_KICK.chamberEnd, sound: ['kick_swing', 1.22, 0.74, 0.04], fov: [5.6, 0.23] },
     { at: 'hit', cam: [0.043, 0, 0], fov: [3.4, 0.16], shake: FLYING_SIDE_KICK.shake },
   ], {
-    kind: 'thrust', leg: 'R', face: 'blade',
-    slow: { holdMax: 0.12, extendMax: 0.06, path: 0.55, peakSpeed: 14, recoilWithin: 0.23 },
-  }),
+    kind: 'thrust', leg: 'R', face: 'blade', keyed: true,
+  }) },
 
   flyingKnee: def(kneeAnim, [
     // A: the wind-up. The view dips about 5 degrees and drops as the left knee rises, eased in by 144 ms (a turn, not a
@@ -467,8 +457,8 @@ export const DEFS: KickDefs<AirMove> = {
     kind: 'knee', leg: 'R', face: 'knee', camPitch: 0.45, chamberLeg: 'L',
     slow: { holdMax: 0.12, extendMax: 0.13, path: 0.18, peakSpeed: 3.5, recoilWithin: 0.22 },
   }),
-  tornadoL: def(tornadoAnim(-1), tornadoCues(-1), { kind: 'swing', leg: 'R', face: 'instep', whips: true }),
-  tornadoR: def(tornadoAnim(1), tornadoCues(1), { kind: 'swing', leg: 'L', face: 'instep', whips: true }),
+  tornadoL: { ...def(tornadoAnim(-1), tornadoCues, { ...TORNADO_LAW, leg: 'R' }), cam: TORNADO_CAM },
+  tornadoR: { ...def(tornadoAnim(1), tornadoCues, { ...TORNADO_LAW, leg: 'L' }), cam: mirrored(TORNADO_CAM) },
 
   boostKick: def(driveAnim('boostKick'), [
     { at: 0, sound: ['kick_swing', 1.2, 0.7, 0.04], cam: [0.012, 0, 0.020] },

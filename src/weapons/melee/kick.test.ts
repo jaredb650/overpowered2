@@ -19,7 +19,7 @@ import { makeCtx } from '../../sandbox/harness';
 import { makeRange, type Dummy, type Range } from '../testkit';
 import { Kit } from '../viewmodels/kit/kit';
 import { Legs } from '../viewmodels/legs';
-import { KICK_DEFS, type Cue } from '../viewmodels/kicks';
+import { KICK_CAMS, KICK_DEFS, type Cue } from '../viewmodels/kicks';
 import { liftShape } from '../../player/CameraRig';
 import { isKickSource, kickThrowSpeed } from '../../enemies/damage';
 import { KICK_SOURCES as CHATTER_KICKS } from '../../enemies/outpost/chatter/kit';
@@ -153,6 +153,8 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
   it('plays the move\'s cues (viewmodels/kicks) with the numbers it used inline: on the press, and once on the first hit', () => {
     setup('smg');
     const camKick = vi.spyOn(r.ctx.camera, 'kick');
+    const path = vi.fn();
+    (r.ctx.camera as { path?: unknown }).path = path;
     const fov = vi.spyOn(r.ctx.camera as unknown as { fovPunch: (d: number, s: number) => void }, 'fovPunch');
     const audioPlay = vi.spyOn(r.ctx.audio, 'play');
     const vm = r.ctx.viewmodel as unknown as { kickHit?: (s: number) => void };
@@ -162,19 +164,19 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     r.enemies.add(0, -1.6);
     press('melee');
     expect(audioPlay).toHaveBeenCalledWith('kick_swing', { volume: 1, pitch: 1, pitchJitter: 0.05 });
-    // The Sparta kick's cues (ground.ts): a small lean on the press, the chamber's beat just after `chamberEnd`, the hit.
-    expect(camKick).toHaveBeenCalledWith(0.010, 0, -0.010);
+    // The Sparta kick's cues (ground.ts): the view's own path from the press, a beat just after `chamberEnd`, the hit.
+    expect(path).toHaveBeenCalledExactlyOnceWith(KICK_CAMS.kick);
+    expect(camKick).not.toHaveBeenCalled();
     expect(fov).not.toHaveBeenCalled();
     expect(hits).toEqual([]);
     r.run(KICK.chamberEnd + 0.02);
-    expect(camKick).toHaveBeenCalledWith(-0.024, 0.016, -0.024);
     expect(fov).toHaveBeenCalledWith(3.2, 0.12);
     expect(hits).toEqual([]);
     r.run(KICK.impactAt - KICK.chamberEnd + 0.03);
     expect(hits).toEqual([1]);
     const onHit = camKick.mock.calls.filter(c => c[0] === 0.044);
     expect(onHit).toHaveLength(1);
-    expect(onHit[0]).toEqual([0.044, 0, 0.036]);
+    expect(onHit[0]).toEqual([0.044, 0, 0.012]);
     expect(fov).toHaveBeenCalledWith(5.2, 0.16);
     r.run(0.5);
     expect(hits).toEqual([1]);
@@ -182,6 +184,7 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     fov.mockRestore();
     audioPlay.mockRestore();
     delete vm.kickHit;
+    delete (r.ctx.camera as { path?: unknown }).path;
   });
 
   it('still kicks on F when knife or sword is equipped, while left click slashes normally', () => {
@@ -2337,7 +2340,7 @@ describe('Kicks and parkour: the moves (plan 3.5 to 3.9, 3.13, 3.14)', () => {
     }
   });
 
-  it('plants during the turn, slides forward once and leaves space for a close opponent', () => {
+  it('plants during the turn (or steps back out of a man inside the leg), slides once and ends a leg\'s length from him', () => {
     for (const depth of [0.9, 1.9]) {
       const f = fresh();
       const step = vi.fn();
@@ -2352,14 +2355,21 @@ describe('Kicks and parkour: the moves (plan 3.5 to 3.9, 3.13, 3.14)', () => {
       const k = SPINNING_BACK_KICK;
       r.run(k.slideAt - 0.04);
       expect(f.moves.at(-1)).toBe('spinningBackKick');
-      expect(step).toHaveBeenCalledExactlyOnceWith(0, -1, 0, k.impactAt, 0);
+      const close = depth < k.stopShort;
+      expect(step).toHaveBeenCalledTimes(1);
+      const turn = step.mock.calls[0]!;
+      if (close) {
+        expect([turn[0], turn[1], turn[4]].map(n => n + 0)).toEqual([0, 1, 0]);
+        expect(turn[2] * turn[3]).toBeCloseTo(k.stopShort - depth, 6);
+        expect(turn[3]).toBe(k.slideAt);
+      } else expect(turn.map((n: number) => n + 0)).toEqual([0, -1, 0, k.impactAt, 0]);
       r.run(k.impactAt - k.slideAt + 0.08);
       expect(step).toHaveBeenCalledTimes(2);
       const [x, z, speed, time, exit] = step.mock.calls[1]!;
-      expect([x, z, exit]).toEqual([0, -1, 0]);
+      expect([x, z, exit].map(n => n + 0)).toEqual([0, close ? 1 : -1, 0]);
       expect(time).toBeGreaterThan(0);
       expect(time).toBeLessThanOrEqual(k.impactAt - k.slideAt);
-      const maxTravel = Math.min(depth - k.stopShort, k.slideDistance);
+      const maxTravel = Math.min(Math.abs(depth - k.stopShort), k.slideDistance);
       // Crossing slideAt between frames can cost up to one tick of travel.
       expect(speed * time).toBeGreaterThan(maxTravel - 0.1);
       expect(speed * time).toBeLessThanOrEqual(maxTravel + 1e-6);
