@@ -443,7 +443,8 @@ describe('Ultramag viewmodel', () => {
     expect(lam.min.x - centre).toBeGreaterThan(-half + 0.008 * S);
     expect(lam.max.y).toBeLessThan(block.min.y + 0.001);
     expect(lam.max.y).toBeGreaterThan(block.min.y - 0.001);
-    expect(world('laser').y).toBeCloseTo(restBeam - 0.014 * S, 4);
+    // The jaw's foot is 8 mm under the dust cover's.
+    expect(world('laser').y).toBeCloseTo(restBeam - 0.008 * S, 4);
     expect(light.max.x - centre).toBeLessThan(-half + 0.002);
     expect(light.max.x - centre).toBeGreaterThan(-half - 0.002);
     expect(light.min.y).toBeGreaterThan(block.min.y);
@@ -524,9 +525,19 @@ describe('Ultramag viewmodel', () => {
     pose(0.27, 0);
     pose(0.16);
     expect(position('feedRound').distanceTo(first)).toBeLessThan(1e-9);
-    // Includes the baked mod meshes (all hidden until fitted: the Lightened Slide, Hair Trigger, Hyper Mag Rebarrel and its own compensator).
+    // Everything, every mod's parts with it: hidden until fitted.
     expect(def.model.draws).toBeLessThanOrEqual(50);
-    expect(def.model.triangles).toBeLessThan(70000);
+    expect(def.model.triangles).toBeLessThan(125000);
+    // What is really drawn, as issued and with the Hyper Mag on.
+    const drawn = (mods: readonly ModId[]): number => {
+      dress(mods);
+      let n = 0;
+      def.model.root.traverse(node => { if (node instanceof THREE.Mesh && shown(node)) n += (node.geometry.index?.count ?? 0) / 3; });
+      return n;
+    };
+    expect(drawn([])).toBeLessThan(45000);
+    expect(drawn(['ultramagHyper'])).toBeLessThan(55000);
+    pose(0.16);
     def.model.root.traverse(node => {
       if (!(node instanceof THREE.Mesh)) return;
       const positions = node.geometry.getAttribute('position');
