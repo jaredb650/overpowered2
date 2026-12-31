@@ -27,8 +27,13 @@ const MOST_TILES = 900;
 const RING = 3;
 /** Frames the shade's picture is fetched over. */
 const STRIPS = 4;
-/** Frames from one picture of the depth to the next. */
-const EVERY = 3;
+/**
+ * Frames from one picture of the depth to the next, where the world hides much and where it hides little. Fetching one stops the page for
+ * 0.5 to 1 ms whatever its size and however long it is left to ripen (measured, Chrome on ANGLE), so it has to pay for itself.
+ */
+const EVERY = 3, SELDOM = 10;
+/** Things left out for one picture from which it pays. */
+const PAYS = 14;
 
 interface Reading {
   buffer: WebGLBuffer;
@@ -210,9 +215,9 @@ void main() {
   poll(): void { this.read.poll(); }
 
   /** Draws this frame's tiles from the world's depth, for a frame or two from now. */
-  capture(renderer: THREE.WebGLRenderer, depth: THREE.Texture, width: number, height: number, camera: THREE.PerspectiveCamera): void {
-    // Fetching a picture costs the page half a millisecond whatever its size, so one serves for a few frames.
-    if (this.age++ % EVERY !== 0 && this.seen !== null) return;
+  capture(renderer: THREE.WebGLRenderer, depth: THREE.Texture, width: number, height: number, camera: THREE.PerspectiveCamera, hid = PAYS): void {
+    if (++this.age < (hid >= PAYS ? EVERY : SELDOM) && this.seen !== null) return;
+    this.age = 0;
     const columns = Math.ceil(width / TILE), rows = Math.ceil(height / TILE);
     if (!this.target) this.target = byteTarget(columns, rows);
     else if (this.target.width !== columns || this.target.height !== rows) this.target.setSize(columns, rows);

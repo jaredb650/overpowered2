@@ -15,6 +15,8 @@ export interface SceneLook {
   exposure?: number;
   /** Strength of screen-space reflections, smeared as on wet ground. High and Ultra only, as they are the only levels that trace. */
   wet?: number;
+  /** How dark the shadows are that things throw by the room's own lamps, 0 to 1 (post/Gtao.ts). High and Ultra only. */
+  roomShadow?: number;
   /** How much it has rained on the rain materials (`paver`, `blacktop`, `wetConcrete`): 1 leaves pools, 0 a damp grain. */
   rain?: number;
   /**

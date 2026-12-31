@@ -181,7 +181,7 @@ export class Renderer implements RenderSystem {
   private readonly bloom = new Bloom();
   private readonly composite = new Composite();
   private readonly viewMoon = new THREE.DirectionalLight(0xffffff, 1);
-  private readonly gtao = new Gtao();
+  private readonly gtao: Gtao;
   private readonly fogPass: Fog;
   private readonly combine = new Combine();
   private readonly ssr = new Ssr();
@@ -313,6 +313,7 @@ export class Renderer implements RenderSystem {
     this.volume = new LightVolume(this.engine);
     this.fogPass = new Fog(this.engine);
     this.fog = this.fogPass.settings;
+    this.gtao = new Gtao(this.engine);
     this.gtao.configure(this.quality.aoSlices, this.quality.aoSteps);
     this.ssr.configure(this.quality.ssrSteps);
     this.fogPass.configure(this.quality.fogSteps, this.pool.fogPosition, this.pool.fogColor, this.pool.opActiveLights);
@@ -577,6 +578,7 @@ export class Renderer implements RenderSystem {
     Object.assign(this.fog, look?.fog);
     this.sky?.tint.set(...(look?.skyTint ?? [1, 1, 1] as const));
     this.gtao.planar = !!look;
+    this.gtao.setRoom(this.quality.ssrSteps > 0 ? look?.roomShadow ?? 0 : 0);
     this.ssr.smear = !!look?.wet;
     this.engine.opRain.value = look?.rain ?? 1;
     this.engine.opSunAir.value = look?.sunAir ?? 0.22;
@@ -1029,6 +1031,7 @@ export class Renderer implements RenderSystem {
     this.patcher.setShadowTaps(next.shadowTaps);
     this.shadows.setSizes(next.shadowStatic, next.shadowDynamic);
     if (lightsChanged) this.pool.setCount(next.dynamicLights);
+    this.gtao.setRoom(next.ssrSteps > 0 ? this.look?.roomShadow ?? 0 : 0);
     this.gtao.configure(next.aoSlices, next.aoSteps);
     this.ssr.configure(next.ssrSteps);
     this.fogPass.configure(next.fogSteps, this.pool.fogPosition, this.pool.fogColor, this.pool.opActiveLights);
@@ -1653,7 +1656,7 @@ export class Renderer implements RenderSystem {
       renderer.copyTextureToTexture(this.sceneTarget.depthTexture!, this.depthCopy.depthTexture!, this.depthRegion);
     }
 
-    if (this.passes.hide && this.drawables.length > HIDE_FROM) this.hidden.capture(renderer, this.depthCopy.depthTexture!, this.width, this.height, camera);
+    if (this.passes.hide && this.drawables.length > HIDE_FROM) this.hidden.capture(renderer, this.depthCopy.depthTexture!, this.width, this.height, camera, this.skipped.hidden);
     else this.hidden.reset();
     // Dried stains and charred scorch footprints go into floor tiles before the decals are drawn.
     this.decalSystem.floor.flush(renderer);
