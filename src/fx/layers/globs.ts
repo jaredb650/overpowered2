@@ -20,8 +20,8 @@ import type { FxUniforms } from './shared';
  */
 const ATTRS = ['aP', 'aV', 'aW', 'aC', 'aF', 'aN'] as const;
 export const LOBES = 5;
-const RINGS = 9;
-const SIDES = 14;
+const RINGS = 13;
+const SIDES = 16;
 /** Seconds a landed lobe takes to slap flat, and to sink into the stain that is by then under it. */
 const SLAP = 0.07;
 const SINK = 0.24;
@@ -93,12 +93,12 @@ bool gJoin = gBack ? gHasB : gHasA;
 float gGap = gBack ? distance(gB, gP) : distance(gA, gP);
 float gOther = gRadius(gBack ? gJ + 1.0 : gJ - 1.0) * gOut;
 // The neck to the next lobe: thick while they touch, a string as they part, then gone. Some hold on longer.
-float gHold = 3.2 + 4.6 * fract(aC.w * 13.7 + (gBack ? gJ : gJ - 1.0) * 0.37);
+float gHold = 3.0 + 4.8 * fract(aC.w * 13.7 + (gBack ? gJ : gJ - 1.0) * 0.37);
 float gNeck = 0.0, gTie = 0.0;
 if (gJoin && gDown < 0.0 && (gBack ? gDownB : gDownA) < 0.0) {
   float x = gGap / max(gR + gOther, 1e-4);
   gTie = 1.0 - smoothstep(gHold * 0.6, gHold, x);
-  gNeck = min(gR, gOther) * mix(0.80, 0.13, smoothstep(0.5, 2.6, x)) * gTie;
+  gNeck = min(gR, gOther) * mix(0.84, 0.10, smoothstep(0.5, 2.9, x)) * gTie;
 }
 float gWob = 0.26 * sin(gAge * (13.0 + 0.36 / max(aC.y, 0.01)) + gJ * 2.0 + aC.w * 30.0) * exp(-gAge * 1.1);
 // Fast liquid is drawn out along its flight.
@@ -106,7 +106,10 @@ float gLong = (1.0 + gWob) * (1.12 + min(gSpeed * 0.07, 0.75) * (0.5 + 0.8 * fra
 float gBody = gR / sqrt(gLong), gHalf = gR * gLong;
 // Its rings cover it and half the way to the next one, so the two meet in one skin.
 float gReach = gJoin ? min(gGap * 0.5, gHalf * mix(1.0, 2.1, gTie)) : gHalf;
-float gX = gReach * (gJoin ? gS : sin(gS * 1.5708)), gUnit = clamp(gX / max(gHalf, 1e-5), -1.0, 1.0);
+// Most of the rings go on the round of it, the last ones on the string.
+float gA_ = abs(gS), gX = gReach * sin(gS * 1.5708);
+if (gJoin) gX = sign(gS) * (gReach > gHalf ? (gA_ < 0.7 ? gHalf * sin(gA_ * 2.244) : mix(gHalf, gReach, (gA_ - 0.7) / 0.3)) : gReach * gA_);
+float gUnit = clamp(gX / max(gHalf, 1e-5), -1.0, 1.0);
 float gRound = sqrt(max(1.0 - gUnit * gUnit, 0.0));
 // A free end comes to a drop's point behind and a blunt head in front.
 if (gBack && !gJoin) gRound *= 1.0 - 0.45 * gUnit;

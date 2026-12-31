@@ -30,6 +30,8 @@ The fine spray and delayed chips at floor contact share 44 chips per pane and 24
 
 Short-lived shapes have their own small rings: `flashes`, `muzzle`, `muzzleView`, `trailRings`, `waves`, `shock`, `lines` (tracers, bolts and beams), `vapor` (the torn air behind a fast round, 96 records), `arcs`, `slashes`, `shimmer`, `lens`, `walls` (the travelling walls of blast waves, below).
 
+Heavy blood globs with real geometry are a ring of their own (`layers/globs.ts`, 224): `docs/notes/gore14.md`.
+
 The one layer that is not a ring: `hose` (`layers/hose.ts`), the Kiln's napalm stream, a camera-facing ribbon rebuilt on the CPU through the glob chain (Catmull-Rom, 3 points a glob, 222 at most) each frame it is in the air. One draw call while napalm is in flight, none otherwise; a drawn hose holds through pause and hit-stop. A narrow white-hot rope at the nozzle widening to 0.64 m, torn and red as it ages, its texture riding on the glob serial so the liquid is seen to move. `recipes/napalm.ts` wraps it in the smoke ring's torn fire (none in the first 2 m, so the screen in front of the gun stays clear), peels black smoke off it and drops burning streaks from it; a patch is fire sprites over its area, a glow, black smoke, on a wall drops running off it, and a pooled light now and then. Past 12 patches each one burns thinner, so a floor of them costs what twelve do.
 
 ## What is kept from the first game, on purpose
