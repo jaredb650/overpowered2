@@ -56,6 +56,16 @@ function quickRemoval(world: RAPIER.World): void {
   };
 }
 
+/**
+ * After every step the wrapper walks every body and collider in the world twice, to find ones the engine made or dropped by itself.
+ * Only soft bodies do that, and there are none: whatever is made or removed here goes through the wrapper, which books it on the
+ * spot. On the Office that walk was 6,000 colliders and most of what a quiet step cost.
+ */
+function quietStep(world: RAPIER.World): void {
+  const book = world.mapNewSoftBodies.bind(world);
+  world.mapNewSoftBodies = () => { if (world.softBodies.len() > 0) book(); };
+}
+
 export class Physics implements PhysicsSystem {
   readonly R = RAPIER;
   world!: RAPIER.World;
@@ -101,6 +111,7 @@ export class Physics implements PhysicsSystem {
     p.world = new RAPIER.World({ x: 0, y: GRAVITY, z: 0 });
     p.world.numSolverIterations = 4;
     quickRemoval(p.world);
+    quietStep(p.world);
     p.ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 });
     return p;
   }
