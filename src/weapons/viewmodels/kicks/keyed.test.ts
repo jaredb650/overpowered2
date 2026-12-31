@@ -18,10 +18,10 @@ const newPose = (): LegPose => ({
   hip: new THREE.Vector3(), ankle: new THREE.Vector3(), pole: new THREE.Vector3(0, 1, 0), toe: new THREE.Vector3(0, 0, -1), visible: false,
 });
 
-const KEYED = ['kick', 'diveKick', 'groundSideKick', 'flyingSideKick', 'roundhouseL', 'roundhouseR', 'tornadoL', 'tornadoR', 'axeKick',
+const KEYED = ['kick', 'diveKick', 'roundhouseL', 'roundhouseR', 'tornadoL', 'tornadoR', 'axeKick',
   'spinningBackKick'] as const satisfies readonly KickMove[];
 /** Out until he is reached: a hit at any moment of the live window finds the leg on its impact pose. */
-const HELD = ['kick', 'diveKick', 'groundSideKick', 'flyingSideKick'] as const;
+const HELD = ['kick', 'diveKick'] as const;
 
 function pose(move: KickMove, t: number, hitAt = -1, aim = 0): KickOut {
   const out: KickOut = { L: newPose(), R: newPose(), dip: 0 };
@@ -179,14 +179,27 @@ describe('the keyed kicks', () => {
     });
   }
 
-  it('the roundhouse lands the end of the shin on him, the knee well past to the right, and sweeps on out to the left', () => {
+  it('the roundhouse comes up from the bottom right in one arc, peaks as it lands, and goes down out of the bottom left', () => {
     const { impactAt } = timesOf('roundhouseL');
-    const hit = joints('roundhouseL', impactAt);
-    expect(hit.ankleAt.x).toBeGreaterThan(50);
-    expect(hit.ankleAt.x).toBeLessThan(58);
-    expect(hit.kneeAt.x - hit.ankleAt.x).toBeGreaterThan(12);
-    expect(Math.abs(hit.kneeAt.y - hit.ankleAt.y)).toBeLessThan(6);
-    expect(joints('roundhouseL', impactAt + 0.04).ankleAt.x).toBeLessThan(25);
+    const at = (t: number) => joints('roundhouseL', t).ankleAt;
+    // Under the picture on the right first, never in from the side.
+    expect(at(0.09).y).toBeGreaterThan(105);
+    expect(at(0.09).x).toBeGreaterThan(80);
+    let last = at(0.09);
+    for (let t = 0.095; t <= impactAt - 0.004; t += 0.005) {
+      const p = at(t);
+      expect(p.y, `rising at ${t.toFixed(3)}`).toBeLessThan(last.y);
+      last = p;
+    }
+    // Never above the bottom two fifths: at most the lower third of him.
+    for (let t = 0; t <= 0.52; t += 0.002) expect(at(t).y, `at ${t.toFixed(3)}`).toBeGreaterThan(62);
+    const hit = at(impactAt);
+    expect(Math.abs(hit.x - 50)).toBeLessThan(4);
+    expect(hit.y).toBeLessThan(68);
+    expect(joints('roundhouseL', impactAt).kneeAt.x - hit.x).toBeGreaterThan(10);
+    expect(at(impactAt + 0.043).x).toBeLessThan(25);
+    expect(at(impactAt + 0.043).y - hit.y).toBeGreaterThan(18);
+    expect(at(impactAt + 0.065).y).toBeGreaterThan(100);
   });
 
   it('the roundhouse and the tornado never turn the sole to the eye while they sweep', () => {
@@ -238,34 +251,6 @@ describe('the keyed kicks', () => {
     expect(Math.abs(hit.ankleAt.x - 50)).toBeLessThan(1.5);
     const reach = (t: number): number => -joints('spinningBackKick', t).ankle.z;
     expect(reach(impactAt) - reach(impactAt - 0.03)).toBeGreaterThan(0.12);
-  });
-
-  it('the side kicks show a wedge between thigh and shin, and the boot goes out over the knee', () => {
-    for (const move of ['groundSideKick', 'flyingSideKick'] as const) {
-      const j = joints(move, 0.15);
-      const thigh = new THREE.Vector2((spot(j.hip).x - j.kneeAt.x) * 1.6, spot(j.hip).y - j.kneeAt.y);
-      const shin = new THREE.Vector2((j.ankleAt.x - j.kneeAt.x) * 1.6, j.ankleAt.y - j.kneeAt.y);
-      expect(Math.abs(Math.atan2(thigh.y, thigh.x) - Math.atan2(shin.y, shin.x)) * 180 / Math.PI, move).toBeGreaterThan(35);
-      // Where the boot crosses the knee, it is above it.
-      let crossed = false;
-      for (let t = 0.17; t < 0.245; t += 0.001) {
-        const k = joints(move, t);
-        if (Math.abs(k.ankleAt.x - k.kneeAt.x) > 1) continue;
-        crossed = true;
-        expect(k.kneeAt.y - k.ankleAt.y, move).toBeGreaterThan(6);
-      }
-      expect(crossed, move).toBe(true);
-    }
-  });
-
-  it('the flying side kick keeps the other knee in sight until he is hit', () => {
-    const { impactAt, liveEnd } = timesOf('flyingSideKick');
-    const left = (t: number, hitAt = -1): number => {
-      const { L } = pose('flyingSideKick', t, hitAt);
-      return L.visible ? spot(kneeOf(L.hip, L.ankle, L.pole, new THREE.Vector3())).y : Infinity;
-    };
-    for (const t of [0.12, 0.2, impactAt, (impactAt + liveEnd) / 2, liveEnd - 0.005]) expect(left(t), `at ${t}`).toBeLessThan(85);
-    expect(left(impactAt + 0.1, impactAt)).toBeGreaterThan(100);
   });
 
   it('the dive\'s feet land together, and the right leg folds away first', () => {

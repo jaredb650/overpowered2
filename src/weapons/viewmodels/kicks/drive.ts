@@ -85,7 +85,7 @@ export const HELD_OUT = { holdMax: 0.05, extendMax: 0.05, path: 0.55, peakSpeed:
 
 type Move = keyof typeof DRIVES;
 /** A knee rises under the other thigh, then swings back as the heel drives out. */
-function trail(leg: LegPose, rise: number, drive: number): void {
+export function trail(leg: LegPose, rise: number, drive: number): void {
   leg.ankle.set(-0.22 - 0.10 * drive, -0.98 + 0.36 * rise - 0.11 * drive, -0.29 + 0.12 * drive);
   shin.set(-0.07 - 0.25 * drive, 0.83, -0.52).normalize();
   back.set(0.12, -0.7, 0.70).normalize();

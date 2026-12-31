@@ -2,28 +2,31 @@
  * Right-leg poses in view space. The other side mirrors the whole hinge. Knee positions are percent across,
  * percent down and depth in metres. Thigh yaw, elevation, roll, knee bend and ankle angles are in degrees.
  */
-import { AXE_KICK, DIVE_KICK, FLYING_SIDE_KICK, GROUND_SIDE_KICK, KICK, ROUNDHOUSE, SPINNING_BACK_KICK, TORNADO } from '../../melee/kickData';
+import { AXE_KICK, DIVE_KICK, KICK, ROUNDHOUSE, SPINNING_BACK_KICK, TORNADO } from '../../melee/kickData';
 import type { Key, Keyed } from './keyed';
 import type { CamKey } from './types';
 
-/** Let the shin trail outside the knee until the hip turns it across the target. */
+/**
+ * From the floor up (owner, 2026-12-31): the boot comes in at the bottom right corner, rises in one arc into him and falls away at
+ * the bottom left. It stays in the bottom third of the picture; it never comes in level from the side.
+ */
 export const ROUNDHOUSE_KEYS: Keyed = {
   keys: [
-    { t: 0, knee: [85, 128, 0.58], thigh: [-12, 21, 13], bend: 80, point: 12 },
-    { t: 0.037, knee: [73, 89, 0.67], thigh: [-4, 35, 36], bend: 103, point: 19 },
-    { t: 0.069, knee: [64, 63, 0.75], thigh: [3, 51, 68], bend: 110, point: 26 },
-    { t: 0.094, knee: [62, 53, 0.83], thigh: [7, 55, 88], bend: 106, point: 34 },
-    { t: 0.113, knee: [64, 48, 0.9], thigh: [14, 53, 98], bend: 96, point: 43 },
-    { t: 0.133, knee: [67, 45, 0.95], thigh: [28, 47, 98], bend: 78, point: 48 },
-    { t: 0.151, knee: [70, 43, 0.98], thigh: [45, 38, 88], bend: 52, point: 51 },
-    { t: ROUNDHOUSE.impactAt, knee: [70.5, 44, 1], thigh: [62, 21, 51], bend: 27, point: 52 },
-    { t: 0.189, knee: [58, 52, 0.98], thigh: [80, 33, 41], bend: 21, point: 51 },
-    { t: 0.213, knee: [43, 59, 0.93], thigh: [93, 39, 39], bend: 24, point: 48 },
-    { t: 0.235, knee: [38, 60, 0.88], thigh: [92, 40, 42], bend: 39, point: 43 },
-    { t: 0.27, knee: [40, 66, 0.81], thigh: [71, 44, 40], bend: 73, point: 36 },
-    { t: 0.31, knee: [50, 80, 0.74], thigh: [35, 42, 27], bend: 104, point: 28 },
-    { t: 0.38, knee: [62, 116, 0.64], thigh: [6, 30, 9], bend: 98, point: 17 },
-    { t: ROUNDHOUSE.duration, knee: [66, 141, 0.59], thigh: [0, 20, 0], bend: 75, point: 10 },
+    { t: 0, knee: [85, 140, 0.58], thigh: [-12, 21, 13], bend: 80, point: 12 },
+    { t: 0.037, knee: [79, 112, 0.66], thigh: [-6, 27, 26], bend: 103, point: 19 },
+    { t: 0.069, knee: [75, 93, 0.73], thigh: [1, 33, 42], bend: 114, point: 26 },
+    { t: 0.094, knee: [73, 85, 0.79], thigh: [8, 36, 52], bend: 112, point: 34 },
+    { t: 0.113, knee: [72, 82, 0.84], thigh: [17, 36, 58], bend: 100, point: 43 },
+    { t: 0.133, knee: [72, 81, 0.89], thigh: [31, 35, 62], bend: 78, point: 48 },
+    { t: 0.151, knee: [70, 80, 0.92], thigh: [45, 32, 62], bend: 52, point: 51 },
+    { t: ROUNDHOUSE.impactAt, knee: [65, 80, 0.94], thigh: [58, 30, 58], bend: 27, point: 52 },
+    { t: 0.189, knee: [55, 83.5, 0.93], thigh: [74, 26, 50], bend: 21, point: 51 },
+    { t: 0.213, knee: [43, 90, 0.9], thigh: [90, 14, 44], bend: 24, point: 48 },
+    { t: 0.235, knee: [38, 97, 0.86], thigh: [94, 0, 40], bend: 38, point: 43 },
+    { t: 0.27, knee: [40, 108, 0.79], thigh: [76, -6, 34], bend: 72, point: 36 },
+    { t: 0.31, knee: [48, 120, 0.72], thigh: [42, 4, 24], bend: 100, point: 28 },
+    { t: 0.38, knee: [60, 133, 0.64], thigh: [8, 18, 9], bend: 98, point: 17 },
+    { t: ROUNDHOUSE.duration, knee: [66, 146, 0.59], thigh: [0, 20, 0], bend: 75, point: 10 },
   ],
   dip: [0.048, 0.318, ROUNDHOUSE.duration - 0.01], impact: ROUNDHOUSE.impactAt, give: 0, giveFor: 0.004, stick: 0.004, aim: 0.55,
 };
@@ -134,8 +137,8 @@ export const mirrored = (cam: readonly CamKey[]): readonly CamKey[] => cam.map((
 export type { Key };
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The straight kicks (Astra's review of the other six, 2026-12-31): the boot into his chest and not his belt, both feet of the dive
-// together, and a side kick's chamber that shows a folded leg. They stay out (`live`) until they meet him.
+// The straight kicks (Astra's review of the other six, 2026-12-31): the boot into his chest and not his belt, and both feet of the dive
+// together. They stay out (`live`) until they meet him.
 // ---------------------------------------------------------------------------------------------------------------------
 
 export const SPARTA_KEYS: Keyed = {
@@ -192,68 +195,4 @@ export const DIVE_LAG = 0.025;
 export const DIVE_LEAD = 0.010;
 export const DIVE_CAM: readonly CamKey[] = [
   [0, 0, 0, 0, 0], [0.060, -1.0, 0, 0.5, -2], [0.088, -0.6, 0, 0.7, -1], [0.125, 0.4, 0, 0.3, 1], [0.160, 1.4, 0, 0, 2], [0.300, 0.4, 0, -0.5, 0], [0.430, 0, 0, 0, 0],
-];
-
-export const SIDE_KEYS: Keyed = {
-  keys: [
-    { t: 0, knee: [63, 129, 0.6], thigh: [5, 27, 18], bend: 90, point: 12 },
-    { t: 0.04, knee: [55, 93, 0.66], thigh: [10, 38, 41], bend: 105, point: 10 },
-    { t: 0.085, knee: [46, 64, 0.72], thigh: [17, 49, 68], bend: 118, point: 6 },
-    { t: 0.124, knee: [42, 50, 0.76], thigh: [23, 55, 83], bend: 124, point: 2 },
-    { t: 0.152, knee: [42, 46, 0.78], thigh: [29, 57, 88], bend: 120, point: -3 },
-    { t: 0.18, knee: [45, 45, 0.8], thigh: [37, 52, 92], bend: 104, point: -6 },
-    { t: 0.205, knee: [51, 49, 0.84], thigh: [45, 41, 94], bend: 74, point: -8 },
-    { t: 0.223, knee: [56, 53, 0.93], thigh: [50, 30, 94], bend: 42, point: -9 },
-    { t: GROUND_SIDE_KICK.impactAt, knee: [58.6, 55, 1.12], thigh: [51, 25, 89], bend: 21, point: -10 },
-    { t: 0.265, knee: [59, 56, 1.1], thigh: [51, 25, 88], bend: 23, point: -10 },
-    { t: 0.285, knee: [57, 56, 1.02], thigh: [48, 30, 88], bend: 39, point: -8 },
-    { t: 0.31, knee: [50, 57, 0.87], thigh: [39, 44, 86], bend: 87, point: -5 },
-    { t: 0.352, knee: [47, 66, 0.77], thigh: [26, 50, 72], bend: 115, point: 3 },
-    { t: 0.408, knee: [52, 86, 0.69], thigh: [14, 42, 47], bend: 111, point: 10 },
-    { t: 0.482, knee: [60, 118, 0.63], thigh: [6, 32, 21], bend: 94, point: 14 },
-    { t: GROUND_SIDE_KICK.duration, knee: [64, 138, 0.59], thigh: [2, 23, 8], bend: 78, point: 10 },
-  ],
-  dip: [0.070, 0.410, 0.580], impact: GROUND_SIDE_KICK.impactAt, live: GROUND_SIDE_KICK.liveEnd, give: 0, giveFor: 0.004, stick: 0, aim: 0.65,
-};
-export const SIDE_CAM: readonly CamKey[] = [
-  [0, 0, 0, 0, 0], [0.110, -1, -1.4, 2.4, -2.5], [0.150, -0.9, -1.4, 3.2, -2.8], [0.210, -0.1, -0.5, 2.6, -1], [0.246, 0.9, 0, 0.7, 0.8], [0.290, 0.4, 0.2, -1, 0.2], [0.440, 0, 0, 0, 0],
-];
-
-export const FLY_SIDE_KEYS: Keyed = {
-  keys: [
-    { t: 0, knee: [63, 129, 0.6], thigh: [5, 27, 18], bend: 90, point: 12 },
-    { t: 0.04, knee: [55, 93, 0.66], thigh: [10, 38, 41], bend: 105, point: 10 },
-    { t: 0.085, knee: [46, 60, 0.72], thigh: [17, 49, 68], bend: 118, point: 6 },
-    { t: 0.124, knee: [42, 45, 0.76], thigh: [23, 55, 83], bend: 124, point: 2 },
-    { t: 0.152, knee: [42, 42, 0.78], thigh: [29, 57, 88], bend: 120, point: -3 },
-    { t: 0.18, knee: [45, 42, 0.8], thigh: [37, 52, 92], bend: 104, point: -6 },
-    { t: 0.205, knee: [51, 47, 0.84], thigh: [45, 41, 94], bend: 74, point: -8 },
-    { t: 0.223, knee: [56, 53, 0.93], thigh: [50, 30, 94], bend: 42, point: -9 },
-    { t: FLYING_SIDE_KICK.impactAt, knee: [58.6, 55, 1.12], thigh: [51, 25, 89], bend: 21, point: -10 },
-    { t: 0.265, knee: [59, 56, 1.1], thigh: [51, 25, 88], bend: 23, point: -10 },
-    { t: 0.293, knee: [57, 56, 1.02], thigh: [48, 30, 88], bend: 39, point: -8 },
-    { t: 0.328, knee: [50, 57, 0.87], thigh: [39, 44, 86], bend: 87, point: -5 },
-    { t: 0.365, knee: [47, 66, 0.77], thigh: [26, 50, 72], bend: 115, point: 3 },
-    { t: 0.408, knee: [52, 86, 0.69], thigh: [14, 42, 47], bend: 111, point: 10 },
-    { t: 0.482, knee: [60, 118, 0.63], thigh: [6, 32, 21], bend: 94, point: 14 },
-    { t: FLYING_SIDE_KICK.duration, knee: [64, 138, 0.59], thigh: [2, 23, 8], bend: 78, point: 10 },
-  ],
-  dip: [0.065, 0.430, 0.590], impact: FLYING_SIDE_KICK.impactAt, live: FLYING_SIDE_KICK.liveEnd, give: 0, giveFor: 0.004, stick: 0, aim: 0.92,
-};
-/** The left leg tucked under him in the air, dropping away as the right goes out. */
-export const FLY_SIDE_TUCK: Keyed = {
-  keys: [
-    { t: 0, knee: [15, 126, 0.6], thigh: [-10, 27, -8], bend: 89, point: 14 },
-    { t: 0.06, knee: [18, 91, 0.66], thigh: [-7, 42, -16], bend: 112, point: 20 },
-    { t: 0.115, knee: [23, 66, 0.74], thigh: [-4, 53, -22], bend: 125, point: 29 },
-    { t: 0.165, knee: [26, 60, 0.78], thigh: [0, 56, -25], bend: 130, point: 33 },
-    { t: 0.21, knee: [29, 66, 0.76], thigh: [3, 51, -22], bend: 125, point: 32 },
-    { t: FLYING_SIDE_KICK.impactAt, knee: [31, 76, 0.73], thigh: [6, 45, -18], bend: 118, point: 30 },
-    { t: 0.285, knee: [32, 98, 0.67], thigh: [6, 33, -11], bend: 103, point: 21 },
-    { t: 0.322, knee: [30, 128, 0.62], thigh: [4, 22, -4], bend: 85, point: 14 },
-  ],
-  dip: [1, 2, 3], impact: 9, give: 0, giveFor: 0.01, stick: 0, aim: 0,
-};
-export const FLY_SIDE_CAM: readonly CamKey[] = [
-  [0, 0, 0, 0, 0], [0.080, -1.4, -1, 2.6, -3], [0.150, -1.2, -1.2, 4.6, -3.5], [0.200, -0.8, -0.4, 3, 0], [0.225, -0.8, -0.1, 1.9, 1.5], [0.250, -0.7, 0, 0.3, 2], [0.272, -0.4, 0, -1, 1.5], [0.330, 0, 0, 0, 0.6], [0.420, 0, 0, 0, 0],
 ];

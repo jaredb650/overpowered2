@@ -160,8 +160,7 @@ export const FLYING_SIDE_KICK = {
   force: 380,
   hitStop: 0.085,
   killStop: 0.11,
-  // Soft: the shake's roll is random, and in the air over him it tipped the horizon against the kick's own lean.
-  shake: 0.24,
+  shake: 0.6,
 } as const;
 
 /**

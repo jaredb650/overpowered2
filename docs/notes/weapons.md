@@ -134,8 +134,8 @@ the press).
   the way out (sweep 0.108 s, roundhouse 0.090, tornado 0.092) to `liveEnd`. Each frame `Kick.update` checks the steps
   since the last frame: a man is struck when the boot's bearing crosses his and (his distance - radius) is within the
   move's `reach` x the reach share then. Once each. The arc says who is reached, not a cone: the right sweep covers about
-  -37 to +53 degrees (ahead at 0.198 s, 30 degrees right at 0.242 s), the right roundhouse about -45 to +33 (ahead at
-  0.11 s), the right tornado about -40 to +47. A man past the arc's end is never struck (the roundhouse used to reach 87
+  -37 to +53 degrees (ahead at 0.198 s, 30 degrees right at 0.242 s), the right roundhouse about -27 to +27 (ahead at
+  0.173 s), the right tornado about -40 to +47. A man past the arc's end is never struck (the roundhouse used to reach 87
   degrees). The roundhouse and tornado kick a wall where their boot crosses the look with nobody struck; the dead are still
   punted at `impactAt`. The roundhouse pose's follow-through after a late hit now loads from where the boot is, not the
   impact point. Co-op: a guest runs its own `Kick`, so its claims go out per man at the same moments.

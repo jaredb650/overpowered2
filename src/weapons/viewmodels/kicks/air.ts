@@ -13,8 +13,9 @@ import {
 import { bend, DRIVES, HELD_OUT, driveAnim, ease as smooth } from './drive';
 import { SHIN, THIGH, along, clamp01, kneeOf, lerp3, mix, setLeg } from './solve';
 import { keyedAnim } from './keyed';
+import { SIDE_SLOW, sideAnim } from './side';
 import {
-  DIVE_CAM, DIVE_KEYS, DIVE_LAG, DIVE_LEAD, FLY_SIDE_CAM, FLY_SIDE_KEYS, FLY_SIDE_TUCK, TORNADO_CAM, TORNADO_KEYS, TORNADO_LEAD, mirrored,
+  DIVE_CAM, DIVE_KEYS, DIVE_LAG, DIVE_LEAD, TORNADO_CAM, TORNADO_KEYS, TORNADO_LEAD, mirrored,
 } from './keys';
 import type { Cue, KickAnim, KickDef, KickDefs, KickFrame, KickOut, LegPose } from './types';
 
@@ -342,20 +343,14 @@ function tornadoAnim(dir: 1 | -1): KickAnim {
 
 /**
  * `strike` with the other leg played beside it from `lead` until `gone` (keyed where it is seen, on the striking leg's side).
- * With `hold` ([when, until]) it stays as it is at `when` until the hit, or `until` with none.
  */
-function withOther(strike: KickAnim, lead: KickAnim, gone: number, side: 1 | -1, hold?: readonly [number, number]): KickAnim {
+function withOther(strike: KickAnim, lead: KickAnim, gone: number, side: 1 | -1): KickAnim {
   const own: KickOut = { L: newLeg(), R: newLeg(), dip: 0 };
   const still: KickFrame = { t: 0, u: 0, duration: 1, hitT: -1, time: 0, variant: 0, aim: 0 };
   return (f, out) => {
     strike(f, out);
-    let t = f.t;
-    if (hold && t > hold[0]) {
-      const from = Math.max(hold[0], f.hitT >= 0 ? f.t - f.hitT : hold[1]);
-      t = hold[0] + Math.max(0, f.t - from);
-    }
-    if (t >= gone) return;
-    still.t = t;
+    if (f.t >= gone) return;
+    still.t = f.t;
     lead(still, own);
     // Keyed where it is seen, so on the striking leg's side of the rig: moved over to the other leg.
     const from = side > 0 ? own.R : own.L;
@@ -433,15 +428,13 @@ export const DEFS: KickDefs<AirMove> = {
     { at: 'hit', cam: [0.044, 0, 0.018], fov: [4.8, 0.16], shake: DIVE_KICK.shake },
   ], { kind: 'thrust', leg: 'R', face: 'sole', keyed: true }) },
 
-  flyingSideKick: { cam: FLY_SIDE_CAM, ...def(
-    withOther(keyedAnim(FLY_SIDE_KEYS, 1), keyedAnim(FLY_SIDE_TUCK, 1), FLY_SIDE_TUCK.keys.at(-1)!.t, 1,
-      [FLYING_SIDE_KICK.impactAt, FLYING_SIDE_KICK.liveEnd]), [
-    { at: 0, sound: ['gear_rustle', 0.50, 0.88, 0.05] },
-    { at: FLYING_SIDE_KICK.chamberEnd, sound: ['kick_swing', 1.22, 0.74, 0.04], fov: [5.6, 0.23] },
+  flyingSideKick: def(sideAnim('flyingSideKick'), [
+    // Draw the shoulder back, then drive the view through the strike. The jolt belongs to contact alone.
+    { at: 0, sound: ['gear_rustle', 0.50, 0.88, 0.05], camTurn: [-0.025, -0.048, 0.58], camY: [-0.045, 0.52] },
+    { at: FLYING_SIDE_KICK.chamberEnd, sound: ['kick_swing', 1.22, 0.74, 0.04],
+      camTurn: [0.012, 0.059, 0.21], camY: [0.048, 0.23], fov: [5.6, 0.23] },
     { at: 'hit', cam: [0.043, 0, 0], fov: [3.4, 0.16], shake: FLYING_SIDE_KICK.shake },
-  ], {
-    kind: 'thrust', leg: 'R', face: 'blade', keyed: true,
-  }) },
+  ], { kind: 'thrust', leg: 'R', face: 'blade', slow: SIDE_SLOW }),
 
   flyingKnee: def(kneeAnim, [
     // A: the wind-up. The view dips about 5 degrees and drops as the left knee rises, eased in by 144 ms (a turn, not a

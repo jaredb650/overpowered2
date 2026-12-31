@@ -7,6 +7,7 @@
  *  - move-specific guarantees (the keyed kicks' own are in keyed.test.ts): boostKick rock-solid flight, springOff dip
  */
 import { HELD_OUT } from './drive';
+import { SIDE_SLOW } from './side';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { lookup } from '../../../audio/catalog';
@@ -506,11 +507,12 @@ describe('flyingKnee switch-knee pose sheet checks (docs/proposals/flying-knee-s
     expect(lawFailures(m)).toEqual([]);
   });
 
-  it('check 14: only the flying knee has slow marks; the boost only holds the leg out longer', () => {
+  it('check 14: only the flying knee has slow marks of its own; the boost and the side kick only hold the leg out longer', () => {
     for (const move of AIR_MOVES) {
       const { slow } = DEFS[move].law;
       if (move === 'flyingKnee') expect(slow?.extendMax, move).toBeGreaterThan(0.05);
       else if (move === 'boostKick') expect(slow, move).toBe(HELD_OUT);
+      else if (move === 'flyingSideKick') expect(slow, move).toBe(SIDE_SLOW);
       else expect(slow, move).toBeUndefined();
     }
   });

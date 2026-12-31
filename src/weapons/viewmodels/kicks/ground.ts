@@ -13,8 +13,9 @@ import { AXE_KICK, SPINNING_BACK_KICK, GROUND_SIDE_KICK, KICK, LEG_SWEEP, ROUNDH
 import { bend, DRIVES, HELD_OUT, driveAnim, ease as smooth } from './drive';
 import { LEG_REACH, along, clamp01, dipOf, kneeOf, lerp3, mix, setLeg } from './solve';
 import { hinge, keyedAnim } from './keyed';
+import { SIDE_SLOW, sideAnim } from './side';
 import {
-  AXE_CAM, AXE_KEYS, ROUNDHOUSE_CAM, ROUNDHOUSE_KEYS, SIDE_CAM, SIDE_KEYS, SPARTA_CAM, SPARTA_KEYS, SPIN_CAM, SPIN_KEYS, mirrored,
+  AXE_CAM, AXE_KEYS, ROUNDHOUSE_CAM, ROUNDHOUSE_KEYS, SPARTA_CAM, SPARTA_KEYS, SPIN_CAM, SPIN_KEYS, mirrored,
 } from './keys';
 import type { Cue, KickAnim, KickDef, KickDefs, KickFrame, KickOut } from './types';
 
@@ -602,13 +603,11 @@ export const DEFS: KickDefs<GroundMove> = {
     { at: 'hit', afterHit: 0.01, camTurn: [0.058, 0, 0.18] },
     { at: 'hit', sound: ['hit_punch', 0.9, 0.85] },
   ], { kind: 'knee', leg: 'R', face: 'knee', camPitch: 0.14, keyed: true }),
-  groundSideKick: def(keyedAnim(SIDE_KEYS, 1), [
-    { at: 0, sound: ['gear_rustle', 0.42, 0.96, 0.05] },
-    { at: GROUND_SIDE_KICK.chamberEnd, sound: ['kick_swing', 1.08, 0.90, 0.04], fov: [3.8, 0.18] },
+  groundSideKick: def(sideAnim('groundSideKick'), [
+    { at: 0, sound: ['gear_rustle', 0.42, 0.96, 0.05], camTurn: [-0.034, 0, 0.64], camY: [-0.025, 0.64] },
+    { at: GROUND_SIDE_KICK.chamberEnd, sound: ['kick_swing', 1.08, 0.90, 0.04], cam: [0.005, 0.014, 0], fov: [3.8, 0.18] },
     { at: 'hit', cam: [0.040, 0, 0], fov: [4.8, 0.16], shake: GROUND_SIDE_KICK.shake },
-  ], {
-    kind: 'thrust', leg: 'R', face: 'blade', keyed: true,
-  }, 'view', SIDE_CAM),
+  ], { kind: 'thrust', leg: 'R', face: 'blade', slow: SIDE_SLOW }),
   roundhouseL: def(keyedAnim(ROUNDHOUSE_KEYS, 1), roundhouseCues, { kind: 'swing', leg: 'R', face: 'instep', keyed: true }, 'view', ROUNDHOUSE_CAM),
   roundhouseR: def(keyedAnim(ROUNDHOUSE_KEYS, -1), roundhouseCues, { kind: 'swing', leg: 'L', face: 'instep', keyed: true }, 'view', mirrored(ROUNDHOUSE_CAM)),
   slideTackle: def(tackleAnim, [
