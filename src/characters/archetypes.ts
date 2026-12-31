@@ -23,6 +23,8 @@ export interface ArchetypeDef {
   stumps: 'flesh' | 'machine';
   /** Gait character: how heavily this body moves. 0 nimble, 1 ground-shaking. */
   weight: number;
+  /** Its ragdoll's mass over a bare body's of the same size: steel plate (`RigDef.heft`). */
+  heft?: number;
   /** What the upper body does at rest and while aiming. */
   stance: 'unarmed' | 'rifle' | 'pistol' | 'shoulder' | 'heavy' | 'blades' | 'shield' | 'staff';
   /** Not one of the enemy cast: `load()` with no list and `archetypes()` leave it out, so only a caller who names it pays for it. */
@@ -36,6 +38,9 @@ const def = (
   id: string, name: string, p: HumanoidProportions, accent: number, tris: number,
   stance: ArchetypeDef['stance'], weight: number, props: ArchetypeDef['props'] = [],
 ): ArchetypeDef => ({ id, name, rig: 'humanoid', proportions: p, accent: hex(accent), tris, props, stumps: 'flesh', weight, stance });
+
+/** The quick ones wear less steel; the rest carry about their own weight in plate. */
+const ELITE_HEFT: Readonly<Record<string, number>> = { elite_smg: 1.5, elite_sniper: 1.5, elite_advisor: 1.5, elite_riot: 2.3, elite_brute: 2.3 };
 
 /**
  * An Elite Troop: loaded on request, red for its accent (the owner's exception to the militia's rule), a gun in the right
@@ -51,7 +56,7 @@ const elite = (
   props.push({ model: gun!, socket: 'handR' });
   if (helmet) props.push({ model: helmet, socket: 'head' });
   if (back) props.push({ model: back, socket: 'back' });
-  return { ...def(id, name, p, 0xff1a12, tris, stance, weight, props), onRequest: true };
+  return { ...def(id, name, p, 0xff1a12, tris, stance, weight, props), onRequest: true, heft: ELITE_HEFT[id] ?? 2 };
 };
 
 export const ARCHETYPES: readonly ArchetypeDef[] = [
@@ -167,7 +172,8 @@ export function rigFor(a: ArchetypeDef): RigDef {
   if (a.rig === 'drone') return droneRig(a.id);
   if (a.rig === 'hound') return houndRig(a.id);
   if (a.rig === 'misprint') return misprintRig(a.id, a.proportions);
-  return humanoidRig(a.id, a.proportions);
+  const rig = humanoidRig(a.id, a.proportions);
+  return a.heft ? { ...rig, heft: a.heft } : rig;
 }
 
 /** The rig at modelling scale, which the baker builds against. */

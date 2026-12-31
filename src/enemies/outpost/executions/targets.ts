@@ -5,6 +5,7 @@
  */
 import type { EnemyId } from '../../../core/gameplay';
 import type { PlayerMoveState } from '../../../core/contracts';
+import { isEliteId } from '../elite/plan';
 import { KICK, KICK_DEFAULT_RADIUS, inSpartaKickHitbox } from '../../../weapons/melee/kickData';
 import type { Body, ExecState } from './scene';
 
@@ -95,6 +96,8 @@ export function execState(m: ManFacts): ExecState | null {
   if (NEVER.has(m.id) || !m.headOn || m.cuffed || m.collared || m.released || m.executing || m.airborne) return null;
   // A fake surrenderer with the pin out is a live grenade, not a prisoner. Fumbling for it, he can still be taken.
   if (m.fake === 'pinned') return null;
+  // An Elite on the floor is finished there, whatever his nerve is doing: he is not on his knees yet.
+  if (isEliteId(m.id) && (m.goreDown || m.rising) && isCompromisedForDowned(m)) return m.recovery === 'fours' ? 'fours' : 'downed';
   // Include soldiers whose fate just flipped to `'surrender'` before `surrender.enter()` runs `onSurrender()`.
   if (m.fate === 'surrender') return 'surrendered';
   if (m.corner === 'cower') return 'cower';

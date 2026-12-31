@@ -345,6 +345,10 @@ export class Enemy implements EnemyInstance {
   blade: Bladework | null = null;
   /** Bomber, burner and rocketeer tanks have blown. Stops a chain from firing twice. */
   tankBlown = false;
+  /** Whoever is finishing him has hold of him, or has torn the tanks off him: they do not go up. */
+  tankSafe = false;
+  /** His head is what the kill takes: no dying line, no last groan. */
+  noLastBreath = false;
   /** Ignored by ally targeting and enemy aggro (e.g. cuffed/scripted NPCs). */
   nonHostile = false;
   outOfIt = false;
@@ -487,6 +491,8 @@ export class Enemy implements EnemyInstance {
     this.boss = null;
     this.blade = null;
     this.tankBlown = false;
+    this.tankSafe = false;
+    this.noLastBreath = false;
     this.nonHostile = this.outOfIt = false;
     this.scriptedNpc = false;
     this.escorted = false;

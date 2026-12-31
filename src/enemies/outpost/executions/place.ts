@@ -18,6 +18,7 @@
  */
 import * as THREE from 'three';
 import { CG, type RayHit } from '../../../core/contracts';
+import { wrapAngle } from '../../../core/math';
 import { landingPoint } from './air';
 import { GLIDE_AIR, ease, playerAxes, span, type Span, type StepKey, type V3 } from './scene';
 
@@ -44,6 +45,9 @@ export const SPOT_ANGLES: readonly number[] = [0, 35, -35, 70, -70, 110, -110].m
 export const PATH_STEP = 0.1;
 /** Extended angles when the victim cannot be slid (a physics ragdoll lying near a wall). */
 const SPOT_ANGLES_FIXED: readonly number[] = [0, 35, -35, 70, -70, 110, -110, 145, -145, 180].map(d => (d * Math.PI) / 180);
+/** The furthest the player goes round a man on the floor to have him lying the right way (radians). */
+export const WALK_ROUND = 1.75;
+const WANTED = [0];
 /** How far he may be slid toward open space, and the tries along the way. */
 export const SLIDE = 0.4;
 const SLIDE_DIRS = 8;
@@ -130,7 +134,17 @@ export function findSpot(
   allowSlide = true,
   steps?: readonly StepKey[],
   stepTest: StepTest = clearPath,
+  /** The bearing from him the player would best stand at (radians), tried first, no further round him than `WALK_ROUND`. */
+  wanted?: number,
 ): boolean {
+  if (wanted !== undefined) {
+    const off = wrapAngle(wanted - Math.atan2(player.x - victim.x, player.z - victim.z));
+    WANTED[0] = Math.max(-WALK_ROUND, Math.min(WALK_ROUND, off));
+    if (trySpots(world, victim, player, dist, out, WANTED, steps, stepTest)) {
+      out.victim.copy(victim);
+      return true;
+    }
+  }
   if (trySpots(world, victim, player, dist, out, allowSlide ? SPOT_ANGLES : SPOT_ANGLES_FIXED, steps, stepTest)) {
     out.victim.copy(victim);
     return true;

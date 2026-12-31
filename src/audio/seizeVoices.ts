@@ -39,7 +39,7 @@ export class SeizeVoices {
     ctx.events.on('enemy:spawned', ({ enemy }) => this.dead.delete(enemy.char));
     ctx.events.on('enemy:deathVoice', enemy => {
       this.stopStun(enemy);
-      if (hasGroanVoice(enemy)) this.dead.set(enemy.char, speaker(enemy));
+      if (hasGroanVoice(enemy) && !(enemy as { noLastBreath?: boolean }).noLastBreath) this.dead.set(enemy.char, speaker(enemy));
     });
     ctx.events.on('enemy:pained', ({ enemy, result }) => {
       if (result.headStun && !result.killSoon && !result.doomed && !result.sure) this.stun(enemy);

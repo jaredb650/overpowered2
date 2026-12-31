@@ -186,20 +186,22 @@ def trim(x, lead=0.03, tail=0.10):
     return seg, a / SR
 
 
-def encode(x, path, target_lufs=-18.0, bitrate='32k', limit=0.84, max_peak=-1.0):
+def encode(x, path, target_lufs=-18.0, bitrate='32k', limit=0.84, max_peak=-1.0, lead_in=0.0):
     """Trim, level to `target_lufs` by ebur128, limit at -1.5 dBFS and write the MP3. The written file is measured and, if the limiter
     and the MP3 coder left it over `max_peak` it is written again with the limiter's ceiling lower (the loudness kept); if its loudness
-    is off by more than 0.25 LU, written again with the gain corrected. Returns the measures of the file that stands."""
+    is off by more than 0.25 LU, written again with the gain corrected. `lead_in`: seconds of silence put before it. Returns the measures
+    of the file that stands."""
     seg, lead = trim(x)
     i0, _ = lufs(seg)
     gain = target_lufs - i0
+    delay = f',adelay={round(lead_in * 1000)}:all=1' if lead_in > 0 else ''
     tmp = path + '.f32'
     part = path + '.part'  # written whole, then moved into place: a stopped run never leaves half a clip that a resume would trust
     seg.astype('<f4').tofile(tmp)
     try:
         for attempt in range(4):
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', tmp, '-af',
-                            f'volume={gain:.2f}dB,alimiter=limit={limit:.3f}:level=false:attack=2:release=60', '-ac', '1', '-ar', str(SR),
+                            f'volume={gain:.2f}dB,alimiter=limit={limit:.3f}:level=false:attack=2:release=60{delay}', '-ac', '1', '-ar', str(SR),
                             '-c:a', 'libmp3lame', '-b:a', bitrate, '-f', 'mp3', part], check=True)
             m = measure(part)
             redo = False

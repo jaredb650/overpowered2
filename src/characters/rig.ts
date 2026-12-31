@@ -73,6 +73,8 @@ export interface RigDef {
   bones: readonly BoneDef[];
   /** Overall height in meters, for spawning and for AI line of sight. */
   height: number;
+  /** How much heavier than flesh at this size its ragdoll is (steel plate). Left out: 1. */
+  heft?: number;
 }
 
 export interface HumanoidProportions {
