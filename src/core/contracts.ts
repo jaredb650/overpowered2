@@ -875,8 +875,6 @@ export interface CharacterLibrary extends GameSystem {
   spawn(archetype: string, role?: 'player'): CharacterInstance;
   rig(archetype: string): RigDef;
   archetypes(): string[];
-  /** Every model loaded by now, on-request ones too. */
-  loaded?(): string[];
   /** This model is loaded and can be spawned now: any of the cast, or an on-request model (`archetypes.ts`) once named to `load`. */
   has?(archetype: string): boolean;
 }

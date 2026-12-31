@@ -427,8 +427,6 @@ const ORGAN_SIZE: Record<OrganKind, number> = { lung: 0.15, liver: 0.14, heart: 
 const ORGAN_AT: Record<OrganKind, number> = { lung: 1.1, liver: 0.6, heart: 1, stomach: 0.55 };
 /** Pieces of one shape of one archetype's limb in the world at once (`Gore.cutLimbs`): four destroyed limbs' worth. */
 const PARTS_PER_SHAPE = 4;
-/** Seconds between two steps of preparing a late arrival's kit (`warmLate`). */
-const LATE_STEP = 0.12;
 /** The two ribcage fragments a blow-out throws, by the side the round came out of (his left is +X). */
 const BLOWN_RIBS: Record<string, readonly RibKind[]> = { L: ['ribsLL', 'ribsUL'], R: ['ribsLR', 'ribsUR'] };
 
@@ -5343,11 +5341,6 @@ export class Gore implements GoreSystem {
    * registers them to be drawn as instances. One borrowed body a limb: its bind copy has to be the trunk and that limb.
    */
   private cutLimbs(id: string, kit: TorsoKit): void {
-    for (const step of this.limbCuts(id, kit)) void step;
-  }
-
-  /** `cutLimbs` a limb at a time: the bare trunk first, then each of the four. */
-  private *limbCuts(id: string, kit: TorsoKit): Generator<void> {
     if (kit.limbs.length > 0) return;
     const library = this.ctx.characters;
     const started = performance.now();
@@ -5362,8 +5355,7 @@ export class Gore implements GoreSystem {
     } catch {
       // A stub library: no limbs are cut, and one destroyed bursts into meat, as before.
     }
-    for (const [li, bones] of KIT_LIMBS.entries()) {
-      yield;
+    KIT_LIMBS.forEach((bones, li) => {
       let parts: TorsoKit['limbs'][number] = [];
       try {
         if (!trunk) throw new Error('no trunk');
@@ -5379,52 +5371,9 @@ export class Gore implements GoreSystem {
         // A stub library, or a body it cannot lend: that limb bursts into meat, as before.
       }
       kit.limbs.push(parts);
-    }
+    });
     this.limbMs += performance.now() - started;
   }
-
-  /** The archetype being prepared between fights (`warmLate`), a step at a time. */
-  private late: Generator<void> | null = null;
-  private lateAt = 0;
-
-  private *prepare(id: string): Generator<void> {
-    const char = this.ctx.characters.spawn(id);
-    const kit = canCrawl(char) ? this.kitFor(char) : null;
-    if (isMachine(char)) {
-      char.rig.bones.forEach((def, bone) => { if (bone > 0 && def.severable) char.hideLimb(bone); });
-      this.wreckFor(char);
-    }
-    char.release();
-    if (!kit) return;
-    yield;
-    yield* this.limbCuts(id, kit);
-  }
-
-  /**
-   * Men whose models came after the start (the Elites, the later rounds' variants) had no kit yet, and the first of each to be burst
-   * was cut up on the spot: 40 to 60 ms in the middle of the kill. They are prepared while nobody is fighting, one short step at a time.
-   */
-  private warmLate(): void {
-    const { time, enemies, characters, game } = this.ctx;
-    if (game?.state !== 'playing' || time.realElapsed < this.lateAt || (enemies?.alive?.length ?? 1) > 0) return;
-    this.lateAt = time.realElapsed + LATE_STEP;
-    try {
-      if (this.late && !this.late.next().done) return;
-      this.late = null;
-      for (const id of characters.loaded?.() ?? []) {
-        if (this.kits.has(id) || this.lateDone.has(id)) continue;
-        this.lateDone.add(id);
-        this.late = this.prepare(id);
-        return;
-      }
-      // Everyone here is ready. Look again when more may have come.
-      this.lateAt = time.realElapsed + 2;
-    } catch {
-      this.late = null;
-    }
-  }
-
-  private readonly lateDone = new Set<string>();
 
   /** The kit for this archetype, cut on its first gib if `warm` did not (torso.ts). Hides the trunk's exits. */
   kitFor(char: CharacterInstance): TorsoKit {
@@ -7540,7 +7489,6 @@ export class Gore implements GoreSystem {
       if (body) this.flashCorpse(body, -Fallout.slots-f.slot);
     }
     this.blood.resetBudget();
-    this.warmLate();
     if (this.headsGoing.length > 0) this.burstHeadsDue(now);
     this.pastes.update(now, this.ctx.fx, this.finishPaste);
     // Last frame's shotgun blasts, a body at a time, as one or two swells each.
