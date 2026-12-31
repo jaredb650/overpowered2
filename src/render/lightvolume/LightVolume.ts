@@ -37,12 +37,15 @@ function texture3D(data: Uint16Array | Uint8Array, nx: number, ny: number, nz: n
   return t;
 }
 
-function runSingleWorkerBake(job: BakeJob): Promise<BakeResult> {
+const newWorker = (): Worker => new Worker(new URL('./bake.worker.ts', import.meta.url), { type: 'module' });
+
+/** `staff`: workers that hold the world's solid cells already and are kept for the next time. Without them, new ones for this once. */
+function runSingleWorkerBake(job: BakeJob, staff?: readonly Worker[]): Promise<BakeResult> {
   return new Promise<BakeResult>((resolve, reject) => {
-    const worker = new Worker(new URL('./bake.worker.ts', import.meta.url), { type: 'module' });
+    const worker = staff?.[0] ?? newWorker();
     worker.onmessage = (e: MessageEvent<BakeWorkerOut>) => {
       if (e.data.type !== 'result') return;
-      worker.terminate();
+      if (!staff) worker.terminate();
       resolve(e.data.result);
     };
     worker.onerror = e => {
@@ -53,7 +56,7 @@ function runSingleWorkerBake(job: BakeJob): Promise<BakeResult> {
   });
 }
 
-function runMultiWorkerBake(job: BakeJob, workerCount: number): Promise<BakeResult> {
+function runMultiWorkerBake(job: BakeJob, workerCount: number, staff?: readonly Worker[]): Promise<BakeResult> {
   return new Promise<BakeResult>((resolve, reject) => {
     const skyPartitions = partitionSkyDirs(workerCount);
     const workers: Worker[] = [];
@@ -66,7 +69,7 @@ function runMultiWorkerBake(job: BakeJob, workerCount: number): Promise<BakeResu
     };
 
     for (let i = 0; i < workerCount; i++) {
-      const w = new Worker(new URL('./bake.worker.ts', import.meta.url), { type: 'module' });
+      const w = staff?.[i] ?? newWorker();
       w.onerror = e => fail(new Error(`light volume worker failed: ${e.message}`));
       workers.push(w);
     }
@@ -75,7 +78,7 @@ function runMultiWorkerBake(job: BakeJob, workerCount: number): Promise<BakeResu
     coord.onmessage = (e: MessageEvent<BakeWorkerOut>) => {
       if (e.data.type !== 'result' || settled) return;
       settled = true;
-      coord.terminate();
+      if (!staff) coord.terminate();
       resolve(e.data.result);
     };
 
@@ -96,7 +99,7 @@ function runMultiWorkerBake(job: BakeJob, workerCount: number): Promise<BakeResu
             [msg.acc.buffer],
           );
         } else if (msg.type === 'done') {
-          helper.terminate();
+          if (!staff) helper.terminate();
           helpersRemaining--;
           if (helpersRemaining === 0) {
             coord.postMessage({ type: 'finish' } satisfies BakeWorkerIn);
@@ -148,6 +151,10 @@ export class LightVolume {
   private last: LightVolumeBakeInput | null = null;
   private relighting: Promise<void> | null = null;
   private again = false;
+  /** Workers waiting with this world's solid cells (`hire`), for the lamps that go out in play. */
+  private staff: Worker[] = [];
+  /** What `staff` holds, and how finely it was cut. */
+  private sub = 0;
   /** The sky colours the bake integrates. Linear irradiance-scale radiance. */
   skyZenith: [number, number, number] = [0.05, 0.068, 0.108];
   skyHorizon: [number, number, number] = [0.135, 0.175, 0.225];
@@ -195,11 +202,35 @@ export class LightVolume {
     return this.relighting = (async () => {
       try {
         do { this.again = false; await this.bake(this.last!, RELIGHT_WORKERS); } while (this.again);
+      } catch (e) {
+        // Hands lost: the next one starts from the world itself.
+        this.dismiss();
+        throw e;
       } finally { this.relighting = null; }
     })();
   }
 
+  private dismiss(): void {
+    for (const w of this.staff) w.terminate();
+    this.staff = [];
+  }
+
+  /**
+   * Gives a few workers the world's solid cells while it loads. Worked out and copied again for each lamp shot out, they held the
+   * page up for 20 to 90 ms, and nothing in them had changed.
+   */
+  private hire(solid: Uint8Array, count: number): void {
+    this.dismiss();
+    if (typeof Worker === 'undefined') return;
+    for (let i = 0; i < count; i++) {
+      const w = newWorker(), copy = solid.slice();
+      w.postMessage({ type: 'keep', solid: copy } satisfies BakeWorkerIn, [copy.buffer]);
+      this.staff.push(w);
+    }
+  }
+
   async bake(input: LightVolumeBakeInput, most = MAX_BAKE_WORKERS): Promise<void> {
+    const again = this.last === input && this.staff.length > 0;
     this.last = input;
     const { bounds, lights, isSolid, voxelGrid } = input;
     const size = bounds.getSize(new THREE.Vector3());
@@ -213,7 +244,10 @@ export class LightVolume {
     const t0 = performance.now();
     let sub: number;
     let solid: Uint8Array;
-    if (voxelGrid) {
+    if (again) {
+      sub = this.sub;
+      solid = new Uint8Array(0);
+    } else if (voxelGrid) {
       sub = 2;
       solid = resampleVoxelGrid(voxelGrid.data, voxelGrid.origin, voxelGrid.dims, nx, ny, nz, sub, origin, cell);
     } else {
@@ -261,10 +295,16 @@ export class LightVolume {
       skyZenith: this.skyZenith, skyHorizon: this.skyHorizon, bounce: this.bounce,
     };
     const cores = typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 4;
-    const workerCount = nx * ny * nz >= MULTI_WORKER_MIN_VOXELS ? Math.min(most, Math.max(2, cores)) : 1;
+    const many = nx * ny * nz >= MULTI_WORKER_MIN_VOXELS;
+    if (!again) {
+      this.sub = sub;
+      this.hire(solid, many ? Math.min(RELIGHT_WORKERS, Math.max(2, cores)) : 1);
+    }
+    const staff = again ? this.staff : undefined;
+    const workerCount = staff ? staff.length : many ? Math.min(most, Math.max(2, cores)) : 1;
     const result = workerCount > 1
-      ? await runMultiWorkerBake(job, workerCount)
-      : await runSingleWorkerBake(job);
+      ? await runMultiWorkerBake(job, workerCount, staff)
+      : await runSingleWorkerBake(job, staff);
     const t2 = performance.now();
     // Another map was loaded meanwhile.
     if (this.last !== input) return;

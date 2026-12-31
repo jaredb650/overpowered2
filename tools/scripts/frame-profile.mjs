@@ -104,8 +104,13 @@ export default async function (page, { sleep, outDir }) {
     return { atS: r2(at / 1000), ms: r2(ms), top: [...by].filter(([k]) => !/game\.frame|Game\.ts|capture\.ts|\(root\)|\(anon\) :/.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 16).map(([k, v]) => `${v.toFixed(1)} ${k}`) };
   });
   // What the frames over the budget have in common: time by function in frames over 12 ms, less what the same function takes in a middling one.
+  // Every frame over PROF_OVER ms (default 14) together: which functions of ours they spent it in, by itself and with what they call.
+  const over = runs.filter(r => r.ms > Number(env.PROF_OVER ?? 14)), oSelf = new Map(), oIncl = new Map();
+  for (const { list } of over) for (const [n, dt] of list) { add(oSelf, name(n), dt); const seen = new Set(); for (let q = n; q; q = q.parent) { const k = name(q); if (!seen.has(k)) { seen.add(k); add(oIncl, k, dt); } } }
+  const share = (m, c) => [...m].filter(([k]) => /src\//.test(k)).sort((a, b) => b[1] - a[1]).slice(0, c).map(([k, v]) => `${(v / Math.max(1, over.length)).toFixed(2)} ${k}`);
+  const heavy = { frames: over.length, of: runs.length, self: share(oSelf, 45), inclusive: share(oIncl, 110) };
   const links = await page.evaluate(n => window.__links.slice(n), linked0);
-  const out = { links, slow, frames, cpuMs: q(f.cpu), gpuMs: q(f.gpu), calls: q(f.calls), tris: q(f.tris), alive: q(f.alive), self: top(self), files: top(files), inclusive: top(incl, 110) };
+  const out = { heavy, links, slow, frames, cpuMs: q(f.cpu), gpuMs: q(f.gpu), calls: q(f.calls), tris: q(f.tris), alive: q(f.alive), self: top(self), files: top(files), inclusive: top(incl, 110) };
   writeFileSync(join(outDir, `prof.${env.PROF_LABEL ?? 'run'}.json`), JSON.stringify(out, null, 1));
   return { frames, cpuMs: out.cpuMs, gpuMs: out.gpuMs, calls: out.calls, tris: out.tris };
 }

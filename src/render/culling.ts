@@ -14,7 +14,7 @@ import { FullscreenPass } from './fullscreen';
 /** Pixels of the depth buffer a side of one tile. */
 const TILE = 16;
 /** Texels of the still shadow map a side of one tile. */
-const SHADE_TILE = 8;
+const SHADE_TILE = 16;
 /** Metres a thing must be behind the furthest depth in its tiles. Covers what is laid on it (blood, cloth) and rounding. */
 const BEHIND = 0.2;
 const SHADE_BEHIND = 0.08;
@@ -25,6 +25,8 @@ const MOST_SLIDE = 14;
 /** Tiles looked at for one thing. Bigger than that on screen, it is drawn. */
 const MOST_TILES = 900;
 const RING = 3;
+/** Frames the shade's picture is fetched over. */
+const STRIPS = 4;
 /** Frames from one picture of the depth to the next. */
 const EVERY = 3;
 
@@ -42,7 +44,7 @@ class Readback {
   constructor(private readonly gl: WebGL2RenderingContext, private readonly size = RING) {}
 
   /** Reads the bound framebuffer's corner. False when every buffer is still on its way. */
-  start(width: number, height: number, into: () => Uint8Array, done: () => void): boolean {
+  start(width: number, height: number, into: () => Uint8Array, done: () => void, from = 0): boolean {
     const { gl } = this;
     let slot = this.ring.find(r => r.sync === null);
     if (!slot) {
@@ -57,7 +59,7 @@ class Readback {
       gl.bufferData(gl.PIXEL_PACK_BUFFER, bytes, gl.STREAM_READ);
       slot.bytes = bytes;
     }
-    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+    gl.readPixels(0, from, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     slot.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     if (!slot.sync) return false;
@@ -282,7 +284,7 @@ export class AlreadyInShade {
 
   constructor(renderer: THREE.WebGLRenderer) {
     const gl = renderer.getContext() as WebGL2RenderingContext;
-    this.read = new Readback(gl, 2);
+    this.read = new Readback(gl, STRIPS);
     // The map is bound for comparing. A sampler of its own reads the plain depth without touching the texture.
     this.sampler = gl.createSampler();
     if (this.sampler) {
@@ -318,13 +320,26 @@ void main() {
       gl.bindSampler(0, null);
     }
     const tiles = { size, toMap: toMap.clone(), across: 1 / (camera.right - camera.left), along: 1 / (camera.far - camera.near) };
-    let data!: Uint16Array;
-    this.read.start(size, size, () => new Uint8Array((data = new Uint16Array(size * size * 2)).buffer), () => {
-      if (turn === this.turn) this.seen = { data, ...tiles };
+    // Fetched in strips, one a frame: all at once it held a frame up.
+    const data = new Uint16Array(size * size * 2), rows = Math.ceil(size / STRIPS);
+    this.strips = Array.from({ length: STRIPS }, (_, i) => (): void => {
+      const from = i * rows, count = Math.min(rows, size - from);
+      if (count <= 0) return;
+      this.read.start(size, count, () => new Uint8Array(data.buffer, from * size * 4, count * size * 4), () => {
+        if (turn === this.turn && from + count >= size) this.seen = { data, ...tiles };
+      }, from);
     });
   }
 
-  poll(): void { this.read.poll(); }
+  /** The strips of the newest map still to be asked for. */
+  private strips: (() => void)[] = [];
+
+  poll(renderer: THREE.WebGLRenderer): void {
+    this.read.poll();
+    if (this.strips.length === 0 || !this.target) return;
+    renderer.setRenderTarget(this.target);
+    this.strips.shift()!();
+  }
 
   test(x: number, y: number, z: number, radius: number): boolean {
     return this.seen !== null && ballShaded(this.seen, x, y, z, radius);

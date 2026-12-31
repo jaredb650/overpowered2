@@ -10,6 +10,8 @@ import {
 } from './bakeCore';
 
 export type BakeWorkerIn =
+  /** The world's solid cells, kept for every job after this that comes without them (a lamp shot out moves no wall). */
+  | { type: 'keep'; solid: Uint8Array }
   | { type: 'full'; job: BakeJob }
   | {
       type: 'coord';
@@ -70,12 +72,17 @@ interface CoordState {
   bounce: number;
 }
 
+let kept: Uint8Array | null = null;
 let coord: CoordState | null = null;
 const workerSelf = self as unknown as Worker;
 
 self.onmessage = (e: MessageEvent<BakeWorkerIn>) => {
   const msg = e.data;
+  if ('job' in msg && msg.job.solid.length === 0 && kept) msg.job.solid = kept;
   switch (msg.type) {
+    case 'keep':
+      kept = msg.solid;
+      return;
     case 'full': {
       const result = runBake(msg.job, fraction => {
         workerSelf.postMessage({ type: 'progress', progress: fraction } satisfies BakeWorkerOut);

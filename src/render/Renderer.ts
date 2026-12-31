@@ -1543,7 +1543,7 @@ export class Renderer implements RenderSystem {
     if (camera.parent === null) camera.updateMatrixWorld();
     if (viewCamera.parent === null) viewCamera.updateMatrixWorld();
     this.hidden.poll();
-    this.shade.poll();
+    this.shade.poll(renderer);
     this.shaders.on = this.ctx?.game?.state === 'playing';
     this.shaders.start(this.sceneTarget);
     this.eye.setFromMatrixPosition(camera.matrixWorld);
