@@ -407,6 +407,21 @@ Three stackable mods for the Trommel (`buzzsaw`, key 8), each in its own slot so
 
 - **Tests & proofs:** `src/weapons/trommelMods.test.ts` (10 tests covering pack pool/no-reload/8% in-hand-only slowdown, 32 rps & 0.45 s spin-up + overdrive spin audio, spiderweb ADS hold/toggle/focus/spread, 4-mod stacking, shop `lockWave`, `MOD_ORDER`, `REMOTE_MODS`, viewmodel & studio parity) and `tools/scripts/coop-fx-matrix.mjs` (`trommel-motor`, `trommel-pack`).
 
+## Trommel mods 2: gear ratio, tracer belt, twin, oversized holo (2026-12-31)
+
+The owner's four. They stack with everything else on the gun; only the two sights exclude each other.
+
+| Mod | id | What it does | Shop |
+| --- | --- | --- | --- |
+| **Improved gear ratio** | `trommelGear` | Rate x1.25 on whatever the motor gives (25 to 31.25; 40 with the Overdrive motor) and the cone x3, 0.012 to **0.036 rad** (`TROMMEL_GEAR`). The owner's order: the one mod that opens this gun's cone. The stock 0.012 stays. The hip brackets open to the real cone (`modCone`, `ui/hud/crosshair.ts`) | 1,600, wave 10 / 5 |
+| **Tracer belt** | `trommelTracer` | Every fifth round is drawn as `trommelTracer` (`WeaponDef.tracerEvery`): a fat red streak at 220 m/s, an afterglow for 0.34 s and six embers where it lands. No number changes. It shows over a perk's tracer | 700, wave 8 / 4 |
+| **Twin Trommel** | `trommelTwin` | A second gun geared to the first. Rate x2 after every other mod (50; 64 with the motor; **80** with both), magazine, reserve and cap x2 (240 / 480 / 720; 960 with the pack). Each round's recoil, kick, shake and FOV punch x0.6, so the whole is 1.2 times one gun's. The clusters fire in turn (`twinCluster`, barrel 0 and 1, sockets `muzzle1` and `muzzle31`), the second heard at 0.94 pitch | 5,500, wave 15 / 8 |
+| **Oversized holo sight** | `trommelHolo` | Slot `sight`. Zoom 0.42 in 0.26 s; right click spins the barrels, as the spiderweb does. Window 80 x 58 mm | 1,100, wave 10 / 5 |
+
+- Aimed with either sight the flash is drawn at 0.32 of its size (`aimFlash`), with no muzzle smoke, and the brass drops out and down: at full size both filled the picture.
+- Co-op: the burning round goes on the fire event's `tc` (`PERK_TRACERS`, appended); the round's direction is already sent, so the wider cone needs nothing. `limitsOf` reads the 80 a second from the rows. `trommel_shot` has 12 voices and `RoundPacer` keeps 96 arrivals.
+- Tests: `src/weapons/trommelMods2.test.ts`. Pictures: `tools/scripts/trommel-mods2-shots.mjs`; live rates and frames: `trommel-mods2-live.mjs`; co-op rows `trommel-gear` and `trommel-twin`.
+
 ## The Bellows: a shockwave and a draw (2026-12-02)
 
 The microwave gun (the Autoclave) is gone: the owner's word was that it "sucks", and that key 7's second gun should be a physics

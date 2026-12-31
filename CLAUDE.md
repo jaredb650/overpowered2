@@ -91,7 +91,9 @@ https://jaredb650.github.io/overpowered2/ (GitHub Pages, `.github/workflows/page
   rounds land inside a circle drawn on the crosshair that opens as it fires (`src/weapons/sprig.ts`). Semi mode and the
   SPRIG without the sear are dead accurate. It is a deliberate meme upgrade: never remove the cone, never tighten it to
   nothing, and never copy it to another gun or mod.
-- **Endless Humans has two parts.** Rounds 1 to 10 are the Commander's: he comes down himself on round 10
+- **And the Trommel's Improved gear ratio mod (owner, 2026-12-31):** it alone opens the gun's small cone, three times (0.012 to
+  0.036 rad), for 25% more rate. The stock gun keeps its 0.012; its other mods never touch it.
+- **Endless Humans has two parts. Rounds 1 to 10 are the Commander's: he comes down himself on round 10
   (`FINAL_WAVE = 10`, `src/enemies/commander/adaptations.ts`) and killing him fulfils the contract. The player is then
   offered **Overtime** once (accept, or clock out with the win). From round 11 General Whitcombe of Theatre Command runs
   the humans and the mode is truly endless (`src/enemies/outpost/overtime/`, `docs/notes/overtime.md`); **after accepting,

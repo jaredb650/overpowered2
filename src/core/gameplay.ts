@@ -66,7 +66,7 @@ export type WeaponId =
  */
 export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'reddot' | 'raufoss' | 'harrowAcog' | 'gimletAcog' | 'gimletDot' | 'gimletCan' | 'gimletGl'
   // The heavy guns' mods: the Trommel's 12 mm rechamber, ammo backpack, overdrive motor and spiderweb sight, and the Sabot's muzzle brake.
-  | 'trommel12' | 'trommelPack' | 'trommelMotor' | 'trommelSight' | 'sabotBrake'
+  | 'trommel12' | 'trommelPack' | 'trommelMotor' | 'trommelSight' | 'trommelGear' | 'trommelTracer' | 'trommelTwin' | 'trommelHolo' | 'sabotBrake'
   // The Ultramag's suppressor, reflex sight, laser module, extended magazine, compensator, lightened slide, hair trigger and Hyper Mag rebarrel.
   | 'ultramagCan' | 'ultramagDot' | 'ultramagLam' | 'ultramagMag' | 'ultramagComp' | 'ultramagSlide' | 'ultramagTrigger' | 'ultramagHyper'
   // The Deuce's quad barrels and speed loader, the pump's choke, the Judge's extended hammer and comfort grip.
@@ -191,8 +191,9 @@ export interface FireNote {
    */
   swing?: { sound: string; pitch: number; heavy: boolean; energy: boolean; move?: string; duration?: number };
   /**
-   * Co-op, on a watcher's screen only: the tracer a perk of the shooter's gives their rounds (Hellfire, Bloodthirst,
-   * Berserk), as the shooter said it. Unset or null: the gun's own tracer.
+   * The tracer this round has in place of the gun's own: the Trommel's tracer belt says it on every fifth round
+   * (`WeaponDef.tracerEvery`). On a watcher's screen also the one a perk of the shooter's gives their rounds (Hellfire,
+   * Bloodthirst, Berserk), as the shooter said it. Unset or null: the gun's own tracer.
    */
   tracer?: TracerKind | null;
   /**

@@ -38,7 +38,7 @@ import { flashBurst, slugWave } from './mattockFire';
 import { AUGER } from './auger';
 import { AUGER_WATCHED, augerWave, sweepMen } from './augerFire';
 import { THROWBACK } from './throwback';
-import { RoundPacer } from './trommelSound';
+import { RoundPacer, TWIN_SPACING } from './trommelSound';
 import { spinupOffset } from '../audio/minigun';
 
 // ---------------------------------------------------------------------------------------------
@@ -179,6 +179,10 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   trommelPack: { look: 'none', sees: 'a belt to the pack in place of the drum: draws straight from reserve so they never pause to reload' },
   trommelMotor: { look: 'rate', sees: 'the faster spin-up and thirty-two rounds a second' },
   trommelSight: { look: 'none', sees: SIGHT },
+  trommelHolo: { look: 'none', sees: SIGHT },
+  trommelGear: { look: 'rate', sees: 'a quarter more rounds a second, scattered as the shooter\'s went (each round\'s own direction is sent)' },
+  trommelTracer: { look: 'round', sees: 'the same fifth round burning as on the shooter\'s screen, its afterglow and its embers' },
+  trommelTwin: { look: 'rate', sees: 'the second barrel cluster on the gun, twice the rounds, flashes and tracers out of each cluster in turn' },
   autocannonFlak: { look: 'shell', sees: 'the flak shell\'s air burst: ring, sparks, light and fragment tracers' },
   autocannonBarrel: { look: 'shell', sees: 'the faster 20 mm shell in flight' },
   rocketTube: { look: 'shell', sees: 'the faster rocket in flight' },
@@ -687,6 +691,8 @@ export class Watcher {
     if (def.twinTube && barrel === 1) {
       const right = this.v.crossVectors(s.forward, UP).normalize();
       at.addScaledVector(right, 0.11).addScaledVector(UP, 0.05);
+    } else if (def.twinCluster && barrel === 1) {
+      at.addScaledVector(this.v.crossVectors(s.forward, UP).normalize(), TWIN_SPACING);
     }
     const sear = searAuto ? def.sear : undefined;
     fx.muzzleFlash(at, s.forward, sear && def.muzzle !== 'suppressed' ? sear.muzzle : def.muzzle, { pattern: def.muzzlePattern, source: s, left, barrel, world: true });

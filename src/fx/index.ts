@@ -148,7 +148,7 @@ class Fx implements FxSystem {
   muzzleFlash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, options: boolean | MuzzleOptions = false): void {
     const opts = typeof options === 'object' ? options : undefined;
     muzzleFlash(this.core, position, dir, kind, options === true, opts);
-    if (options !== true && !opts?.sight) this.muzzleSmoke.fire(this.core, position, kind, opts?.source, opts?.left, opts?.barrel);
+    if (options !== true && !opts?.sight && !(opts?.size && opts.size < 1)) this.muzzleSmoke.fire(this.core, position, kind, opts?.source, opts?.left, opts?.barrel);
   }
 
   muzzleBloom(at: THREE.Vector3, size: number, seconds: number, minPx: number, r: number, g: number, b: number): void {

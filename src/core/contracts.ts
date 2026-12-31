@@ -1330,7 +1330,9 @@ export type TracerKind = 'dart' | 'dartFast' | 'dartPyro' | 'piledriver' | 'pile
   // The Mattock's own, one a load (fx/recipes/muzzle.ts TRACERS): buckshot, flechettes, the slug, the rubber round, the flash shell and Dragon's breath.
   | 'mattockBuck' | 'mattockDart' | 'mattockSlug' | 'mattockRubber' | 'mattockFlash' | 'mattockDragon'
   // The AUGER's (docs/proposals/auger.md): the fat pale-amber 20 mm shot and its fragments' short dull-orange streaks.
-  | 'auger' | 'augerSpall';
+  | 'auger' | 'augerSpall'
+  // The Trommel's tracer belt: every fifth round, a fat red-orange burn with an afterglow down its path and embers where it lands.
+  | 'trommelTracer';
 /** Metres per second for both the drawn thermobaric front and the band that throws bodies. */
 export const THERMOBARIC_SPEED = 343;
 /** Cause of a blast that is only the wave racing out from one: it breaks glass and props, never a framed building. */
@@ -1401,6 +1403,8 @@ export type MuzzleSource = THREE.Object3D | {
 export type MuzzlePattern = 'piledriver' | 'brake' | 'figure8' | 'comp' | 'sabotStd' | 'sabotBrake' | 'awl50' | 'longBrake' | 'howitzer' | 'trommel12';
 
 export interface MuzzleOptions {
+  /** Times the flash's size: a gun whose muzzles lie right under the sight picture draws a small one while aimed. Unset: 1. */
+  size?: number;
   /** Fired with a full-screen scope up: the light and a glow under the picture, none of the fire, which through the glass would fill it. */
   sight?: boolean;
   /** World-space blast at a Frame's gun, independent of handheld muzzle attachments. */

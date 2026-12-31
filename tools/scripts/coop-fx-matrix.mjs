@@ -952,6 +952,15 @@ const CASES = [
       ok(s.sent.fire >= 20, `the backpack feeds straight through a small mag (${s.sent.fire} rounds)`, s.sent);
       ok(w.watched.reloads === 0, 'the ammo backpack never reloads', w.watched);
     } }) },
+  { id: 'trommel-gear', weapon: 'buzzsaw', mods: ['trommelGear', 'trommelHolo'], fire: { hold: 2200 }, settle: 900, shotAt: 1900,
+    expect: gun({ same: ['burst'], ends: ['burst'], sounds: ['trommel_shot', 'trommel_shot_last'], tol: 0.6 }) },
+  // Every fifth round burns on the watcher too, and both clusters flash.
+  { id: 'trommel-twin', weapon: 'buzzsaw', mods: ['trommelTwin', 'trommelTracer', 'trommelGear'], fire: { hold: 2200 }, settle: 900, shotAt: 1900,
+    expect: gun({ same: ['burst'], ends: ['burst'], sounds: ['trommel_shot', 'trommel_shot_last', 'minigun_spinup', 'minigun_spindown'], tol: 0.6, more(s, w, ok) {
+      ok(s.sent.fire >= 70, `the twin fires twice the rounds (${s.sent.fire} in 2.2 s)`, s.sent);
+      const burning = n(w.log.tracers, 'trommelTracer');
+      ok(burning > 0 && Math.abs(burning - s.sent.fire / 5) <= 2, `every fifth round burns on the watcher (${burning} of ${s.sent.fire})`, w.log.tracers);
+    } }) },
   { id: 'piledriver', weapon: 'piledriver', fire: { hold: 800 }, settle: 800, shotAt: 450, expect: gun() },
   { id: 'piledriver-raufoss', weapon: 'piledriver', set: { alt: true }, fire: { hold: 500 }, settle: 900, shotAt: 350,
     expect(s, w, ok) {

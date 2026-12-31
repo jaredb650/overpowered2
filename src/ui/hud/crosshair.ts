@@ -42,6 +42,8 @@ interface Reticle {
   spins?: boolean;
   /** Reticle draws the real pellet cone instead of a fixed gap. */
   trueCone?: boolean;
+  /** The brackets stand where the gun's own art puts them, and open by what a mod adds to its cone (the Trommel's gear ratio). */
+  modCone?: boolean;
 }
 
 const tick = (len: number, w: number, r = 0) => poly(`${-w},${-r - len} ${w},${-r - len} ${w},${-r} ${-w},${-r}`);
@@ -191,7 +193,7 @@ const RETICLES: Record<WeaponId, Reticle> = {
     gap: 0, kick: 12, speedGap: 0,
   },
   // The rotary cannon: four fat blocks that every round throws wide. It no longer turns: a spinning ring was the saw.
-  buzzsaw: { core: DOT, arms: four(tick(7, 2.3, 10)), gap: 3, kick: 2.4, speedGap: 3 },
+  buzzsaw: { core: DOT, arms: four(tick(7, 2.3, 10)), gap: 3, kick: 2.4, speedGap: 3, modCone: true },
   // The heavy machine gun: long heavy bars to either side and short ones above and below, kicked far apart by each round.
   piledriver: {
     core: DIAMOND,
@@ -684,11 +686,11 @@ export class Crosshair {
   }
 
   /** Radius of a real cone on screen, in reticle units, from the camera's actual FOV. */
-  private coneUnits(s: HudState): number {
+  private coneUnits(spread: number): number {
     const fov = this.ctx.render.camera?.fov;
-    if (typeof fov !== 'number' || s.spread <= 0) return 0;
+    if (typeof fov !== 'number' || spread <= 0) return 0;
     const half = Math.tan((fov * Math.PI) / 360);
-    return (Math.tan(s.spread) / half) * 540;
+    return (Math.tan(spread) / half) * 540;
   }
 
   private aimCheck(dt: number): void {
@@ -744,7 +746,7 @@ export class Crosshair {
 
     this.bloom = damp(this.bloom, 0, 13, dt);
     const d = this.def;
-    const cone = d.trueCone ? this.coneUnits(s) : 0;
+    const cone = d.trueCone ? this.coneUnits(s.spread) : d.modCone && s.spread > WEAPONS[s.weapon].spread ? this.coneUnits(s.spread) : 0;
     const gap = d.gap + this.bloom + (Math.min(s.speed, SPEED_FULL) / SPEED_FULL) * d.speedGap;
     // A flattened pattern (the duckbill choke) opens the brackets across more than up: the cone's share of the gap is stretched.
     const gx = Math.round((gap + cone * s.spreadX) * 4);
