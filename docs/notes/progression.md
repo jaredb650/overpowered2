@@ -208,25 +208,37 @@ The walkie and designator are the viewmodel's `Offhand`, driven by `progression.
 
 | Strike | Timeline after the click | Notes |
 |---|---|---|
-| Airstrike | Radio 0, cue 3, Lancer over the mark 4.4, 24 bombs land 4.7 to 5.8, the big one lands 7.4 | Finale radius 20, instakill, only throws the player. See "The bombing run" |
+| Airstrike | Radio 0, 24 bombs leave the Lancer 1.8 to 2.9, cue 3, Lancer over the mark 4.1, they land 5 to 6.1, the big one lands 7.7 | Finale radius 20, instakill, only throws the player. See "The bombing run" |
 | Warthog | Cue 2, 50 shells 4 to 6.45, roar 6.5, jet overhead 6 | 60 m corridor, 1.2 m spacing. Each shell gets a clear line to its own impact, so an overhang cannot eat part of the run |
 | Orbital | Pilot laser 0.9 s, beam 7.4 s, then it detonates | Steers at 34 m/s. **Wide** to 2.6 s: 420 damage a second in 6 m, sets people alight. **Drawing in** to 6.7 s: 6 m to 2.2 m, pink to red, up to 4,200 a second (a boss takes 840 at most), and from a quarter of the way whoever it kills is vaporized. **White** for the last 0.7 s. **Detonation**: everyone in 20 m is vaporized, through cover; bosses take 900; a building takes it as a 20 m bomb. The player is pushed, never hurt. RMB lets go: the beam parks, plays out and detonates there, and the gun comes back. `beamAt` in `orbital.ts` is the whole clock; the rumble is felt from 75 m and `orbital_focus` climbs for the 4.8 s it draws in |
 | AC-130 | Inbound 0 to 9, on station to 129, gone by 141 | No mark: tap or hold the key. See below |
 | Black Sun | Grows 1 s, pulls to 6.2, collapses, implodes at 6.75 | Dragged by the feet, walls hold them, crush within 3.5 m from T+2.6. Corpses orbit at 10 m. Implosion radius 28, bodies leave at about 55 m/s. Uses `finisher`, so the nuke keeps its own recipe |
 | Nuke | Siren 6 s, missile for the last 2.8 s, flash, front from 38 to 105 m/s | Kills every enemy it reaches, bosses within a few frames despite their per-hit cap. Sky, ash, cloud and moonlight stay for 45 s, gone by 70 s |
 
-**The bombing run** (2026-12-26, `airstrike.ts`, `bomber.ts`, numbers in `AIRSTRIKE`). The old strike's 15 rockets out of an empty
-sky are a pass by the flyable Lancer. It comes in from ahead of the caller, 34 degrees off their line of sight (`slant`), 56 m
-over the mark or 16 m over the tallest roof on its way, belly doors open, then sweeps its wings, lights its burners and climbs out.
-- **Worked back from the ground.** Where and when each bomb lands is rolled when the strike is called, and the release point, speed
-  and gravity are whatever puts it there. Every fall takes 2 s from any height, so the rhythm on the ground is always the same.
-- **Blocked falls.** A bomb whose path meets a wall starts straight above its own mark instead, under the roof if there is one, at
-  the speed it would have had, with a puff at the ceiling. Aims past the edge of the map are drawn in toward the mark.
+**The bombing run** (2026-12-26, made honest 2026-12-30; `airstrike.ts`, `bomber.ts`, numbers in `AIRSTRIKE`). The old strike's 15
+rockets out of an empty sky are a pass by the flyable Lancer. It comes in from ahead of the caller, 34 degrees off their line of
+sight (`slant`), 110 m over the mark (it was 56, which the owner found far too low) or 40 m over the tallest roof on its way, belly
+doors open, then sweeps its wings, lights its burners and climbs out.
+- **Every bomb comes off the aircraft, at the aircraft's own speed (66 m/s), and falls the whole way.** No bomb may start anywhere
+  else. Until 2026-12-30 one whose way was blocked started in the air over its own mark, and the rest left at 84 m/s and flew out
+  ahead of the nose; the owner saw both. Where and when each bomb lands is still rolled when the strike is called. Its fall takes 3.2 s
+  from any height, and `dragFor` finds the drag that puts it there, so the rhythm on the ground is always the same and every bomb
+  drops back behind the aircraft. Aims past the edge of the map are drawn in toward the mark.
+- **What is in the way is met.** A bomb goes off on the first thing it hits. One whose floor has a roof over it (`under`) breaks its
+  way in instead (`src/weapons/bore.ts`, `ProjectileSpec.bore`): at each thing that can break it makes a hole (`WorldObjects.bore`),
+  with a small blast, dust and falling ceiling, for up to 3 of them (the big bomb: 12), and goes off on the marked floor. Something
+  its bombs cannot break (`WorldObjects.givesWayTo`), or thicker than 3 m, it goes off on.
+- **The side it comes from.** If a tower would stop some of the bombs and the other side of the caller's view is clearer, it comes
+  from there (`line`). With towers on both sides, the towers take the hits.
+- **A solid roof cannot be marked** (`Targeting.roofed`): when what is over the mark and most of the ground 8 m round it cannot be
+  broken, the ring goes out, the click is refused with a line in the feed, and the call-in is kept. Share of the floor this covers:
+  Crucible 32 %, Open Mind 25 %, Chancery 24 %, Bank 22 %, Outpost 18 %, Desert 8 %, Kill House 2 %, Office, Holdfast and Retraining none.
 - **The stick:** 24 bombs of the old rockets' damage (100, radius 6), aimed inside 14 m so no blast leaves the 20 m ring. They
   are real projectiles (`bomb`, with `drag`), and are drawn as a `howitzer` blast through `ExplosionSpec.look`, damage and sound as a rocket.
-- **The big one:** a 5.5 m bomb on a drogue (`ordnance.ts` `BombFall`), 3.2 s in the air. The blast is unchanged; the picture adds
+- **The big one:** a 5.5 m bomb on a drogue (`ordnance.ts` `BombFall`), 4.7 s in the air, the last thing out of the belly. The blast is unchanged; the picture adds
   `fx.heavyBlast` at 0.7 and a shorter screen flash. The aircraft and the fireball are built with the map.
-- `tools/scripts/airstrike-clip.mjs` films it on any map; `airstrike.test.ts` checks where and when everything lands.
+- `tools/scripts/airstrike-clip.mjs` films it on any map; `airstrike.test.ts` checks that all of it comes off the aircraft and
+  where and when it lands; `world/map/office/office-airstrike.test.ts` bombs the real Office and looks for the holes.
 
 
 ### Co-op: every call-in on every screen

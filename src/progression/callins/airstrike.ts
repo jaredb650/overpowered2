@@ -1,17 +1,20 @@
 /**
- * Airstrike: a bombing run. Radio, a ring, a second cue, and a Lancer comes in over the mark (bomber.ts). A stick of iron
+ * Airstrike: a bombing run. Radio, a ring, a second cue, and a Lancer comes in high over the mark (bomber.ts). A stick of iron
  * bombs leaves its belly in a ripple, falls back behind it nose over nose and walks across the mark. The last thing out is
  * one enormous bomb on a drogue, which hangs over the smoke for a beat of silence and is the largest single blast here.
  *
- * Everything is laid out when the strike is called, backwards from where and when each bomb lands: the first game's rhythm
- * is on the ground, and the releases are whatever puts it there. So a tower or a roof in the way costs no bombs. One whose
- * fall is blocked starts in the open air straight above its own mark instead, under the roof if there is one.
+ * Every bomb comes off the aircraft, at the aircraft's own speed, and falls the whole way. Where and when each one is to land
+ * is laid out when the strike is called, because the first game's rhythm is on the ground; its release is the moment that puts
+ * it there. What stands in its way it meets: it goes off on it, or, if it was meant for a floor under that roof, it breaks its
+ * way down through it (weapons/bore.ts).
  */
 import * as THREE from 'three';
 import { AIRSTRIKE as A, CALLINS } from '../data';
+import { boreThrough } from '../../weapons/bore';
+import type { Bore } from '../../core/gameplay';
 import { bomberFor, type Bomber } from './bomber';
 import { GroundRing, type GroundProbe } from './ground';
-import type { BombFall } from './ordnance';
+import type { BombFall, BoreThrough } from './ordnance';
 import { aboveFloor, rngOf, roll, type Strike, type StrikeKit, type StrikeOrder } from './shared';
 
 const B = A.bomber;
@@ -19,9 +22,6 @@ const _vel = new THREE.Vector3();
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _run = new THREE.Vector3();
-const DOWN = new THREE.Vector3(0, -1, 0);
-/** Points of a fall checked for a wall, as shares of its time. */
-const CHECKS = [0, 0.4, 0.62, 0.8, 0.92, 1] as const;
 
 /** One bomb, worked out before it is dropped. */
 interface Drop {
@@ -30,16 +30,29 @@ interface Drop {
   readonly velocity: THREE.Vector3;
   gravity: number;
   drag: number;
-  /** It came off the aircraft. Otherwise it starts over its own mark. */
-  belly: boolean;
-  /** It starts under a roof, whose height this is. */
-  roof: number | null;
+  /** Its floor is under a roof, so it breaks its way down to it. */
+  bore: Bore | null;
 }
 
-const newDrop = (): Drop => ({ at: 0, from: new THREE.Vector3(), velocity: new THREE.Vector3(), gravity: 0, drag: 0, belly: true, roof: null });
+const newDrop = (): Drop => ({ at: 0, from: new THREE.Vector3(), velocity: new THREE.Vector3(), gravity: 0, drag: 0, bore: null });
 
-/** Sideways distance covered in `t` seconds at `speed` with `drag`. */
-const carried = (speed: number, drag: number, t: number): number => speed * (1 - Math.exp(-drag * t)) / drag;
+const _trial = newDrop();
+/** Straight lengths a fall is looked along in, and how far over the mark that stops. */
+const STEPS = 8, INSIDE = 14;
+
+/** Sideways distance covered in `t` seconds at a speed of 1 with `drag`. */
+const carried = (drag: number, t: number): number => (1 - Math.exp(-drag * t)) / drag;
+
+/** The drag that carries something dropped at the aircraft's speed `reach` metres in `t` seconds. */
+function dragFor(reach: number, t: number): number {
+  let low = 1e-3, high = 12;
+  for (let i = 0; i < 40; i++) {
+    const drag = (low + high) / 2;
+    if (B.speed * carried(drag, t) > reach) low = drag;
+    else high = drag;
+  }
+  return (low + high) / 2;
+}
 
 export class Airstrike implements Strike {
   private t = 0;
@@ -55,7 +68,8 @@ export class Airstrike implements Strike {
   private readonly sky: GroundProbe;
   private readonly bombs: Drop[] = [];
   private readonly finale = newDrop();
-  private fall: BombFall | null = null;
+  private readonly fall: BombFall;
+  private readonly bore: BoreThrough | null;
 
   constructor(private readonly kit: StrikeKit, order: StrikeOrder) {
     this.point.copy(order.point);
@@ -63,20 +77,55 @@ export class Airstrike implements Strike {
     this.plane = plane;
     this.sky = sky;
     // The order's heading lies across the caller's view, to the right. The run comes from ahead of them and off to one side,
-    // so they watch the whole of it: the approach, the bombs leaving, and the aircraft going over.
-    const c = Math.cos(B.slant), s = Math.sin(B.slant);
-    _run.set(order.heading.x * s - order.heading.z * c, 0, order.heading.z * s + order.heading.x * c);
-    if (_run.lengthSq() < 1e-6) _run.set(1, 0, 0);
-    _run.normalize();
-    plane.plan(this.point, _run, sky);
+    // so they watch the whole of it: the approach, the bombs leaving, and the aircraft going over. From their left, unless a
+    // tower stands in the way of more of the bombs there than on the other side.
+    const met = this.line(order.heading, 1);
+    if (met > 0 && this.line(order.heading, -1) >= met) this.line(order.heading, 1);
     this.layStick(rngOf(order));
-    this.layFinale();
+    this.fall = this.layFinale();
+    const { bore } = this.finale;
+    let bored = 0;
+    this.bore = bore && ((hit, dir, out) => bored < bore.most && boreThrough(kit.ctx, bore, hit, dir, 'airstrike', !!kit.cosmetic, out) && ++bored > 0);
     this.ring = new GroundRing(kit.ctx);
     this.ring.setColor(CALLINS.airstrike.color, 2.2);
     kit.ctx.audio.play('walkietalkie_fire');
   }
 
   // --- The plan -------------------------------------------------------------------------------------------------------
+
+  /** Lines the aircraft up from one side (1 or -1). How many of three bombs from there would meet something on the way down. */
+  private line(across: THREE.Vector3, side: 1 | -1): number {
+    const c = Math.cos(B.slant), s = Math.sin(B.slant) * side;
+    _run.set(across.x * s - across.z * c, 0, across.z * s + across.x * c);
+    if (_run.lengthSq() < 1e-6) _run.set(1, 0, 0);
+    _run.normalize();
+    this.plane.plan(this.point, _run, this.sky);
+    let met = 0;
+    for (const share of [0, 0.5, 1]) {
+      _a.copy(this.point).addScaledVector(_run, (share * 2 - 1) * A.scatter);
+      this.plane.release(A.bombsLandAt + share * (A.bombs - 1) * A.bombGap - A.bombFall, 1, 0, _trial.from);
+      this.send(_trial, _a, A.bombFall);
+      if (this.meets(_trial, _a.y)) met++;
+    }
+    return met;
+  }
+
+  /** Whether something stands in a bomb's way, higher than the building it may be meant for the inside of. */
+  private meets(drop: Drop, floor: number): boolean {
+    const height = drop.from.y - floor;
+    _b.copy(drop.from);
+    for (let i = 1; i <= STEPS; i++) {
+      const t = i / STEPS * A.bombFall, go = carried(drop.drag, t);
+      _vel.set(drop.from.x + drop.velocity.x * go, drop.from.y - height * (i / STEPS) ** 2, drop.from.z + drop.velocity.z * go);
+      if (_vel.y < floor + INSIDE) return false;
+      const long = _vel.distanceTo(_b);
+      const { x, y, z } = _b;
+      _b.subVectors(_vel, _b).divideScalar(long);
+      if (this.sky.clearance(x, y, z, _b.x, _b.y, _b.z, long) < long) return true;
+      _b.copy(_vel);
+    }
+    return false;
+  }
 
   private layStick(rng: () => number): void {
     for (let i = 0; i < A.bombs; i++) {
@@ -92,105 +141,53 @@ export class Airstrike implements Strike {
       this.bombs.push(drop);
       drop.at = lands - A.bombFall;
       this.plane.release(drop.at, i % 3, side, drop.from);
-      const height = drop.from.y - _a.y;
       // Its fall always takes `bombFall`, however high the aircraft had to go, so the rhythm on the ground never changes.
-      drop.gravity = 2 * height / (A.bombFall * A.bombFall);
-      drop.drag = A.bombDrag;
-      _b.subVectors(_a, drop.from).setY(0);
-      const reach = _b.length();
-      drop.velocity.copy(_b).multiplyScalar(A.bombDrag / (1 - Math.exp(-A.bombDrag * A.bombFall)));
-      if (reach > 1e-3) _b.divideScalar(reach);
-      const speed = drop.velocity.length();
-      if (this.open(drop.from, _a, s => {
-        const go = carried(speed, A.bombDrag, s * A.bombFall);
-        return _vel.copy(drop.from).addScaledVector(_b, go).setY(drop.from.y - height * s * s);
-      })) continue;
-
-      // Something stands in its way: straight down over its mark, at the speed it would have had there, landing on time.
-      const room = this.sky.headroom(_a.x, _a.y + 0.5, _a.z, height);
-      const start = Math.min(Math.max(room - 0.6, 2), height);
-      const fallen = Math.sqrt(2 * (height - start) / drop.gravity);
-      drop.belly = false;
-      drop.roof = room < height - 1 ? _a.y + 0.5 + room : null;
-      drop.at = lands - (A.bombFall - fallen);
-      drop.from.set(_a.x, _a.y + start, _a.z);
-      drop.velocity.set(0, -drop.gravity * fallen, 0);
-      drop.drag = 0;
+      drop.gravity = 2 * (drop.from.y - _a.y) / (A.bombFall * A.bombFall);
+      this.send(drop, _a, A.bombFall);
+      drop.bore = this.under(_a, drop.from.y, A.bore);
     }
-    // A blocked bomb starts later than its neighbours.
-    this.bombs.sort((x, y) => x.at - y.at);
   }
 
-  private layFinale(): void {
+  private layFinale(): BombFall {
     const { finale } = this;
     const F = A.bigBomb;
-    const lands = A.finaleAt;
     // Seconds on the drogue at this height: a short free fall up to its slow, steady speed. Both grow with the height.
     const seconds = F.terminal / F.gravity / 2 + B.altitude / F.terminal;
-    finale.at = lands - seconds;
+    finale.at = A.finaleAt - seconds;
     this.plane.release(finale.at, 1, 0, finale.from);
-    _a.copy(this.point);
-    const height = finale.from.y - _a.y;
-    const tall = height / B.altitude;
-    const gravity = F.gravity * tall, terminal = F.terminal * tall;
-    _b.subVectors(_a, finale.from).setY(0);
-    const reach = _b.length();
-    // The drogue takes the aircraft's speed off it inside the distance that is left.
-    const drag = B.speed / Math.max(reach, 4);
-    if (reach > 1e-3) _b.divideScalar(reach);
-    finale.velocity.copy(_b).multiplyScalar(reach * drag / (1 - Math.exp(-drag * seconds)));
-    const speed = finale.velocity.length();
-    const ramp = terminal / gravity;
-    if (this.open(finale.from, _a, s => {
-      const time = s * seconds;
-      const down = time < ramp ? gravity * time * time / 2 : terminal * (time - ramp / 2);
-      return _vel.copy(finale.from).addScaledVector(_b, carried(speed, drag, time)).setY(finale.from.y - down);
-    })) {
-      this.fall = { gravity, terminal, drag };
-      return;
-    }
-    const room = this.sky.headroom(_a.x, _a.y + 0.5, _a.z, height);
-    const start = Math.min(Math.max(room - 1, 2), height);
-    finale.belly = false;
-    finale.roof = room < height - 1 ? _a.y + 0.5 + room : null;
-    // Out in the open it still has its drogue; under a roof it has come through it, fast.
-    if (finale.roof === null) {
-      this.fall = { gravity, terminal, drag: 1 };
-      finale.velocity.set(0, -1, 0);
-    } else {
-      finale.at = lands - start / F.through;
-      finale.velocity.set(0, -F.through, 0);
-    }
-    finale.from.set(_a.x, _a.y + start, _a.z);
+    const tall = (finale.from.y - this.point.y) / B.altitude;
+    this.send(finale, this.point, seconds);
+    finale.bore = this.under(this.point, finale.from.y, A.bigBore);
+    return { gravity: F.gravity * tall, terminal: F.terminal * tall, drag: finale.drag };
+  }
+
+  /** Away from the aircraft at the aircraft's own speed, with the drag, and the nudge to one side, that end it over `to`. */
+  private send(drop: Drop, to: THREE.Vector3, seconds: number): void {
+    _b.subVectors(to, drop.from).setY(0);
+    const reach = _b.dot(_run);
+    drop.drag = dragFor(reach, seconds);
+    const across = _b.addScaledVector(_run, -reach).divideScalar(carried(drop.drag, seconds));
+    drop.velocity.copy(_run).multiplyScalar(B.speed).add(across);
+  }
+
+  /** What a bomb needs to get to a floor that has something over it. Nothing, under an open sky. */
+  private under(floor: THREE.Vector3, from: number, size: Omit<Bore, 'floor'>): Bore | null {
+    const height = from - floor.y;
+    return this.sky.headroom(floor.x, floor.y + 0.5, floor.z, height) < height - 1 ? { floor: floor.y, ...size } : null;
   }
 
   /** The spot a bomb is meant for, on the marked floor and not a roof over it. Off the edge of the map it is drawn in toward the mark. */
   private aim(along: number, across: number, out: THREE.Vector3): void {
+    // Under a low ceiling the look down starts below it.
+    const from = this.point.y + Math.max(0.6, this.sky.headroom(this.point.x, this.point.y + 0.5, this.point.z, 2) + 0.4);
     for (let pull = 1; ; pull -= 0.25) {
       out.copy(this.point).addScaledVector(_run, along * pull);
       out.x -= _run.z * across * pull;
       out.z += _run.x * across * pull;
-      const h = this.sky.heightAt(out.x, this.point.y + 2.5, out.z, 40);
+      const h = this.sky.heightAt(out.x, from, out.z, 40);
       if (!Number.isNaN(h)) { out.y = h; return; }
       if (pull <= 0) return;
     }
-  }
-
-  /** Nothing of the map stands between `from` and `to` along a fall. `at` gives the point at a share of its time. */
-  private open(from: THREE.Vector3, to: THREE.Vector3, at: (share: number) => THREE.Vector3): boolean {
-    let px = from.x, py = from.y, pz = from.z;
-    for (let i = 1; i < CHECKS.length; i++) {
-      const p = at(CHECKS[i]!);
-      if (i === CHECKS.length - 1) p.copy(to).setY(to.y + 0.6);
-      let dx = p.x - px, dy = p.y - py, dz = p.z - pz;
-      const len = Math.hypot(dx, dy, dz);
-      if (len > 1e-3) {
-        dx /= len; dy /= len; dz /= len;
-        if (this.sky.clearance(px, py, pz, dx, dy, dz, len) < len - 0.05) return false;
-      }
-      px = p.x; py = p.y; pz = p.z;
-    }
-    return true;
   }
 
   // --- The run --------------------------------------------------------------------------------------------------------
@@ -225,32 +222,19 @@ export class Airstrike implements Strike {
     const { audio, combat } = this.kit.ctx;
     combat.spawnProjectile({
       origin: bomb.from, velocity: bomb.velocity, kind: 'shell', team: 'player', damage: A.bombDamage, source: 'airstrike',
-      gravity: bomb.gravity, drag: bomb.drag, lifetime: 6, trail: 'none', bomb: true, size: A.bombSize,
+      gravity: bomb.gravity, drag: bomb.drag, bore: bomb.bore ?? undefined, lifetime: 8, trail: 'none', bomb: true, size: A.bombSize,
       explosion: {
         radius: A.bombRadius, damage: A.bombDamage, kind: 'rocket', look: 'howitzer', scale: A.bombBlast, selfDamage: A.bombSelfDamage, mirrored: true,
       },
     });
-    if (bomb.belly) {
-      if (this.dropped % 2) audio.play('bomb_release', { position: bomb.from, volume: 0.9 });
-    } else if (bomb.roof !== null) {
-      this.breakIn(bomb, 1);
-    }
-  }
-
-  /** A bomb under a roof has just come through it. */
-  private breakIn(bomb: Drop, size: number): void {
-    const { fx } = this.kit.ctx;
-    _a.copy(bomb.from).setY(bomb.roof!);
-    fx.impact(_a, DOWN, 'concrete', 2 * size);
-    fx.smoke(_a, 0x8a8680, 1.2 * size, 3);
+    if (this.dropped % 2) audio.play('bomb_release', { position: bomb.from, volume: 0.9 });
   }
 
   private dropFinale(): void {
     this.finaleGone = true;
     const { finale } = this;
-    if (finale.belly) this.kit.ctx.audio.play('bomb_release', { position: finale.from, volume: 1.2, pitch: 0.6 });
-    else if (finale.roof !== null) this.breakIn(finale, 2.5);
-    this.kit.ordnance.launch('finale', finale.from, finale.velocity, p => this.impact(p), this.fall);
+    this.kit.ctx.audio.play('bomb_release', { position: finale.from, volume: 1.2, pitch: 0.6 });
+    this.kit.ordnance.launch('finale', finale.from, finale.velocity, p => this.impact(p), this.fall, null, this.bore);
   }
 
   private impact(p: THREE.Vector3): void {

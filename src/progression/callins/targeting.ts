@@ -22,6 +22,9 @@ const HARMLESS: ReadonlySet<string> = new Set(['nuke', 'ac130']);
 const _below = new THREE.Vector3(0, -1, 0);
 const _from = new THREE.Vector3();
 const _d = new THREE.Vector3();
+const _above = new THREE.Vector3(0, 1, 0);
+/** How far round a mark is looked at for open sky, and how many of the eight spots there must be shut too. */
+const SKY_REACH = 8, SKY_SHUT = 5;
 
 export type TargetingResult = 'none' | 'confirm' | 'cancel';
 
@@ -82,6 +85,21 @@ export class Targeting {
     return true;
   }
 
+  /**
+   * A roof no bomb can break is over most of the ground round the mark, so an airstrike on it would only fall on that roof.
+   * What gives way to its bombs does not count: they go through it.
+   */
+  private roofed(at: THREE.Vector3): boolean {
+    const { physics, world } = this.ctx;
+    const { objects } = world;
+    const solid = (c: Parameters<NonNullable<typeof objects.givesWayTo>>[0]) => !objects?.givesWayTo?.(c, 'airstrike');
+    const shut = (x: number, z: number) => !!physics.raycast(_from.set(at.x + x, at.y + 0.5, at.z + z), _above, 250, CG.World | CG.Air, solid);
+    if (!shut(0, 0)) return false;
+    let n = 0;
+    for (let i = 0; i < 8; i++) if (shut(Math.cos(i * Math.PI / 4) * SKY_REACH, Math.sin(i * Math.PI / 4) * SKY_REACH)) n++;
+    return n >= SKY_SHUT;
+  }
+
   private acrossView(out: THREE.Vector3): void {
     const f = this.ctx.player.forward;
     out.set(-f.z, 0, f.x);
@@ -114,12 +132,15 @@ export class Targeting {
     if (input.pressed('aim')) return 'cancel';
 
     this.valid = this.solve(this.point);
+    const roofed = this.valid && id === 'airstrike' && this.roofed(this.point);
+    if (roofed) this.valid = false;
     this.acrossView(this.heading);
     this.drawPreview(id);
 
     if (!input.pressed('fire')) return 'none';
     if (!this.valid) {
       this.ctx.audio.play('callin_denied');
+      if (roofed) this.ctx.hud.feed('SOLID ROOF OVERHEAD. MARK SOMEWHERE THE BOMBS CAN REACH.', CALLINS.airstrike.color);
       return 'none';
     }
     if (id === 'warthog') {

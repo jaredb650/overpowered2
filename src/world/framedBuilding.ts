@@ -391,6 +391,20 @@ export class FramedBuilding {
     this.host.refresh();
   }
 
+  /** Something heavy goes through this member here, from above: a hole `width` metres from its middle, and no more. */
+  bore(node: StructuralNode, at: THREE.Vector3, width: number): void {
+    if (this.host.glassLink?.guest || node.kind === 'column') return;
+    this.origin.copy(at);
+    if (node.state === 'intact' && node.lazyFracture && !node.isFractureCell) this.divide(node, at);
+    const cells = this.cluster.cellGroups.get(node.origId);
+    // Out through the far side, away from a point over it.
+    const from = at.clone().setY(at.y + 1);
+    for (const cell of cells?.length ? [...cells] : [node]) {
+      if (cell.state === 'intact' && this.host.distanceTo(cell, at) <= width) this.knock(cell, from);
+    }
+    this.host.refresh();
+  }
+
   private nearest(origId: string, at: THREE.Vector3): StructuralNode | null {
     let best: StructuralNode | null = null, d = 0.12;
     for (const n of this.cluster.cellGroups.get(origId) ?? []) {

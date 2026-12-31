@@ -437,7 +437,8 @@ describe('the mirror', () => {
       const m = mirror();
       m.begin(2, call('airstrike', 7));
       // Twelve frames a second: 83 ms of wall clock a frame, of which the game clock takes 50 (MAX_STEP).
-      for (let i = 0; i < Math.round((AIRSTRIKE.finaleAt + 3) * 12); i++) {
+      // The big bomb's fall is on the game clock, so its 4.7 seconds are eight here.
+      for (let i = 0; i < Math.round((AIRSTRIKE.finaleAt + 4) * 12); i++) {
         vi.advanceTimersByTime(1000 / 12); m.update(0.05); r.run(0.05, 20);
         const c = copy(m, 2);
         if (c) expect(performance.now() / 1000 - (m.copies(2)[0] as unknown as { born: number }).born / 1000 - c.age).toBeLessThan(0.25);

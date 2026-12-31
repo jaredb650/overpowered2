@@ -802,6 +802,12 @@ export class Structures {
     return collider ? this.byCollider.get(collider.handle) ?? null : null;
   }
 
+  /** Whether a blast of this source hurts what this collider belongs to at all. */
+  givesWayTo(collider: RAPIER.Collider, source: string): boolean {
+    const piece = this.byCollider.get(collider.handle);
+    return !!piece && canDamageMaterial(this.materialForPiece(piece), source);
+  }
+
   private materialForPiece(piece: Piece): StructuralMaterial {
     if (piece.tier === 3) return 'reinforced_concrete';
     if (piece.tier === 2) return 'heavy_steel';

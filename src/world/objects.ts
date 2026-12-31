@@ -504,6 +504,18 @@ export class Objects implements WorldObjects {
       || !!this.destruction.nodeOf(collider) || !!(ground && this.framed && !ground.has(collider.handle));
   }
 
+  givesWayTo(collider: RAPIER.Collider, source: string): boolean {
+    const { destruction } = this;
+    if (destruction.nodeOf(collider)) return destruction.givesWayTo(collider, source);
+    return this.walls.givesWayTo(collider, source) || this.props.isProp(collider) || this.isWoodenDoor(collider)
+      // The rubble of a framed building.
+      || !!(destruction.ground && this.framed && !destruction.ground.has(collider.handle));
+  }
+
+  bore(collider: RAPIER.Collider, at: THREE.Vector3, width: number, amount: number, source: string): void {
+    if (!this.destruction.bore(collider, at, width)) this.damageExplosive(collider, amount, source, at);
+  }
+
   isWoodenStructure(collider: RAPIER.Collider | null): boolean {
     if (!collider) return false;
     const kind = this.walls.pieceOf(collider)?.kind;
