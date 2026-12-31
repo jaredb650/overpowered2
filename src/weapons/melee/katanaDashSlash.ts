@@ -45,8 +45,6 @@ const BOOST_BODY_CENTER_Y = BOOST_SLASH_BODY_HEIGHT * 0.5;
 
 /** Seconds cut enemies stand still after the dash passes before splitting apart together. */
 export const DASH_SLASH_SPLIT_DELAY = 0.3;
-/** Legacy heavy multiplier constant kept for exports; bosses use `bossHit(true, DASH_SLASH_LETHAL)` (900). */
-export const DASH_SLASH_HEAVY_MULT = 2.2;
 /** Instant-kill damage on every non-boss soldier (armored or unarmored); `bossHit` maps >= 9999 to 900 on bosses. */
 export const DASH_SLASH_LETHAL = 9999;
 

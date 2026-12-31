@@ -82,8 +82,6 @@ export const NICK: Partial<Record<Subject, string>> = {
   flamer: 'nickFlamer', thermite: 'nickFlamer', harpoon: 'nickHarpoon', shovel: 'nickShovel', akimbo: 'nickTwoGuns', beam: 'nickBeam', shield: 'nickShield',
   knife: 'nickKnife', autoclave: 'nickDish', autocannon: 'nickCannon',
 };
-/** Every nickname fact, to clear before a line. */
-export const NICK_FLAGS: readonly string[] = [...new Set(Object.values(NICK))];
 
 /** How a man died, as facts for the grief rows (part D), or null for a death nothing special was seen in. */
 export interface DeathFacts {

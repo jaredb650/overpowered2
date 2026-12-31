@@ -131,7 +131,6 @@ export const ENDLESS_WAR_AIRCRAFT_PAD: Vec3 = [-210, 0, 332];
 
 /** Friendly FOB Command Core (lose-condition target, 25,000 HP). */
 export const ENDLESS_WAR_FOB_CORE: Vec3 = [0, 0, 336];
-export const ENDLESS_WAR_FOB_CORE_HALF: Vec3 = [9.5, 4.5, 8.5];
 export const ENDLESS_WAR_FOB_MAX_HP = 25_000;
 
 /** 4 elevated corner CIWS / SAM defense bastions guarding Friendly FOB Vanguard. */

@@ -171,7 +171,6 @@ export function isSumpMissionId(id: string): boolean {
  * Covers boss triggers, Vat Gallery stat injection, Bore airstrikes, and TIAMAT ramp/exfil cues.
  */
 export { SUMP_EXTRA_CALLS } from './ids';
-export type SumpExtraCallName = (typeof SUMP_EXTRA_CALLS)[keyof typeof SUMP_EXTRA_CALLS];
 
 /** Alias accepted by `SumpVisorController.handleDirectorCall` for `SUMP_CALLS.councilRegainControl`. */
 const COUNCIL_RECLAIM_ALIAS = 'sump.councilReclaimVisor';

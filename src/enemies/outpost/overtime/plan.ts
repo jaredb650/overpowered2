@@ -631,15 +631,11 @@ export type SchemeId =
   | 'clearRoom' // two doors within 1.5 s, grenade or flash first; or hold the door and flush
   | 'flush' // a grenade on the side away from the open way out
   | 'bait'; // a pair is seen, fires and falls back down the long leg (only on a player who chases)
-export const SCHEMES: readonly SchemeId[] = ['fixAndFlank', 'envelop', 'lAmbush', 'herd', 'clearRoom', 'flush', 'bait'];
 
 /** What the platoon leader gives one squad. `block`, `bait`, `flush` and `holdAngle` are the four new drills. */
 export type SquadTask =
   | 'fix' | 'hammer' | 'block' | 'push' | 'ambushLong' | 'ambushShort' | 'security' | 'bait' | 'flush' | 'holdAngle'
   | 'clear' | 'reserve' | 'overwatch';
-export const SQUAD_TASKS: readonly SquadTask[] = [
-  'fix', 'hammer', 'block', 'push', 'ambushLong', 'ambushShort', 'security', 'bait', 'flush', 'holdAngle', 'clear', 'reserve', 'overwatch',
-];
 
 /** The player's habits the platoon reads and answers with a drill, said on the net when it starts. */
 export type HabitRead =
@@ -1243,16 +1239,6 @@ export interface NetPallet {
   at: Point;
   phase: TankDropPhase;
   canopies: readonly CanopyState[];
-}
-/** Each troop's small state fields on top of gear bits and posture. Only the fields its sheet's `net` lists are sent. */
-export interface NetTroopState {
-  tanks?: 'whole' | 'burst';
-  designator?: boolean;
-  megaphone?: boolean;
-  eyeGlow?: boolean;
-  link?: boolean;
-  gunSet?: boolean;
-  limbs?: readonly LimbState[];
 }
 /** A boss's state for guests: the Frame's parts and pose, or the Provost's segment and move. */
 export type NetBoss =

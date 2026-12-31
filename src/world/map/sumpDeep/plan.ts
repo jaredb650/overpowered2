@@ -31,8 +31,6 @@ import {
 } from '../../../campaign/sump/ids';
 import type { SumpSectionId } from '../../../campaign/sump/ids';
 
-export const SUMP_DEEP_MAP_ID = SUMP_MAPS.deep;
-
 export const SUMP_DEEP_BOUNDS = { x0: -104, y0: -14, z0: -48, x1: 50, y1: 22, z1: 56 } as const;
 /** 146 x 28 x 96 at 0.75 m: 195 x 38 x 128 cells, inside the volume's 200 x 48 x 200. */
 export const SUMP_DEEP_LIGHT_BOUNDS = { x0: -100, y0: -10, z0: -44, x1: 46, y1: 18, z1: 52 } as const;
@@ -219,10 +217,6 @@ export const SUMP_DEEP_ANCHORS: Readonly<Record<DeepAnchorId, Anchor>> = {
 
 /** The eight lamps in the order they go out. */
 export const TALLOW_LAMP_ORDER: readonly DeepAnchorId[] = LAMP;
-/** Which section each Lurker perch belongs to: two over the bridge, two on the Tallow Line. */
-export const LURKER_PERCH_SECTION: Readonly<Record<(typeof PERCH)[number], SumpSectionId>> = {
-  [PERCH[0]]: S.abattoirBridge, [PERCH[1]]: S.abattoirBridge, [PERCH[2]]: S.tallowBlackout, [PERCH[3]]: S.tallowBlackout,
-};
 
 /** Places the mission needs that have no name in the name sheet yet. */
 export const SUMP_DEEP_PLACES = {

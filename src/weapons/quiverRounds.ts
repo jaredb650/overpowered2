@@ -3186,5 +3186,3 @@ export function airburstPointOver(ctx: Ctx, groundPoint: THREE.Vector3, out: THR
   return out.set(groundPoint.x, groundPoint.y + h, groundPoint.z);
 }
 
-/** Suppress unused type warning when ExplosionKind is imported for strict checks. */
-export type _QuiverBlastKind = ExplosionKind;

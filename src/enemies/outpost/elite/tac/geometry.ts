@@ -16,9 +16,6 @@ export function slotAt(ax: number, az: number, fx: number, fz: number, sx: numbe
 export function sideOf(ax: number, az: number, fx: number, fz: number, px: number, pz: number): number {
   return (px - ax) * -fz + (pz - az) * fx;
 }
-export function aheadOf(ax: number, az: number, fx: number, fz: number, px: number, pz: number): number {
-  return (px - ax) * fx + (pz - az) * fz;
-}
 
 /** Turns the unit vector `from` toward `to` by at most `most` radians. */
 export function turnFlat(from: Flat, toX: number, toZ: number, most: number): Flat {

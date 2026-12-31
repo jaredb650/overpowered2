@@ -1357,5 +1357,3 @@ export function plainNote(note: FireNote, kind: FireKind = 'gun'): FireNote {
   return note;
 }
 
-/** Seconds of TUNING the proofs read. */
-export const WATCH_TUNING = { beamSeconds: TUNING.lance.beam.seconds, giantLife: TUNING.lance.giant.life };

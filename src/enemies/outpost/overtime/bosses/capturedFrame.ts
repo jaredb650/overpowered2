@@ -127,15 +127,6 @@ export type CapturedFramePhase = 'idle' | 'arriving' | 'active' | 'climbingOut' 
 export type CapturedAttackKind = 'none' | 'rotary' | 'cannon' | 'missiles' | 'stomp' | 'sweep';
 export type CapturedHitZoneId = FramePart | 'hull';
 
-export interface CapturedPartSnapshot {
-  readonly missilePod: number;
-  readonly leftArm: number;
-  readonly rightArm: number;
-  readonly leftLeg: number;
-  readonly rightLeg: number;
-  readonly canopy: number;
-}
-
 interface HitZone {
   readonly id: CapturedHitZoneId;
   readonly local: readonly [number, number, number];

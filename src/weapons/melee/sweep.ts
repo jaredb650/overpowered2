@@ -150,11 +150,6 @@ function touchOnce(shape: SwingShape, frame: SwingFrame, body: BodyShape, out: T
   return best;
 }
 
-/** The plane a swing cuts on: square to the crosshair and the blade's travel, so a sideways cut slices sideways. */
-export function swingNormal(frame: SwingFrame, out: THREE.Vector3): THREE.Vector3 {
-  return out.crossVectors(frame.forward, frame.sweep).normalize();
-}
-
 /**
  * The blade's travel across the screen, `sx` right and `sy` up in camera axes, as a world direction square to `forward`.
  * Looking straight up or down, right is taken from `yaw`.

@@ -755,5 +755,3 @@ export class PvpPickupVisuals {
   }
 }
 
-/** How long a dropped weapon lies, milliseconds: what a server sends as its first `timerMs`. */
-export const PVP_DROPPED_MS = PVP_VITALS.droppedWeaponSec * 1000;

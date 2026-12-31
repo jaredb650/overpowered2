@@ -127,4 +127,3 @@ export function buildPlasmaMissiles(b: ModelBuilder): void {
   b.glow(new THREE.BoxGeometry(0.62, 0.032, 0.026), AMBER, 4.2, { at: [0, 0.54, -0.59] });
 }
 
-export const SHOULDER_PLASMA_MISSILES: ShoulderModelBuilder = buildPlasmaMissiles;

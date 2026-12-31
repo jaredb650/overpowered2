@@ -25,10 +25,6 @@ export const CROSSFIRE_MISSION_IDS = new Set<string>([
   'crossfire_return',
 ]);
 
-export function isCrossfireMissionId(id: string): boolean {
-  return CROSSFIRE_MISSION_IDS.has(id);
-}
-
 export class CrossfireDirector {
   readonly hudOverlay: CrossfireHudOverlay;
   readonly airbase: AirbaseDirector;

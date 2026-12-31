@@ -40,6 +40,3 @@ export const ARMOUR: Record<Role, readonly PlateSpec[]> = {
 
 /** What a plate has left when it starts to hang off him, as a share of what it started with. */
 export const CRACKED = 0.55;
-/** How far a cracked plate drops and tips. */
-export const CRACK_DROP = 0.02;
-export const CRACK_TIP = 0.2;

@@ -106,7 +106,6 @@ export const HumanoidBone = {
 export function upperArmPlateTilt(side: 1 | -1): [number, number, number] {
   return [-Math.PI / 2, side * Math.atan2(0.28, 0.1), side * Math.PI / 2];
 }
-export type HumanoidBoneName = keyof typeof HumanoidBone;
 
 export function humanoidRig(id: string, p: Partial<HumanoidProportions> = {}): RigDef {
   const s = p.scale ?? 1;
@@ -288,7 +287,6 @@ export const HoundBone = {
   thighBR: 16, shinBR: 17, hockBR: 18, pawBR: 19,
   tail: 20,
 } as const;
-export type HoundBoneName = keyof typeof HoundBone;
 
 /** Four-legged Graft-Hound rig (21 bones, faces +Z, 0.95 m at the hump). Matches docs/notes/sump-models.md §3.2. */
 export function houndRig(id: string): RigDef {

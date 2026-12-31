@@ -23,14 +23,6 @@ import type { MissionRunner } from '../runner';
 import { placeContractor } from './wreck';
 import { CommanderBoss, type CommanderBossHudState } from './commanderBoss';
 
-/** Every `op.*` mission script call supported by `OutpostDirector`. */
-export const OUTPOST_CALLS: ReadonlySet<string> = new Set([
-  'op.stageCommander',
-  'op.commanderIntro',
-  'op.rooftop',
-  'op.hideBoss',
-]);
-
 export class OutpostDirector {
   private disposed = false;
   private removeContractor?: () => void;

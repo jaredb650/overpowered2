@@ -35,8 +35,6 @@ import {
 } from '../../../campaign/sump/ids';
 import type { MisprintWinchKind, SumpSectionId } from '../../../campaign/sump/ids';
 
-export const SUMP_WORKS_MAP_ID = SUMP_MAPS.works;
-
 export const SUMP_WORKS_BOUNDS = { x0: -92, y0: -40, z0: -76, x1: 62, y1: 14, z1: 82 } as const;
 /** 150 x 46 x 154 at 1 m, inside the volume's 200 x 48 x 200. */
 export const SUMP_WORKS_LIGHT_BOUNDS = { x0: -90, y0: -34, z0: -74, x1: 60, y1: 12, z1: 80 } as const;

@@ -129,15 +129,10 @@ export const BODY_OF: Readonly<Record<ExecState, Body>> = {
   takedown: 'back',
 };
 
-/** Base Sparta kick forward reach from player eye (plus target kick body radius); shared with `Kick.ts`. */
-export const REACH_FLAT = KICK.reach;
-export const REACH_PANIC = KICK.reach;
 /** Prisoner `[E]` interaction prompt reach (m), shared with `prisoners.ts` so `· [F] Execute` covers the full capture prompt. */
 export const PRISONER_REACH = 3.1;
 /** 3D look-at cone around player.forward (~44 degrees half-angle) used by rear stealth takedowns. */
 export const REACH_COS = 0.72;
-/** Most vertical offset between player eye and target contact point (matches `KICK.verticalReach`). */
-export const REACH_RISE = KICK.verticalReach;
 
 /** Rear knife takedown thresholds: back cone (>= 125 deg from victim forward), range, height, and fleeing prediction. */
 export const TAKEDOWN_ANGLE_DEG = 125;

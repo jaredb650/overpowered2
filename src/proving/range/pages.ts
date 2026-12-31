@@ -199,4 +199,3 @@ function clearButton(api: Api): HTMLButtonElement {
   }, 'warn big');
 }
 
-export const RANGE_PAGES = ['range_targets', 'range_squads', 'range_emplacements', 'range_readout'] as const;

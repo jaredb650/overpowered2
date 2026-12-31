@@ -61,7 +61,6 @@ export type MissionEvent =
  */
 export const MIRRORED = ['speak', 'hush', 'objectives', 'hint', 'banner', 'door', 'music', 'cutscene', 'give', 'grenades', 'drop', 'rack',
   'place', 'deploy', 'ride', 'sortie', 'callins', 'call', 'saved', 'cue', 'finished'] as const;
-export type MirroredOp = typeof MIRRORED[number];
 /** What a guest tells the host. */
 export const REPORTS = ['did', 'took', 'skip', 'rounds'] as const;
 /** Most a late joiner is sent of the pickups dropped since the checkpoint. */

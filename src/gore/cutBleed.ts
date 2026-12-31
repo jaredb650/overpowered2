@@ -109,16 +109,6 @@ function noise3(x: number, y: number, z: number): number {
 }
 
 /**
- * Progressive S-curve bleed progress in [0, 1] from split age `age` (seconds since split opened).
- * Zero through `delay` (0.15 s), speeds up through mid-bleed, then slows down approaching `delay + duration` (1.2 s).
- */
-export function cutBleedProgress(age: number): number {
-  if (age <= CutBleedTuning.delay) return 0;
-  const u = clamp01((age - CutBleedTuning.delay) / CutBleedTuning.duration);
-  return u * u * (3 - 2 * u);
-}
-
-/**
  * Evaluates cut-face blood wetness in [0, 1] at object-space point `(x, y, z)` (metres),
  * rim innerness (`0` = outer skin edge, `1` = inner cut edge), and time `age` since split.
  * Pass `enabled = false` for cauterized energy-blade cuts or machines.

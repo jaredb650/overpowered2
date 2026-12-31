@@ -510,5 +510,3 @@ export function authorTallowLine(k: Kit, spec: MapSpec): void {
   pumpRoom(k);
 }
 
-/** The height the hooks run at, for anything that hangs a thing on the line later. */
-export const TALLOW_HOOK_Y = HANG.meatRail;

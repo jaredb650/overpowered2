@@ -854,8 +854,6 @@ const destructionSamples: SoundDef[] = [
   },
 ];
 
-
-
 /**
  * A gun shot set by how loud it lands rather than by its file's level: `level` is its place on the gun ladder and `loud`
  * is the file's own loudness (analyze.ts `loudness`, the loudest 50 ms), measured when it was added. Remeasure if a file
@@ -2114,10 +2112,6 @@ export function renderRank(def: SoundDef, variant: number): number {
   let tier = RENDER_TIERS.findIndex(pattern => pattern.test(def.id));
   if (tier < 0) tier = RENDER_TIERS.length;
   return tier * 2 + (variant > 0 ? 1 : 0);
-}
-
-export function synthCount(): number {
-  return [...CATALOG.values()].reduce((n, d) => n + (d.kind === 'synth' ? 1 : 0), 0);
 }
 
 /** `sump`: this page is a Sump map, whose creatures are in its opening fight. */

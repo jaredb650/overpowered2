@@ -31,17 +31,6 @@ export const CLUSTER = {
   airburstRadius: 3.2,
 } as const;
 
-export const HOWITZER_CLUSTER_SPEC: Readonly<BombletSpec> = {
-  count: CLUSTER.count,
-  length: CLUSTER.length,
-  width: CLUSTER.width,
-  ripple: CLUSTER.ripple,
-  blastRadius: CLUSTER.blastRadius,
-  damage: CLUSTER.damage,
-  circular: false,
-  source: 'howitzer_cluster',
-};
-
 const _dir = new THREE.Vector3();
 const _to = new THREE.Vector3();
 const _mid = new THREE.Vector3();

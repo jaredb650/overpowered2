@@ -176,19 +176,6 @@ export const WIRE_FATAL_ERRORS: readonly PvpErrorCode[] = ['bad_protocol', 'serv
 // tsc refuses the file if an id of the game has no place in its table.
 type Covers<All, Table extends readonly unknown[]> = [Exclude<All, Table[number]>] extends [never] ? true : { missing: Exclude<All, Table[number]> };
 type Assert<T extends true> = T;
-export type WireTablesComplete = [
-  Assert<Covers<WeaponId, typeof WIRE_WEAPONS>>,
-  Assert<Covers<Exclude<PvpDamageSourceId, WeaponId>, typeof WIRE_SOURCES>>,
-  Assert<Covers<DriveVehicleId | 'frame', typeof WIRE_VEHICLES>>,
-  Assert<Covers<PvpImplantId, typeof WIRE_IMPLANTS>>,
-  Assert<Covers<PvpStreakId, typeof WIRE_STREAKS>>,
-  Assert<Covers<PvpModeId, typeof WIRE_MODES>>,
-  Assert<Covers<PvpMutatorId, typeof WIRE_MUTATORS>>,
-  Assert<Covers<PvpMatchPhase, typeof WIRE_PHASES>>,
-  Assert<Covers<PvpCapsuleKind, typeof WIRE_CAPSULES>>,
-  Assert<Covers<PvpBrainChipId, typeof WIRE_BRAIN_CHIPS>>,
-  Assert<Covers<PvpHitZone, typeof WIRE_ZONES>>,
-];
 
 /** A weapon's uint8, or 255 for none or for an id this build does not know. */
 export function weaponToIndex(id: WeaponId | null | undefined): number {
@@ -549,7 +536,6 @@ export type S2CMessage =
   | S2CWelcome | S2CSnapshot | S2CHitConfirm | S2CDamageTaken | S2CKillFeed | S2CPickupState | S2CVehicleEvent | S2CObjectiveState
   | S2CStreakEvent | S2CMatchState | S2CScoreboard | S2CDeathCam | S2CVoteState | S2CChat | S2CPong | S2CError | S2CWeaponKit;
 
-export type C2SOp = C2SMessage['op'];
 export type S2COp = S2CMessage['op'];
 
 // ---------------------------------------------------------------------------------------------

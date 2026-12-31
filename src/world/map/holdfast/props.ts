@@ -123,16 +123,6 @@ export function terrace(k: Kit, site: Site, x: number, z: number, yaw: number, l
   site.plan.blocks.push({ x0: x - ex, z0: z - ez, x1: x + ex, z1: z + ez });
 }
 
-/** A terrace whose footprint is the rect, its front on `face` (the side it looks out of). */
-export function terraceIn(k: Kit, site: Site, r: Rect, face: 'n' | 's' | 'e' | 'w', h: number = LEVEL.roof): void {
-  const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, dx = r.x1 - r.x0, dz = r.z1 - r.z0;
-  // Front on local +Z: south is yaw 0, north π, east π/2... the kit's yaw turns +X, so +Z turns to (sin, cos).
-  if (face === 's') terrace(k, site, cx, cz, 0, dx, dz, h, true);
-  else if (face === 'n') terrace(k, site, cx, cz, Math.PI, dx, dz, h, true);
-  else if (face === 'e') terrace(k, site, cx, cz, Math.PI / 2, dz, dx, h, true);
-  else terrace(k, site, cx, cz, -Math.PI / 2, dz, dx, h, true);
-}
-
 /** A tall house over the roofs: two storeys, painted, a balcony, not a floor. */
 export function tower(k: Kit, site: Site, x: number, z: number, yaw: number, w: number, d: number, h: number): void {
   const g = k.geo, c = pick(k, PAINTS);

@@ -233,5 +233,3 @@ function familyLine(f: (typeof FAMILIES)[number]): string {
   }
 }
 
-/** Nothing to call: importing the file registers the pages. */
-export const WAVE_PAGES = ['waves', 'custom'] as const;

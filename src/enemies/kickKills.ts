@@ -56,9 +56,6 @@ const splatted = new WeakMap<CharacterInstance, number>();
 export const splatsOnWall = (char: CharacterInstance | null | undefined): boolean =>
   !!char && (watched.has(char) || splatted.get(char) === epochOf(char));
 
-/** Back-compat alias for `splatsOnWall` (no longer gibs). */
-export const gibsOnWall = splatsOnWall;
-
 const _bonePos = new THREE.Vector3();
 const _intoDir = new THREE.Vector3();
 const _wallOff = new THREE.Vector3();

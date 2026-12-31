@@ -88,12 +88,6 @@ export function tiamatIsAircraft(subject: TiamatSubject | null | undefined): boo
   return subject === 'heli' || subject === 'jet';
 }
 
-/** Something hostile near him, for banter's scan. */
-export interface TiamatSeen {
-  readonly subject: TiamatSubject;
-  readonly position: THREE.Vector3;
-}
-
 interface LiveVehicleLike {
   readonly alive: boolean;
   readonly retired?: boolean;

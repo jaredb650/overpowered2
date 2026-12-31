@@ -775,11 +775,9 @@ export const FRAME_PRESETS: readonly FramePreset[] = [
 
 /** The core 5 single slots (wire positions 0..4 — locked order). */
 export const SINGLE_SLOTS = ['leftArm', 'rightArm', 'legs', 'cockpit', 'engine'] as const;
-export type SingleSlot = (typeof SINGLE_SLOTS)[number];
 
 /** Trailing v2 single slots appended after the 3 shoulder wire indices (wire positions 8..10). */
 export const EXTRA_SINGLE_SLOTS = ['head', 'expansion', 'paint'] as const;
-export type ExtraSingleSlot = (typeof EXTRA_SINGLE_SLOTS)[number];
 
 /** All single-value part slots on a FrameLoadout. */
 export const ALL_SINGLE_SLOTS = [...SINGLE_SLOTS, ...EXTRA_SINGLE_SLOTS] as const;
@@ -874,11 +872,6 @@ export function paintOf(l: Pick<FrameLoadout, 'paint'>, parts: Parts = FRAME_PAR
 /** The head kind fitted on `l`. */
 export function headOf(l: Pick<FrameLoadout, 'head'>, parts: Parts = FRAME_PARTS): HeadKind {
   return parts[l.head]?.head?.head ?? 'standard';
-}
-
-/** The Core Expansion kind fitted on `l`. */
-export function expansionOf(l: Pick<FrameLoadout, 'expansion'>, parts: Parts = FRAME_PARTS): ExpansionKind {
-  return parts[l.expansion]?.expansion?.expansion ?? 'smoke';
 }
 
 /** The arm part for `kind` on `side`. */

@@ -89,13 +89,6 @@ export {
 
 export type DestructionTierName = 'timber' | 'masonry' | 'heavy' | 'reinforced';
 
-export const DESTRUCTION_TIER_NAMES: Readonly<Record<DestructionTier, DestructionTierName>> = {
-  0: 'timber',
-  1: 'masonry',
-  2: 'heavy',
-  3: 'reinforced',
-};
-
 export type StructuralNodeKind =
   | 'column'
   | 'wall'

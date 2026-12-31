@@ -1,25 +1,3 @@
-/**
- * Pure coordinate & spatial plan for Valken Airbase (`map: 'airbase'`, Crossfire Part 1).
- * Zero Three.js imports so tests, mission directors, vehicle spawners, and AI squad routers
- * share a single source of truth without pulling renderer state.
- *
- * Layout (South z = +145 -> North z = -145, open-air dawn raid + B-1B Lancer runway takeoff):
- *   1. South Perimeter & Radar Gate (z = +110..+150): insertion road, perimeter fence + blast gate,
- *      concrete guardhouse, sandbag bunkers, jersey barriers, and 18 m radar dish mast.
- *   2. Fuel Apron & Hangar Row (z = +20..+105, west x = -110..-10): wide concrete taxiway,
- *      2 open maintenance hangars with fuel tankers & explosive barrels, static parked fighters,
- *      concrete jet blast deflectors, and y = 3.6 flanking steel catwalks.
- *   3. 3-Level Air Traffic Control Tower (x = -56, z = -12): walkable levels y = 0 -> 3.6 -> 7.2 -> 10.8
- *      leading to the panoramic glass Flight-Ops Control Room (Hangar Override & IFF Spoof Console)
- *      with clear sightlines across the Main Runway and Alert Hangar.
- *   4. Hardened Alert Hangar (x = +12, z = -76): 40 m wide x 44 m long x 15 m tall reinforced arched
- *      shelter sized generously for the 28.2 m x 26.8 m B-1B Lancer, with 36 m wide blast door slots
- *      opening straight north & south onto the taxiway and runway.
- *   5. Main Concrete Runway (x = +62, z = -150..+150, 300 m x 32 m): threshold stripes, centerline dashes,
- *      amber/cyan runway edge lights, blast deflectors, and 2 alert revetment pads for buddy F-22 Raptors.
- */
-
-export const AIRBASE_ATMOSPHERE = 'dawn' as const;
 
 /** Vast flyable airspace bounds so the B-1B Lancer can roar off the runway and climb into the dawn sky. */
 export const AIRBASE_BOUNDS = {

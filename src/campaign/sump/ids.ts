@@ -22,13 +22,6 @@ export const SUMP_CONTRACTS = {
 } as const;
 export type SumpContractId = (typeof SUMP_CONTRACTS)[keyof typeof SUMP_CONTRACTS];
 
-export const SUMP_PART_CONTRACTS: Readonly<Record<SumpPart, SumpContractId>> = {
-  1: SUMP_CONTRACTS.rim,
-  2: SUMP_CONTRACTS.works,
-  3: SUMP_CONTRACTS.deep,
-  4: SUMP_CONTRACTS.kettle,
-};
-
 /** Four chained maps (`src/world/map/sumpRim/`, `sumpWorks/`, `sumpDeep/`, `sumpKettle/`). */
 export const SUMP_MAPS = {
   rim: 'sump_rim',
@@ -136,7 +129,6 @@ export const SUMP_VARIANTS = {
   turnedBailiff: 'turned_bailiff',
   damagedTitan: 'damaged_titan',
 } as const;
-export type SumpVariantId = (typeof SUMP_VARIANTS)[keyof typeof SUMP_VARIANTS];
 
 /** Existing swarm enemy IDs reused across The Sump (no Hive Snipers; Spitters take Drop Shaft ledges). */
 export const SUMP_EXISTING_ENEMIES = [
@@ -196,7 +188,6 @@ export const SUMP_RACKS = {
   cageLance: 'rack_cage_lance',        // Lance in The Cage (Map 3)
   throatCache: 'rack_throat_cache',    // Final health/armor/ammo cache in The Throat (Map 4)
 } as const;
-export type SumpRackId = (typeof SUMP_RACKS)[keyof typeof SUMP_RACKS];
 
 /**
  * Canonical named set-piece anchor prefixes/IDs that Fable's `plan.ts` files MUST export

@@ -719,14 +719,6 @@ export function seeded(seed: number): () => number {
   };
 }
 
-/** Cuts the baked head into the canyon's pieces and builds its insides, all at once. */
-export function buildCanyon(src: HeadSkin, measure: HeadMeasure, seed = 1): CanyonGeometry {
-  const steps = canyonSteps(src, measure, seed);
-  let r = steps.next();
-  while (!r.done) r = steps.next();
-  return r.value;
-}
-
 /** The same, a piece at a time (some milliseconds each): the game takes one a frame ahead of the blow. */
 export function* canyonSteps(src: HeadSkin, measure: HeadMeasure, seed = 1): Generator<void, CanyonGeometry, void> {
   const shape = new CanyonShape(measure, seed);

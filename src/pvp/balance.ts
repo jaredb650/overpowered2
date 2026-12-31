@@ -557,9 +557,6 @@ export const PVP_PICKUP_WEAPONS: Readonly<Record<PvpPickupWeaponId, PvpPickupWea
   ])),
 ) as Record<PvpPickupWeaponId, PvpPickupWeaponDef>;
 
-/** The Tier 2 crate that is not a gun: it makes the holder's katana an energy blade (the `swordEnergy` mod) for one life. */
-export const PVP_ENERGY_BLADE = { tier: 2, mod: 'swordEnergy', respawnSec: 75 } as const satisfies { tier: PvpPickupTier; mod: ModId; respawnSec: number };
-
 export interface PvpCapsuleDef {
   kind: PvpCapsuleKind;
   name: string;

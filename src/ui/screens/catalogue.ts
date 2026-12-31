@@ -626,9 +626,3 @@ export function slotViewAngle(slot: NonNullable<ModDef['slot']> | 'free'): GunPo
   return SLOT_ANGLES[slot] ?? SLOT_ANGLES.free!;
 }
 
-/** Total mods defined for `gun` (from `MOD_ORDER`). */
-export function modCountForGun(gun: WeaponId): number {
-  let n = 0;
-  for (const id of MOD_ORDER) if (MODS[id].weapon === gun) n++;
-  return n;
-}

@@ -24,7 +24,6 @@ import { eyepieceShade } from './optics';
 
 /** Bore centre above the wrist origin, metres. */
 export const BORE = 0.042;
-export const BUTT_Z = 0.33;
 export const MUZZLE_Z = -0.78;
 export const LONG_MUZZLE_Z = -0.94;
 export const SAWN_MUZZLE_Z = -0.36;

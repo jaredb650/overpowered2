@@ -135,4 +135,3 @@ export function buildShoulderGatling(b: ModelBuilder): void {
   });
 }
 
-export const SHOULDER_GATLING_MODEL: ShoulderModelBuilder = buildShoulderGatling;

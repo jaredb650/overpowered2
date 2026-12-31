@@ -129,4 +129,3 @@ export function buildArcNeedle(b: ModelBuilder): void {
   });
 }
 
-export const SHOULDER_ARC_NEEDLE: ShoulderModelBuilder = buildArcNeedle;

@@ -62,18 +62,6 @@ export function along(a: readonly number[], b: readonly number[], c: readonly nu
   );
 }
 
-/**
- * Part 2's placeholder phases: maps 0..1 progress so the pose's own chamber ends at 0.16 and its strike at 0.70 land on the
- * move's hit (`impact`, seconds) and live end (`live`), of `duration`.
- */
-export function phaseU(u: number, impact: number, live: number, duration: number): number {
-  const c = impact / duration;
-  const s = live / duration;
-  if (u < c) return (u / c) * 0.16;
-  if (u < s) return 0.16 + ((u - c) / (s - c)) * 0.54;
-  return 0.70 + ((u - s) / (1 - s)) * 0.30;
-}
-
 /** Today's gun dip: down over the first 9 %, held to `holdEnd`, back up by the end. */
 export function dipOf(u: number, holdEnd: number): number {
   if (u < 0.09) return u / 0.09;

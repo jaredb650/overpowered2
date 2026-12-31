@@ -74,7 +74,6 @@ export const PROVOST_DRONE_ALTITUDE = 15.5;
 export const PROVOST_DRONE_PASS_SPEED = 24;
 export const PROVOST_DRONE_HOOK_RADIUS = 1.65;
 export const PROVOST_DRONE_HIT_RADIUS = 1.45;
-export const PROVOST_LINE_HIT_RADIUS = 0.65;
 
 /** Visual palette — austere grey trench coat, bright white MP helmet/brassard, dark duty tunic under-layer. */
 const COAT_GREY = 0x5d656f;
@@ -2130,11 +2129,6 @@ export function findSafeSnatchDropSpot(
 // Door-holding coordination hook (Stage 2C platoon compatibility)
 // ---------------------------------------------------------------------------------------------------------------------------
 
-export interface ProvostDoorAssignment {
-  readonly door: Door;
-  readonly soldier: Enemy;
-}
-
 export type DoorCoordinatorHook = (doors: readonly Door[], detail: readonly Enemy[], playerPos: THREE.Vector3) => void;
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -3462,9 +3456,3 @@ export function rayToSegmentDistance(
   return best;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------------
-// Suppress unused read warning on cuffHudShown while keeping diagnostic property clean
-// ---------------------------------------------------------------------------------------------------------------------------
-export function isProvostCuffPromptActive(m: ProvostMarshalManager): boolean {
-  return (m as unknown as { cuffHudShown: boolean }).cuffHudShown;
-}

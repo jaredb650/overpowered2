@@ -56,7 +56,6 @@ let squadCap = MAX_SQUAD;
 export function setSquadCap(n: number): void {
   squadCap = Math.max(MAX_SQUAD, Math.floor(n));
 }
-export const currentSquadCap = (): number => squadCap;
 
 /** What one drill did on this tick. */
 const GOING = 0;

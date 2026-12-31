@@ -74,18 +74,3 @@ export class Mind {
   }
 }
 
-/** The living player nearest `at` on the flat, or null with none alive. */
-export function nearestOf(players: readonly CrowdPlayer[], at: THREE.Vector3): CrowdPlayer | null {
-  let best: CrowdPlayer | null = null;
-  let bestD = Infinity;
-  for (let i = 0; i < players.length; i++) {
-    const p = players[i]!;
-    if (!p.player.alive) continue;
-    const d = Math.hypot(p.player.position.x - at.x, p.player.position.z - at.z);
-    if (d < bestD) {
-      bestD = d;
-      best = p;
-    }
-  }
-  return best;
-}

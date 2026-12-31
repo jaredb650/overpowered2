@@ -97,14 +97,12 @@ export interface CockpitVisual {
   readonly visorActive?: THREE.Object3D;
   readonly visorStandby?: THREE.Object3D;
 }
-export type CockpitVisualBuilder = (materials: ModelMaterials, palette?: FramePalette) => CockpitVisual;
 
 /** Sculpted Head / Sensor Crown mounted at `places.head` on the exterior torso. */
 export interface HeadVisual {
   readonly group: THREE.Group;
   pose?(aimYawDelta: number, aimPitch: number, dt: number, standby: boolean): void;
 }
-export type HeadVisualBuilder = (materials: ModelMaterials, palette?: FramePalette) => HeadVisual;
 
 /** Animated engine exterior visual attached to `torso` (`engine-kit.ts`, `engine-v2.ts`). */
 export interface EngineVisual {

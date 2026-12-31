@@ -68,7 +68,6 @@ export const SECURITY_HUB_POS = [18, 0, -34] as const;
 export const VANE_DESK_POS = [0, 6, -46] as const;
 export const RED_GOGGLES_BOARD_POS = [-19.5, 6, -42] as const;
 export const EXEC_LIFT_UPPER_POS = [-16, 6, -54] as const;
-export const EXEC_LIFT_BUNKER_POS = [-16, -8, -54] as const;
 export const ARMORY_BENCH_POS = [-14, -8, -16] as const;
 export const BUNKER_DOOR_POS = [0, -8, -38] as const;
 export const BUNKER_DESK_POS = [0, -8, -52] as const;

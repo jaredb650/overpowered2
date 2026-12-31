@@ -140,8 +140,6 @@ export interface PoseView {
   other: number;
 }
 
-export const NO_POSE: Readonly<PoseView> = { p: 'none', t: 0, other: 0 };
-
 /**
  * Host: the survival side's part of what `s` is doing now, into `out`. False when he is in none of our motions (his
  * snapshot posture says it all).

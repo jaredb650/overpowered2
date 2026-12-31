@@ -190,14 +190,6 @@ export interface SniperPerch {
   readonly navReachable: boolean;
 }
 
-export const SNIPER_PERCHES: readonly SniperPerch[] = [
-  { id: 'crane_boom', tower: 'foundry', x: 44, y: 38.5, z: -10, navReachable: false },
-  { id: 'comms_spire', tower: 'helios', x: -2, y: 44.5, z: -58, navReachable: false },
-  { id: 'water_tower_deck', tower: 'bastion', x: -16, y: LV.vanguard, z: 54, navReachable: true },
-  { id: 'apex_penthouse', tower: 'apex', x: -15, y: LV.helios, z: -9, navReachable: true },
-  { id: 'meridian_terrace', tower: 'meridian', x: -43, y: LV.meridianTop, z: -7, navReachable: true },
-];
-
 export const PLAYER_SPAWNS: readonly { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number }[] = [
   { x: 0, y: LV.apex, z: 12, yaw: 0 },
   { x: -5, y: LV.apex, z: 13, yaw: -0.15 },

@@ -25,7 +25,6 @@ export type PvpImplantId = Extract<ImplantId, 'bloodthirst' | 'hellfire' | 'bers
 
 /** 0 = neutral / spectator, 1 = Team A (Syndicate), 2 = Team B (Directorate). */
 export type PvpTeam = 0 | 1 | 2;
-export const PVP_TEAM = { none: 0, a: 1, b: 2 } as const satisfies Record<string, PvpTeam>;
 
 /** The most players a server seats, and the size of the wire's slot space (a slot is a uint8, 0..63). */
 export const PVP_MAX_SLOTS = 64;

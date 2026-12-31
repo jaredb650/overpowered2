@@ -233,9 +233,6 @@ export const CHIP_SLOT_WARES: readonly ChipSlotWare[] = [
   { price: 2800, wave: 12, lore: 'Fourth and final cranial socket. Your skull now carries more firmware than the drop ship.' },
 ];
 
-/** Legacy export pointing to the first purchasable chip slot (slot 3). */
-export const CHIP_SLOT = CHIP_SLOT_WARES[2]!;
-
 /** What a run owns and has fitted, slot by slot. */
 export class ChipRack {
   readonly owned = new Set<ChipId>();
