@@ -3,7 +3,7 @@
  * and file, but it cannot say when it landed, and these two are timed to the frame of the flash.
  */
 import * as THREE from 'three';
-import { CG, type Ctx, type EmitterHandle } from '../../core/contracts';
+import { CG, type Ctx, type EmitterHandle, type RayHit } from '../../core/contracts';
 import { ModelBuilder, type ModelMaterials } from '../modelkit';
 
 export type MissileKind = 'finale' | 'nuke';
@@ -17,6 +17,7 @@ interface Shot {
   live: boolean;
   fall: BombFall | null;
   dive: Dive | null;
+  bore: BoreThrough | null;
   /** The bomb's drogue, and seconds since it left the aircraft. */
   drogue: THREE.Object3D | null;
   age: number;
@@ -27,6 +28,9 @@ export interface Dive {
   readonly floor: number;
   readonly through: (point: THREE.Vector3) => void;
 }
+
+/** What a bomb on a drogue does about something in its way: true when it went through it, and `out` is where it came out. */
+export type BoreThrough = (hit: RayHit, dir: THREE.Vector3, out: THREE.Vector3) => boolean;
 
 /** A bomb dropped on a drogue rather than a missile flying straight: `gravity` up to `terminal`, and `drag` off its sideways speed. */
 export interface BombFall {
@@ -134,7 +138,7 @@ export class Ordnance {
       const group = big?.group ?? missileModel(materials, length, radius, band);
       group.visible = false;
       ctx.render.scene.add(group);
-      this.shots.push({ kind, group, velocity: new THREE.Vector3(), trail: null, onImpact: () => undefined, live: false, fall: null, dive: null, drogue: big?.drogue ?? null, age: 0 });
+      this.shots.push({ kind, group, velocity: new THREE.Vector3(), trail: null, onImpact: () => undefined, live: false, fall: null, dive: null, bore: null, drogue: big?.drogue ?? null, age: 0 });
     };
     // Two finales can overlap once a cooldown is skipped by debug grants.
     make('finale', 5, 0.34, '#ff6600');
@@ -142,13 +146,14 @@ export class Ordnance {
     make('nuke', 11, 0.62, '#ffd400');
   }
 
-  /** Straight along `velocity`, in m/s, or falling as `fall` says from there. `dive`: down through everything to its floor. */
-  launch(kind: MissileKind, from: THREE.Vector3, velocity: THREE.Vector3, onImpact: Shot['onImpact'], fall: BombFall | null = null, dive: Dive | null = null): void {
+  /** Straight along `velocity`, in m/s, or falling as `fall` says from there. `dive`: down through everything to its floor. `bore`: down through what lets it. */
+  launch(kind: MissileKind, from: THREE.Vector3, velocity: THREE.Vector3, onImpact: Shot['onImpact'], fall: BombFall | null = null, dive: Dive | null = null, bore: BoreThrough | null = null): void {
     const shot = this.shots.find(s => s.kind === kind && !s.live) ?? this.shots.find(s => s.kind === kind)!;
     shot.trail?.stop();
     shot.live = true;
     shot.fall = fall;
     shot.dive = dive;
+    shot.bore = bore;
     shot.age = 0;
     if (shot.drogue) shot.drogue.visible = false;
     shot.onImpact = onImpact;
@@ -197,7 +202,7 @@ export class Ordnance {
       // From the sky: a nuke starts 470 m up, over the Crucible's invisible lid at 150 m, and would burst on it.
       const hit = this.ctx.physics.raycast(pos, _dir, step + 0.5, CG.World | CG.Air);
       if (hit) {
-        this.land(shot, hit.point, hit.normal);
+        if (!shot.bore?.(hit, _dir, pos)) this.land(shot, hit.point, hit.normal);
         continue;
       }
       pos.addScaledVector(_dir, step);

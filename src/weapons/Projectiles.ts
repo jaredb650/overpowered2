@@ -7,7 +7,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { bladesOut, type Bladework } from '../enemies/bladework';
 import { CG, type CharacterInstance, type Ctx, type CorpseHit, type ExplosionKind, type LoopHandle, type RayHit, type SeveredLimb, type SurfaceImpact } from '../core/contracts';
-import { toldKill, type DamageResult, type EnemyInstance, type ExplosionSpec, type GrenadeReturn, type MissileTarget, type ProjectileSpec, type ProjectileTrail, type ShotSpec, type Team } from '../core/gameplay';
+import { toldKill, type Bore, type DamageResult, type EnemyInstance, type ExplosionSpec, type GrenadeReturn, type MissileTarget, type ProjectileSpec, type ProjectileTrail, type ShotSpec, type Team } from '../core/gameplay';
 import { clamp, rand } from '../core/math';
 import type { GoreRegion } from '../characters/rig';
 import type { Combat, GuardResult } from './Combat';
@@ -20,6 +20,7 @@ import { deflectFx } from './melee/show';
 import { bulletImpact, nearMiss } from './bulletAudio';
 import { bulletScale, bulletSurface } from './roundImpact';
 import { closestSegmentPoints } from './geometry';
+import { boreThrough } from './bore';
 import { damageKept, loadBudget, makeBudget, passBody, passWall, wallExit, type Budget } from './penetration';
 import { retarget, turnToward, weave } from './swarm';
 import { helixOffset, type HelixSpec } from './helix';
@@ -228,6 +229,10 @@ export interface Projectile {
   chute: boolean;
   /** Sideways speed lost to the air, a second (ProjectileSpec `drag`). */
   drag: number;
+  /** A bomb that breaks its way down through roofs (ProjectileSpec `bore`). */
+  bore: Bore | null;
+  /** How many things it has gone through so far. */
+  bored: number;
   /**
    * Co-op: a copy of a projectile another browser owns: an enemy's on a guest, or a friend's round (ProjectileSpec.cosmetic).
    * It flies, trails, sticks, beeps and bursts here as the real one does there, stepped under `Combat.watching`, and hurts
@@ -308,7 +313,7 @@ function createProjectile(): Projectile {
     blastSelf: undefined, blastPush: undefined, pinned: false, lastHit: -1, metBlade: -1,
     budget: makeBudget(), throughWall: false, baseDamage: 0, armorPiercing: false,
     target: null, turnRate: 0, line: new THREE.Vector3(), steerDelay: 0, weave: 0, weavePhase: 0, accel: 0, topSpeed: 0, age: 0, size: 1, wired: false,
-    blastScale: undefined, blastLook: undefined, drag: 0, blastShake: undefined, flak: false, wp: false, cluster: false, thermo: false, aerialCluster: false, thermobaric: false, bomb: false, whistleLoop: null, napalm: false, chute: false, cosmetic: false, netId: 0, laser: ROCKET_LASER, tag: 0, ghost: false, blastMirrored: false, blastTag: 0,
+    blastScale: undefined, blastLook: undefined, drag: 0, bore: null, bored: 0, blastShake: undefined, flak: false, wp: false, cluster: false, thermo: false, aerialCluster: false, thermobaric: false, bomb: false, whistleLoop: null, napalm: false, chute: false, cosmetic: false, netId: 0, laser: ROCKET_LASER, tag: 0, ghost: false, blastMirrored: false, blastTag: 0,
     initialFuse: 0, lastClinkAt: -Infinity, thrownBack: false, thrower: 0, returnedNet: 0, awaiting: false, awaitLeft: 0, airburstDist: 0, traveled: 0,
     quiver: createQuiverState(),
     lanceMod: null, arcClock: 0, prevPosition: new THREE.Vector3(), noCombo: false,
@@ -574,6 +579,8 @@ export class Projectiles {
     p.napalm = spec.napalm ?? false;
     p.chute = spec.chute ?? false;
     p.drag = spec.drag ?? 0;
+    p.bore = spec.bore ?? null;
+    p.bored = 0;
     p.whistleLoop = p.bomb
       ? (this.ctx.audio?.startLoop?.('bomb_whistle_loop', {
         position: p.position,
@@ -866,6 +873,7 @@ export class Projectiles {
         p.traveled += len;
         return;
       }
+      if (this.boredThrough(p, wall, dir)) return;
       p.position.copy(wall.point);
       if (p.explosive) this.explode(p, wall.normal);
       else if (p.kind === 'bullet') {
@@ -888,6 +896,7 @@ export class Projectiles {
     }
 
     if (wall) {
+      if (this.boredThrough(p, wall, dir)) return;
       this.hitWorld(p, wall);
       return;
     }
@@ -1719,6 +1728,7 @@ export class Projectiles {
     spec.napalm = false;
     spec.chute = false;
     spec.drag = undefined;
+    spec.bore = undefined;
     spec.airburstDist = undefined;
     spec.quiver = undefined;
     spec.helix = undefined;
@@ -1770,6 +1780,12 @@ export class Projectiles {
     p.position.lerp(end, hit.s);
     this.deflectExplosive(p, dir, guard);
     if (!p.thrownBack) p.live = false;
+    return true;
+  }
+
+  private boredThrough(p: Projectile, wall: RayHit, dir: THREE.Vector3): boolean {
+    if (!p.bore || p.bored >= p.bore.most || !boreThrough(this.ctx, p.bore, wall, dir, p.source, p.ghost, p.position)) return false;
+    p.bored++;
     return true;
   }
 

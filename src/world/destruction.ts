@@ -1972,6 +1972,20 @@ export class DestructionManager implements DestructionManagerLike {
     this.splinters.spawnBurst(at, dir, kind, count, kind === 'concrete' ? 0xa39c90 : chipColorFor(node.mat, node.spec.color), speed);
   }
 
+  /** Whether a blast of this source hurts what this collider belongs to at all. */
+  givesWayTo(collider: RAPIER.Collider, source: string): boolean {
+    const node = this.nodeOf(collider);
+    return !!node && nodeDamageMultiplier(node, source) > 0;
+  }
+
+  /** A hole through what this collider belongs to, if it is a framed building's. False: it is not one. */
+  bore(collider: RAPIER.Collider, at: THREE.Vector3, width: number): boolean {
+    const entry = this.byCollider.get(collider.handle);
+    if (!entry?.cluster.frame) return false;
+    entry.cluster.frame.bore(entry.node, at, width);
+    return true;
+  }
+
   nodeOf(collider: RAPIER.Collider): StructuralNode | null {
     return this.byCollider.get(collider.handle)?.node ?? null;
   }

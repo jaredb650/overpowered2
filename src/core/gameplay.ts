@@ -902,6 +902,15 @@ export interface ExplosionSpec {
  */
 export type ProjectileTrail = 'none' | 'smoke' | 'big' | 'hellfire' | 'rings' | 'howitzer' | 'sparks' | 'swarm' | 'plasma' | 'missile' | 'acid' | 'marker';
 
+/** How a falling bomb breaks through roofs: down to height `floor`, with a blast of this size at each thing it goes through. */
+export interface Bore {
+  readonly floor: number;
+  readonly radius: number;
+  readonly damage: number;
+  /** Things it can go through before it goes off on the next. */
+  readonly most: number;
+}
+
 export interface ProjectileSpec {
   origin: THREE.Vector3;
   velocity: THREE.Vector3;
@@ -1007,6 +1016,8 @@ export interface ProjectileSpec {
   chute?: boolean;
   /** Share of its sideways speed a falling bomb loses to the air each second, so it drops back behind the aircraft and noses over. */
   drag?: number;
+  /** A falling bomb meant for a floor under a roof: it breaks its way down to this height through whatever gives (weapons/bore.ts). */
+  bore?: Bore;
   /** Bodkin OICW 20mm smart grenade: programmed mid-air detonation distance in metres (0/unset = explode on impact). */
   airburstDist?: number;
   /** Quiver mod payload carried by the missile (weapons/quiverMods.ts). */

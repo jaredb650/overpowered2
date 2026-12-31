@@ -2389,6 +2389,10 @@ export interface WorldObjects {
   unstableSupport?(collider: RAPIER.Collider): boolean;
   /** A nuke goes through this to reach the ground: anything that moves, breaks or comes down, and rubble. */
   comesApart?(collider: RAPIER.Collider): boolean;
+  /** A blast of this source can break it, or it is loose already: a falling bomb goes through it (weapons/bore.ts). */
+  givesWayTo?(collider: RAPIER.Collider, source: string): boolean;
+  /** That bomb's hole in it, `width` metres from its middle. `amount` is what it does to a thing that has no storeys. */
+  bore?(collider: RAPIER.Collider, at: THREE.Vector3, width: number, amount: number, source: string): void;
   /** Local cosmetic response only. Never applies damage or moves gameplay colliders. */
   scatterLoose?(at: THREE.Vector3, radius: number, speed: number): void;
   /** Facing that chips off walls, columns and ceilings: world/facing.ts. `bare` is true where it is already gone. */
