@@ -202,6 +202,26 @@ describe('the keyed kicks', () => {
     expect(at(impactAt + 0.065).y).toBeGreaterThan(100);
   });
 
+  it('the tornado\'s strike comes up from below in the same arc, for a man ahead and a man under you', () => {
+    const { impactAt, duration } = timesOf('tornadoL');
+    for (const aim of [0, -0.35]) {
+      const at = (t: number) => joints('tornadoL', t, -1, aim).ankleAt;
+      expect(at(0.1).y).toBeGreaterThan(105);
+      expect(at(0.1).x).toBeGreaterThan(80);
+      let last = at(0.1);
+      for (let t = 0.105; t <= impactAt - 0.005; t += 0.005) {
+        const p = at(t);
+        expect(p.y, `rising at ${t.toFixed(3)}`).toBeLessThan(last.y);
+        last = p;
+      }
+      for (let t = 0; t <= duration; t += 0.002) expect(at(t).y, `at ${t.toFixed(3)}`).toBeGreaterThan(60);
+      expect(Math.abs(at(impactAt).x - 50)).toBeLessThan(4);
+      expect(at(impactAt).y).toBeLessThan(80);
+      expect(at(impactAt + 0.045).x).toBeLessThan(25);
+      expect(at(impactAt + 0.075).y).toBeGreaterThan(100);
+    }
+  });
+
   it('the roundhouse and the tornado never turn the sole to the eye while they sweep', () => {
     for (const move of ['roundhouseL', 'tornadoL'] as const) {
       const { impactAt } = timesOf(move);

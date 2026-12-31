@@ -1128,8 +1128,7 @@ whole leg with the thigh in the picture at the hit, about 0.08 s held out in him
 
 **Review at play speed.** The roundhouse comes from the bottom up (owner, 2026-12-31): the boot enters at the bottom right
 corner, rises in one arc to about 65 % down as it lands, and drops out at the bottom left. It stays in the bottom third or so of
-the picture and never comes in level from the side. The tornado shows the folded shin outside the knee before sweeping across the
-chest, laces toward the eye and the helmet clear above the boot. The tornado's lead knee drops as the striking leg rises.
+the picture and never comes in level from the side. The tornado's strike has the same rising arc, a little higher. The tornado's lead knee drops as the striking leg rises.
 Check that the heel drives forward
 in depth on the spinning back kick, that Sparta leaves the visor clear and that the axe heel overtakes the descending knee.
 Film `tools/scripts/kick-sheet.mjs` in the empty room and `kick-chain.mjs` with `CHAIN_CLEAN=1` on a live target
