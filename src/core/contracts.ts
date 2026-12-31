@@ -227,7 +227,11 @@ export const CG = {
   Gib: 1 << 4,
   Debris: 1 << 5,
   Projectile: 1 << 6,
-  Trigger: 1 << 7,
+  /**
+   * Nothing is made of it. What hangs loose across a way through, a window's blind, answers only to queries that carry it: rounds and
+   * sight. The player's own movement (player/collide.ts) and cover queries leave it out, and he brushes it aside (world/furniture.ts).
+   */
+  Hung: 1 << 7,
   /** Stops the player and nothing else. Bullets, bodies, nav and light pass through: see Site.barrier in world/map/outpost. */
   Barrier: 1 << 8,
   /**
