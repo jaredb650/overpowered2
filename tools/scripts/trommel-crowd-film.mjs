@@ -171,6 +171,7 @@ export default async function film(page, h) {
     for (let i = 0; i < 20; i++) { crowd.aim(); window.__step(1 / 60); }
     let t = 0;
     crowd.clock(0);
+    crowd.facing = crowd.men.map(e => [+e.yaw.toFixed(2), +new V(0, 0, 1).transformDirection(e.char.root.matrixWorld).z.toFixed(2), +new V(0, 0, 1).transformDirection(e.char.bones[2].matrixWorld).z.toFixed(2), e.physical, e.char.root.rotation.toArray().slice(0, 3).map(v => (+v).toFixed(2)).join('/')]);
     window.__film = async n => {
       const out = [];
       for (let i = 0; i < n && t < o.until; i++) {
@@ -193,7 +194,7 @@ export default async function film(page, h) {
     for (const raw of out) writeFileSync(join(h.outDir, `f${String(n++).padStart(4, '0')}.jpg`), Buffer.from(raw, 'base64'));
     if (done) break;
   }
-  return { ...made, frames: n, ...await page.evaluate(() => ({ ...window.__crowd.count, standing: window.__crowd.men.filter(e => e.alive && !e.downed).length, down: window.__crowd.men.filter(e => e.alive && e.downed).length })) };
+  return { ...made, frames: n, ...await page.evaluate(() => ({ ...window.__crowd.count, facing: window.__crowd.facing.map(String), standing: window.__crowd.men.filter(e => e.alive && !e.downed).length, down: window.__crowd.men.filter(e => e.alive && e.downed).length })) };
 }
 
 /** tools/clip.mjs, SOUND=1: the same burst in real time. */
