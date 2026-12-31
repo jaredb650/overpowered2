@@ -92,64 +92,6 @@ window.__still = async (frames, draw = true) => {
     const makers = Object.entries(loose).sort((a, b) => b[1] - a[1]).slice(0, 50);
     return { makers, errors, guns, counts, inScene: geos.size, held: Object.entries(held).sort((a, b) => b[1] - a[1]).slice(0, 40) };
   }, { guns: (env.LONG_GUNS ?? 'shotgun,harrow,smg,judge,sword,rocket,ultramag,gimlet').split(','), who: env.LONG_WHO === '1', kills: Number(env.LONG_KILLS ?? 120), step: Number(env.LONG_STEP ?? 40) });
-  // LONG_PROOF=<views>: the same frozen moment drawn with everything (cull off) and with hidden things left out, from many places in
-  // the building. `noise` is two pictures with it off: what the frame's own noise changes. Pictures of the worst go beside --out.
-  if (env.LONG_PROOF) {
-    result.proof = await page.evaluate(async views => {
-      const { ctx } = window.__op2, r = ctx.render, gl = r.renderer.getContext(), p = ctx.player, V = p.eye.constructor;
-      const real = { t: ctx.time.realElapsed, d: ctx.time.realDt, w: ctx.time.dt };
-      const nav = ctx.world.nav, W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, bytes = () => { const b = new Uint8Array(W * H * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, b); return b; };
-      const cam = r.camera, rows = [];
-      const shot = async on => { r.passes.hide = r.passes.shade = on; for (let i = 0; i < 26; i++) { r.render(); gl.finish(); if (i % 4 === 0) await new Promise(f => setTimeout(f, 3)); } r.render(); return bytes(); };
-      const diff = (a, b) => { let n = 0, top = 0; for (let i = 0; i < a.length; i += 4) { const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])); if (d > 8) n++; if (d > top) top = d; } return [n, top]; };
-      Object.defineProperty(ctx.time, 'realDt', { configurable: true, get: () => 0 }); Object.defineProperty(ctx.time, 'dt', { configurable: true, get: () => 0 }); Object.defineProperty(ctx.time, 'realElapsed', { configurable: true, get: () => real.t });
-      const at = new V();
-      for (let i = 0; i < views; i++) {
-        const spots = [[5, 0, 12], [-9, 0, 12], [8, 4.4, 6], [-16, 0, -4], [25, 4.4, 15]], s = spots[i % 5], a = i * 2.39996, d = 1.5 + (i * 0.618 % 1) * 9;
-        if (nav?.nearest?.(new V(s[0] + Math.cos(a) * d, s[1], s[2] + Math.sin(a) * d), 4, at) === false) continue;
-        cam.position.set(at.x, at.y + 1.6, at.z); cam.rotation.set(-0.15 - (i % 3) * 0.12, i * 1.7, 0, 'YXZ'); cam.updateMatrixWorld(true);
-        r.viewScene.visible = false;
-        const off = await shot(false), calls0 = r.lastCalls, again = await shot(false), on = await shot(true);
-        const bad = [];
-        if (diff(again, on)[0] > diff(off, again)[0] + 150) {
-          // Which of the things left out would have shown: each put back alone.
-          const test = r.hidden.test.bind(r.hidden), balls = []; r.hidden.test = (...b) => { const v = test(...b); if (v) balls.push(b.slice(0, 4).join()); return v; };
-          await shot(true); const left = [...new Set(balls)];
-          for (const key of left) {
-            r.hidden.test = (...b) => b.slice(0, 4).join() !== key && test(...b);
-            const back = await shot(true), n = diff(on, back)[0];
-            if (n > 150) { const names = []; r.hidden.test = test; for (const o of r.drawables) { const g = o.geometry; if (!g) continue; const bs = o.boundingSphere ?? g.boundingSphere; if (!bs) continue; const c = bs.center.clone().applyMatrix4(o.matrixWorld); if (Math.abs(c.x - +key.split(',')[0]) < 1e-3 && Math.abs(c.z - +key.split(',')[2]) < 1e-3) { let nm = o.name; for (let q = o; q && !nm; q = q.parent) nm = q.name; names.push(`${o.type}|${nm}|${(Array.isArray(o.material) ? o.material[0] : o.material).type}|own ${o.boundingSphere !== undefined}`); } } bad.push([n, key, names]); }
-          }
-          r.hidden.test = test;
-        }
-        rows.push({ i, bad, off: calls0, on: r.lastCalls, hidden: r.skipped.hidden, shaded: r.skipped.shaded, noise: diff(off, again), diff: diff(again, on) });
-      }
-      return rows;
-    }, Number(env.LONG_PROOF));
-  }
-  // LONG_MOVE=<frames>: a camera that strafes, runs and turns through the rooms faster than a man, each frame drawn as the player
-  // gets it and then again with nothing left out. Counts the frames where something that should have been seen was missing.
-  if (env.LONG_MOVE) {
-    result.move = await page.evaluate(async frames => {
-      const { ctx } = window.__op2, r = ctx.render, gl = r.renderer.getContext(), V = ctx.player.eye.constructor, cam = r.camera, nav = ctx.world.nav;
-      const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, a = new Uint8Array(W * H * 4), b = new Uint8Array(W * H * 4), real = ctx.time.realElapsed;
-      for (const k of ['realDt', 'dt']) Object.defineProperty(ctx.time, k, { configurable: true, get: () => 0 }); Object.defineProperty(ctx.time, 'realElapsed', { configurable: true, get: () => real });
-      r.viewScene.visible = false; for (const k of ['fog', 'ssr', 'bloom']) r.passes[k] = false;
-      const read = to => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, to); };
-      const rows = [], spots = [[5, 0, 12], [-9, 0, 12], [8, 4.4, 6], [-16, 0, -4], [25, 4.4, 15]]; let bad = 0, worst = 0, run = 0, longest = 0, hidden = 0;
-      const p = new V(), to = new V();
-      for (let i = 0; i < frames; i++) {
-        if (i % 60 === 0) { const s = spots[(i / 60) % 5]; nav.nearest(new V(...s), 4, p); const an = i * 0.7; nav.nearest(new V(s[0] + Math.cos(an) * 7, s[1], s[2] + Math.sin(an) * 7), 4, to); r.hidden.reset(); }
-        const k = (i % 60) / 60; cam.position.set(p.x + (to.x - p.x) * k, p.y + 1.6 + (to.y - p.y) * k, p.z + (to.z - p.z) * k); cam.rotation.set(-0.12, i * 0.045 * ((i / 60 | 0) % 2 ? 1 : -1) + i * 0.3 * 0, 0, 'YXZ'); cam.updateMatrixWorld(true);
-        r.passes.hide = r.passes.shade = true; r.render(); read(a); hidden += r.skipped.hidden;
-        const seen = r.hidden.capture; r.hidden.capture = () => {}; const reset = r.hidden.reset; r.hidden.reset = () => {}; r.passes.hide = r.passes.shade = false; r.render(); r.hidden.capture = seen; r.hidden.reset = reset; read(b);
-        let n = 0; for (let j = 0; j < a.length; j += 4) if (Math.abs(a[j] - b[j]) > 14 || Math.abs(a[j + 1] - b[j + 1]) > 14 || Math.abs(a[j + 2] - b[j + 2]) > 14) n++;
-        if (n > 60) { bad++; run++; worst = Math.max(worst, n); longest = Math.max(longest, run); rows.push([i, n]); } else run = 0;
-        await new Promise(f => setTimeout(f, 4));
-      }
-      return { frames, metresAFrame: 7 / 60, bad, worst, longest, hidden: Math.round(hidden / frames), rows: rows.slice(0, 40) };
-    }, Number(env.LONG_MOVE));
-  }
   // LONG_WHY=1: which draws make three.js look their shader up again, and why; and what a frame uploads.
   if (env.LONG_WHY) {
     result.why = await page.evaluate(async () => {
@@ -176,10 +118,10 @@ window.__still = async (frames, draw = true) => {
   if (env.LONG_AB) {
     result.ab = await page.evaluate(async () => {
       const { ctx } = window.__op2, r = ctx.render, w = ctx.physics.world, quiet = w.mapNewSoftBodies, loud = Object.getPrototypeOf(w).mapNewSoftBodies.bind(w), p = ctx.player, V = p.eye.constructor;
-      const set = { hide: on => { r.passes.hide = on; }, shade: on => { r.passes.shade = on; }, physics: on => { w.mapNewSoftBodies = on ? quiet : loud; } };
+      const set = { physics: on => { w.mapNewSoftBodies = on ? quiet : loud; } };
       const all = on => { for (const f of Object.values(set)) f(on); }, out = {}, med = l => [...l].sort((a, b) => a - b)[l.length >> 1];
       const places = [[5, 0, 15.5, 0], [-9, 0, 14, 0.6], [8, 4.5, 9, 1.4], [-16, 0, -4, 3], [25, 4.5, 15, 1.2]];
-      const run = { old: [], new: [], callsOld: [], callsNew: [], gpuOld: [], gpuNew: [], hide: [], shade: [], physics: [] };
+      const run = { old: [], new: [], callsOld: [], callsNew: [], gpuOld: [], gpuNew: [], physics: [] };
       for (let k = 0; k < 20; k++) {
         const s = places[k % 5]; p.teleport(new V(s[0], s[1] + 0.1, s[2]), s[3]); p.pitch = -0.12; await window.__still(20);
         all(false); const a = await window.__still(45); run.callsOld.push(r.lastCalls);

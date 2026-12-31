@@ -114,24 +114,7 @@ export class FlatPass {
   }
 }
 
-const _ball = new THREE.Sphere();
 const _at = new THREE.Vector3();
-
-/** Whether a drawn thing may be judged by its ball: solid enough to be hidden, with a ball that is kept up. */
-export function ballOf(o: THREE.Object3D): THREE.Sphere | null {
-  if (!o.frustumCulled || (o as THREE.InstancedMesh).isInstancedMesh || (o as THREE.Sprite).isSprite) return null;
-  const mesh = o as THREE.Mesh & { boundingSphere?: THREE.Sphere | null };
-  const { geometry } = mesh;
-  if (!geometry) return null;
-  let ball: THREE.Sphere | null;
-  if (mesh.boundingSphere !== undefined) ball = mesh.boundingSphere;
-  else {
-    if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
-    ball = geometry.boundingSphere;
-  }
-  if (!ball || !(ball.radius >= 0) || ball.radius === Infinity) return null;
-  return _ball.copy(ball).applyMatrix4(o.matrixWorld);
-}
 
 const PIECES = 'piecesPlaced';
 
@@ -168,15 +151,5 @@ export function anyPiece(mesh: THREE.InstancedMesh, seen: (x: number, y: number,
     ).applyMatrix4(mesh.matrixWorld);
     if (seen(_at.x, _at.y, _at.z, radius * Math.sqrt(scale) * mesh.matrixWorld.getMaxScaleOnAxis() + PIECE_SLACK)) return true;
   }
-  return false;
-}
-
-/** Drawn over whatever is in front of it (a marker, an x-ray), or placed as it is drawn: always drawn. */
-export function drawnOverAll(o: THREE.Object3D): boolean {
-  if (o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender || o.userData.alwaysDraw === true) return true;
-  const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
-  if (!m) return true;
-  if (!Array.isArray(m)) return !m.depthTest;
-  for (let i = 0; i < m.length; i++) if (m[i] && !m[i]!.depthTest) return true;
   return false;
 }

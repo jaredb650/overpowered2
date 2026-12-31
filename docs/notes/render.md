@@ -32,18 +32,17 @@ The viewmodel shares the world's depth buffer instead of clearing it. Depth unde
 ## What is not drawn (2026-12-31)
 
 From the owner's telemetry (Office, M5 Max): processor time follows draw calls (correlation 0.94), and a session goes from 180 draws and 2.7 ms
-a frame to 1,000 to 1,700 draws and 15 to 25 ms as the dead pile up. So what cannot be seen is not drawn. `?cull=0` draws it all, to compare.
+a frame to 1,000 to 1,700 draws and 15 to 25 ms as the dead pile up.
 
-- **Hidden by the world** (`culling.ts`, `HiddenByWorld`). After the world is drawn, its depth is reduced to one furthest and one nearest distance
-  a 16-pixel tile and fetched without waiting. A thing whose ball lies wholly behind that is left out. The picture is a few frames old, so it is
-  looked at wider the further the eye has moved since. Fetching it stops the page 0.5 to 1 ms whatever its size (measured, Chrome on ANGLE), so it
-  is done every third frame where walls hide much and every tenth where they do not.
-- **Already in shade** (`AlreadyInShade`). A thing the still world keeps the sun off is left out of the moving shadow map: what it would shade lies
-  further along the same light, in the same shade. The still map is read back in four strips each time it is drawn anew.
+**Ask the graphics card nothing in play.** Build 34fce9d (live for some hours on 2026-12-31) left out what was hidden behind walls or already in shade, by
+reading small depth pictures back every few frames. A readback waits for all the graphics process has queued, fence or no fence. On the Linux machine
+that was 0.5 to 1 ms; on the owner's Mac his first fight had about 120 frames of 50 ms or more a minute (peaks of 200 to 300 ms), at 960x540 as at 1920, where the older builds
+mostly had 0 to 12. With the graphics process held up on purpose one read stopped the page for 77 ms here. Both checks are gone, and `drawList.test.ts` fails if
+`src/render` asks again. Leaving out hidden bodies is worth having (453 draws for 610 to 640 on a floor of 80 dead), but must be worked out on the processor.
+
 - **Loose pieces** (`placedPieces`, `drawList.ts`) are tested one by one; they were drawn even behind the player. A mesh that opts in must keep each
   instance inside its geometry's ball.
 - **A body's ball** goes round its joints (`Character`, `REACH_PAST_JOINT`), not 2.1 m round its hips. Machines keep the old one.
-- Always drawn: anything with `depthTest` off, an `onBeforeRender` of its own, `frustumCulled = false`, or `userData.alwaysDraw`.
 - **One walk of the scene a frame.** `FlatPass` hands three.js the list gathered with the matrices, in place of walking bones and groups for each pass.
 - **`shareAcrossMeshes(material)`**: one material on plain, instanced and skinned meshes made three.js look its program up again some forty times a
   frame. Each kind now has a view of the material (its prototype is the material, so every property is live). Use it on a built-in material that is
@@ -52,12 +51,10 @@ a frame to 1,000 to 1,700 draws and 15 to 25 ms as the dead pile up. So what can
   was a freeze of 40 to 180 ms the first time an eye or a bandage was drawn. Warm what matters at load all the same.
 - **Lamps shot out** (`LightVolume.hire`): three workers keep the world's solid cells from load, so a relight sends only the lamps (20 to 90 ms before).
 
-Proof: `tools/scripts/cull-check.mjs` (any map: no pixel over the frame's own noise on ten maps), `long-session.mjs` with `LONG_PROOF` and `LONG_MOVE` (a camera
-at 7 m/s: 1 frame of 600 differed, on a teleport). Measuring: `frame-profile.mjs` (by function, slow frames broken down, programs linked in play),
-`long-session.mjs` (what piles up; `LONG_AB=1` switches each saving in one page), `leak-hunt.mjs` (who made the buffers nobody frees).
-
-Measured on the Linux machine, Office, 14 or more men, eight guns in turn, three runs each in turn: processor time 11.7 to 8.2 ms a frame, worst 1 % 29 to 21 ms,
-frames over 14 ms 19 % to 5 %, draws 362 to 261. A floor of 80 dead with nothing moving: 8.6 to 4.6 ms. **Not measured on the owner's Mac.**
+Measuring: `gpu-waits.mjs` (how long the page waits on the graphics process in a fight; `WAITS_BUSY=4000` holds that process up after hits, as a Mac's new
+programs do), `frame-profile.mjs` (by function, slow frames broken down, programs linked in play), `long-session.mjs` (what piles up), `leak-hunt.mjs`
+(who made the buffers nobody frees). Without the two checks the crowded fight's processor time is the old build's within the runs' own noise (9.1 and 10.4 ms
+against 11.2 and 9.7). **A speed-up measured on the Linux machine alone is not proven for the owner's Mac.**
 
 **Room shadows** (`post/Gtao.ts`, `SceneLook.roomShadow`, High and Ultra, the Office only so far). In the contact shadow pass each pixel asks the light
 volume which way most of its light comes from and looks 1.5 m that way on the screen; what stands there takes that share of the light. No measurable

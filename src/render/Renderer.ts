@@ -29,9 +29,8 @@ import { Fog, type FogSettings } from './post/Fog';
 import { Combine } from './post/Combine';
 import { Ssr } from './post/Ssr';
 import { LightVolume } from './lightvolume/LightVolume';
-import { AlreadyInShade, HiddenByWorld } from './culling';
 import { ShaderQueue } from './shaderQueue';
-import { anyPiece, ballOf, drawnOverAll, FlatPass, isPlacedPieces, materialFor } from './drawList';
+import { anyPiece, FlatPass, isPlacedPieces, materialFor } from './drawList';
 import { FullscreenPass } from './fullscreen';
 import { DynamicResolution } from './DynamicResolution';
 import { EmissiveLines } from './EmissiveLines';
@@ -136,11 +135,6 @@ void main() {
 const _viewProjection = new THREE.Matrix4();
 const _seen = new THREE.Sphere();
 
-/** `?cull=0` draws everything in view, hidden or not, to compare. */
-const CULL = typeof location === 'undefined' || !/[?&]cull=0/.test(location.search);
-/** Moving things in view from which it pays to ask which of them the world hides. */
-const HIDE_FROM = 40;
-
 /** Whether every part of a mesh with several materials is drawn, and drawn solid, so that they can go as one. */
 function wholeOpaque(mesh: THREE.Mesh, g: THREE.BufferGeometry): boolean {
   const { material } = mesh;
@@ -194,7 +188,7 @@ export class Renderer implements RenderSystem {
   /** Live fog tuning. The world can change this per zone. */
   readonly fog: FogSettings;
   /** Per-pass switches, for measuring each pass and for the sandbox. */
-  readonly passes = { ao: true, fog: true, bloom: true, shadows: true, decals: true, ssr: true, hide: CULL, shade: CULL };
+  readonly passes = { ao: true, fog: true, bloom: true, shadows: true, decals: true, ssr: true };
   private readonly tanHalf = new THREE.Vector2();
   /** The baked decal atlas, for inspection. */
   decalAtlas!: BakedSet;
@@ -234,12 +228,7 @@ export class Renderer implements RenderSystem {
   private readonly drawn: THREE.Object3D[] = [];
   private readonly shadowed: THREE.Object3D[] = [];
   private readonly flat = new FlatPass();
-  private readonly hidden: HiddenByWorld;
-  private readonly shade: AlreadyInShade;
   readonly shaders: ShaderQueue;
-  private readonly eye = new THREE.Vector3();
-  /** Left out last frame, for the performance panel and the proofs. */
-  readonly skipped = { hidden: 0, shaded: 0 };
   private readonly cachedWorldTrans: THREE.Object3D[] = [];
   private readonly cachedViewTrans: THREE.Object3D[] = [];
   private transCapture: THREE.Object3D[] | null = null;
@@ -318,10 +307,8 @@ export class Renderer implements RenderSystem {
     this.ssr.configure(this.quality.ssrSteps);
     this.fogPass.configure(this.quality.fogSteps, this.pool.fogPosition, this.pool.fogColor, this.pool.opActiveLights);
 
-    this.hidden = new HiddenByWorld(this.renderer);
     this.shaders = new ShaderQueue(this.renderer);
-    this.shade = new AlreadyInShade(this.renderer);
-    this.shadows = new MoonShadows(this.engine, this.shade);
+    this.shadows = new MoonShadows(this.engine);
     this.shadows.setSizes(this.quality.shadowStatic, this.quality.shadowDynamic);
 
     this.moon.color.setRGB(0.7, 0.79, 1.0);
@@ -1317,7 +1304,7 @@ export class Renderer implements RenderSystem {
     const dynamic = kind === 'dynamic';
     this.listMode = dynamic ? 'shadowDynamic' : 'shadowStatic';
     if (dynamic) {
-      const casters = this.inTheSun(camera);
+      const casters = this.castersFor(camera);
       if (casters.length > 0) this.flat.render(this.renderer, this.scene, camera, this.visibleWorldLights, casters);
     } else {
       this.renderer.render(this.scene, camera);
@@ -1458,51 +1445,29 @@ export class Renderer implements RenderSystem {
     }
   }
 
-  /** What of `drawables` is drawn into the world: not what is wholly behind the world already (`culling.ts`). */
+  /** What of `drawables` is drawn into the world. Loose pieces have no ball that could be tested for them all, so three.js would draw each kind always. */
   private inSight(): readonly THREE.Object3D[] {
-    const { drawables, drawn, hidden, eye, frustum } = this;
-    this.skipped.hidden = 0;
-    if (!this.passes.hide) return drawables;
+    const { drawables, drawn, frustum } = this;
     frustum.setFromProjectionMatrix(_viewProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
     drawn.length = 0;
     for (let i = 0, l = drawables.length; i < l; i++) {
       const o = drawables[i]!;
-      if (isPlacedPieces(o)) {
-        if (anyPiece(o as THREE.InstancedMesh, this.canSee)) drawn.push(o);
-        else this.skipped.hidden++;
-        continue;
-      }
-      const ball = drawnOverAll(o) ? null : ballOf(o);
-      if (ball && hidden.test(ball.center.x, ball.center.y, ball.center.z, ball.radius, eye)) this.skipped.hidden++;
-      else drawn.push(o);
+      if (!isPlacedPieces(o) || anyPiece(o as THREE.InstancedMesh, this.inView)) drawn.push(o);
     }
     return drawn;
   }
 
   private readonly frustum = new THREE.Frustum();
-  /** A ball in view and not known to be hidden. */
-  private readonly canSee = (x: number, y: number, z: number, radius: number): boolean => {
+  private readonly inView = (x: number, y: number, z: number, radius: number): boolean => {
     _seen.center.set(x, y, z);
     _seen.radius = radius;
-    return this.frustum.intersectsSphere(_seen) && !this.hidden.test(x, y, z, radius, this.eye);
+    return this.frustum.intersectsSphere(_seen);
   };
 
-  private readonly canShade = (x: number, y: number, z: number, radius: number): boolean => !this.shade.test(x, y, z, radius);
-
-  /** What of the moving casters can throw a shadow at all: not what stands in the still world's shadow. */
-  private inTheSun(camera: THREE.Camera): readonly THREE.Object3D[] {
-    const { shade, shadowed } = this, casters = this.visibleDynamicShadowCasters, on = this.passes.shade;
+  private castersFor(camera: THREE.Camera): readonly THREE.Object3D[] {
+    const { shadowed } = this, casters = this.visibleDynamicShadowCasters;
     shadowed.length = 0;
-    this.skipped.shaded = 0;
-    for (let i = 0, l = casters.length; i < l; i++) {
-      const o = casters[i]!;
-      if (!o.layers.test(camera.layers)) continue;
-      const ball = on ? ballOf(o) : null;
-      const lit = !on || (isPlacedPieces(o) ? anyPiece(o as THREE.InstancedMesh, this.canShade)
-        : !ball || !shade.test(ball.center.x, ball.center.y, ball.center.z, ball.radius));
-      if (lit) shadowed.push(o);
-      else this.skipped.shaded++;
-    }
+    for (let i = 0, l = casters.length; i < l; i++) if (casters[i]!.layers.test(camera.layers)) shadowed.push(casters[i]!);
     return shadowed;
   }
 
@@ -1545,11 +1510,8 @@ export class Renderer implements RenderSystem {
     renderer.info.reset();
     if (camera.parent === null) camera.updateMatrixWorld();
     if (viewCamera.parent === null) viewCamera.updateMatrixWorld();
-    this.hidden.poll();
-    this.shade.poll(renderer);
     this.shaders.on = this.ctx?.game?.state === 'playing';
     this.shaders.start(this.sceneTarget);
-    this.eye.setFromMatrixPosition(camera.matrixWorld);
     this.propBatcher.beginFrame();
     this.updateSceneMatrices(scene, this.visibleWorldLights, this.visibleDynamicShadowCasters);
     // What must sit exactly on something that moved this frame (a charge on a body or a vehicle) is put there now.
@@ -1656,8 +1618,6 @@ export class Renderer implements RenderSystem {
       renderer.copyTextureToTexture(this.sceneTarget.depthTexture!, this.depthCopy.depthTexture!, this.depthRegion);
     }
 
-    if (this.passes.hide && this.drawables.length > HIDE_FROM) this.hidden.capture(renderer, this.depthCopy.depthTexture!, this.width, this.height, camera, this.skipped.hidden);
-    else this.hidden.reset();
     // Dried stains and charred scorch footprints go into floor tiles before the decals are drawn.
     this.decalSystem.floor.flush(renderer);
     this.decalSystem.scorchFloor.flush(renderer);

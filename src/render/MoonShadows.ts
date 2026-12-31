@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import type { AlreadyInShade } from './culling';
 import { shareAcrossMeshes } from './drawList';
 import type { EngineUniforms } from './engine';
 
@@ -43,7 +42,7 @@ export class MoonShadows {
   private bounds = new THREE.Box3(new THREE.Vector3(-170, -10, -170), new THREE.Vector3(170, 60, 170));
   private staticDirty = false;
 
-  constructor(private readonly engine: EngineUniforms, private readonly shade?: AlreadyInShade) {
+  constructor(private readonly engine: EngineUniforms) {
     this.staticCamera.layers.enable(SHADOW_ONLY_LAYER);
   }
 
@@ -108,7 +107,6 @@ export class MoonShadows {
       if (canInvalidate) gl.invalidateFramebuffer(gl.FRAMEBUFFER, INVALIDATE_COLOR);
       this.engine.opShadowMatS.value.copy(_bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
       const texel = (half * 2) / this.staticMap.width;
-      this.shade?.capture(renderer, this.staticMap, cam, this.engine.opShadowMatS.value);
       this.engine.opShadowInfo.value.x = 1 / this.staticMap.width;
       this.engine.opShadowInfo.value.z = texel;
     }
