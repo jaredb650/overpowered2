@@ -45,7 +45,7 @@ export function dressElite(e: Enemy, id: EliteId, ctx: Ctx): EliteRig {
     const was = e.char;
     const next = lib.spawn(id);
     next.root.position.copy(was.root.position);
-    next.root.quaternion.copy(was.root.quaternion);
+    next.root.rotation.copy(was.root.rotation); // The angles, never the quaternion: see `swapBody` (outpost/variants/index.ts).
     scene.add(next.root);
     ctx.gore?.releaseChar?.(was);
     was.release();

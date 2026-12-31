@@ -1,4 +1,5 @@
 /** The regular troops' subtypes, the medic's work and the Warden's choice, as plain rules (docs/notes/troop-variants.md). */
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { rankLook, RANK_MODELS, VARIANT_IDS, VARIANTS } from '../../../characters/variants/looks';
 import { packPatch, soakAt, stainOf, stumpBones, TIED, WRAPPABLE, wrapFor } from '../../../characters/bandages';
@@ -13,7 +14,7 @@ import { buildSquad } from '../overtime/compose';
 import { ailing, MEDIC, patchSeconds } from '../medic';
 import { ladder, standing } from '../ward';
 import type { Soldier } from '../soldier';
-import { packIssue, platesFor, readIssue, variantDef } from './index';
+import { packIssue, platesFor, readIssue, swapBody, variantDef } from './index';
 import { issuedPlates, KIND_FACT, SAME, seatShare, sheetFor, SPECIAL_IDS, squadMost, VARIANT_GUNS, VARIANT_SHEETS } from './plan';
 import { WALL } from './plates';
 import { arrange, cannonFits, wantsGunner } from './roster';
@@ -271,5 +272,28 @@ describe('the Warden', () => {
     Object.assign(medic, { e: { ...medic.e, alive: false } });
     expect(order()[0]).toBe(lead);
     expect(standing(m({ role: 'machinegun', isLeader: true }))).toBe(standing(gun));
+  });
+});
+
+describe('the body swap', () => {
+  it('leaves him facing the way he is told to, whichever way he came in', () => {
+    for (const came of [0, 1, 2.6, Math.PI, -2]) {
+      const body = (archetype: string) => ({ archetype, root: new THREE.Group(), release: () => undefined });
+      const was = body('trooper');
+      was.root.rotation.y = came;
+      const e = { uid: 3, char: was } as unknown as Parameters<typeof swapBody>[0];
+      const ctx = { characters: { has: () => true, spawn: body }, render: { scene: new THREE.Scene() } } as unknown as Parameters<typeof swapBody>[1];
+      expect(swapBody(e, ctx, 'light')).toBe(true);
+      const facing = (yaw: number) => {
+        // As EnemyManager.place does every frame.
+        e.char.root.rotation.y = yaw;
+        return new THREE.Vector3(0, 0, 1).applyQuaternion(e.char.root.quaternion);
+      };
+      for (const yaw of [came, 0.3, -1.2, 3]) {
+        const f = facing(yaw);
+        expect(f.x, `${came} then ${yaw}`).toBeCloseTo(Math.sin(yaw), 6);
+        expect(f.z, `${came} then ${yaw}`).toBeCloseTo(Math.cos(yaw), 6);
+      }
+    }
   });
 });

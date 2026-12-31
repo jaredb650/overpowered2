@@ -57,7 +57,7 @@ export function swapEnemyArchetype(
   const prev = e.char;
   const next: CharacterInstance = lib.spawn(archetypeId);
   next.root.position.copy(prev.root.position);
-  next.root.quaternion.copy(prev.root.quaternion);
+  next.root.rotation.copy(prev.root.rotation); // The angles, never the quaternion: see `swapBody` (outpost/variants/index.ts).
   next.root.scale.setScalar(1);
   next.root.visible = prev.root.visible;
 

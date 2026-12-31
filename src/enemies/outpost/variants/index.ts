@@ -143,7 +143,7 @@ export function variantDef(sheet: VariantSheet): EnemyDef {
 }
 
 /** A body of another archetype under the same man: what a light body needs. False while it is not loaded. */
-function swapBody(e: Enemy, ctx: Ctx, archetype: string): boolean {
+export function swapBody(e: Enemy, ctx: Ctx, archetype: string): boolean {
   if (e.char.archetype === archetype) return true;
   const lib = ctx.characters;
   const scene = ctx.render?.scene;
@@ -151,7 +151,9 @@ function swapBody(e: Enemy, ctx: Ctx, archetype: string): boolean {
   const was = e.char;
   const next = lib.spawn(archetype);
   next.root.position.copy(was.root.position);
-  next.root.quaternion.copy(was.root.quaternion);
+  // His angles, not the quaternion: a yaw past a quarter turn comes back out of one as half turns about x and z, and the yaw
+  // written on top of those every frame (EnemyManager `place`) then faces him backwards.
+  next.root.rotation.copy(was.root.rotation);
   scene.add(next.root);
   assignBalanceTraits(next.root, e.uid);
   ctx.gore?.releaseChar?.(was);
