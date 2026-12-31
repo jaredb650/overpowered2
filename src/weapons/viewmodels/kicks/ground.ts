@@ -10,11 +10,14 @@ import * as THREE from 'three';
 import type { KickMove } from '../../../core/gameplay';
 import { TAU } from '../../../core/math';
 import { AXE_KICK, SPINNING_BACK_KICK, GROUND_SIDE_KICK, KICK, LEG_SWEEP, ROUNDHOUSE, SLIDE_TACKLE, STOMP, timesOf } from '../../melee/kickData';
-import { bend, DRIVES, driveAnim, ease as smooth } from './drive';
-import { followArc, LEG_REACH, SHIN, along, clamp01, dipOf, kneeOf, lerp3, mix, setLeg } from './solve';
+import { bend, DRIVES, HELD_OUT, driveAnim, ease as smooth } from './drive';
+import { LEG_REACH, along, clamp01, dipOf, kneeOf, lerp3, mix, setLeg } from './solve';
+import { hinge, keyedAnim } from './keyed';
+import {
+  AXE_CAM, AXE_KEYS, ROUNDHOUSE_CAM, ROUNDHOUSE_KEYS, SIDE_CAM, SIDE_KEYS, SPARTA_CAM, SPARTA_KEYS, SPIN_CAM, SPIN_KEYS, mirrored,
+} from './keys';
 import type { Cue, KickAnim, KickDef, KickDefs, KickFrame, KickOut } from './types';
 
-export { GROUND_SIDE_TIMES } from './drive';
 
 export type GroundMove =
   | 'kick' | 'groundKnee' | 'groundSideKick' | 'backKick' | 'roundhouseL' | 'roundhouseR' | 'slideTackle' | 'legSweepL' | 'legSweepR'
@@ -33,8 +36,6 @@ export const POSES = {
     pole: [0.08, 0.40, -1.0],
     toe: [0, 0.42, -0.90],
   },
-  kick: DRIVES.kick,
-  groundSideKick: DRIVES.groundSideKick,
   backKick: DRIVES.backKick,
   /** Head stomp (curb stomp): high bent-knee chamber (~56° tuck -> ~74° apex coil) cleanly framed over skull, snapping to ~160° downward push kick. */
   finisher: {
@@ -67,24 +68,6 @@ export const POSES = {
   knee: {
     kneeCh: [0.14, -0.17, -0.43],
     kneeImp: [0.00, -0.09, -0.96],
-    thighCh: [-0.06, 0.72, -0.69],
-    thighImp: [-0.39, 0.36, -0.86],
-    shinFold: [0.04, -0.88, 0.47],
-    toeFold: [0, -0.75, -0.66],
-  },
-  /** Roundhouse (7.4): level plane at y = -0.10 tilted 8 deg down toward end side; written for L (right leg, +X -> -X). */
-  roundhouse: {
-    hipCh: [0.16, -0.34, -0.20],
-    hipImp: [0.05, -0.36, -0.16],
-    hipEnd: [-0.08, -0.40, -0.10],
-    ch: [0.34, -0.058, -0.20],
-    mid: [0.50, -0.035, -0.82],
-    imp: [0.04, -0.100, -1.00],
-    end: [-0.50, -0.176, -0.76],
-    poleCh: [0.35, 0.15, -0.92],
-    poleMid: [0.95, 0.02, -0.26],
-    poleImp: [0.95, 0.15, 0.25],
-    poleEnd: [-0.40, 0.80, -0.40],
   },
   /** The slide's own legs (exact copy of `legs.ts` `LEG_POSES.slide`): slide tackle starts and ends here with no jump. */
   slide: {
@@ -94,12 +77,12 @@ export const POSES = {
   },
   /** Slide tackle (7.6): right knee pulls to chest, holds, drives forward and rising heel-first to eye level, returns to slide. */
   tackle: {
-    shinCh: [0.24, 0.88, 0.40],
-    thighCh: [-0.23, -0.92, 0.32],
-    chamber: [0.14, -0.345, -0.59],
-    out: [0.04, 0.02, -1.08],
-    shinOut: [0.09, -0.245, 0.966],
-    thighOut: [0.04, -0.67, 0.74],
+    shinCh: [0.34, 0.86, 0.37],
+    thighCh: [0.10, -0.90, 0.42],
+    chamber: [0.17, -0.335, -0.79],
+    out: [0.03, -0.04, -1.38],
+    shinOut: [0.13, -0.245, 0.96],
+    thighOut: [0.26, -0.62, 0.74],
     toeUp: [0, 0.70, -0.70],
     toeHeel: [0, 0.85, 0.52],
   },
@@ -177,24 +160,24 @@ const kneeAnim: KickAnim = (f, out) => {
   const reach = _dir.length();
   _dir.divideScalar(reach);
   const rise = 1 - (1 - clamp01(t / ch)) ** 1.7;
-  const drive = clamp01((t - holdEnd) / (imp - holdEnd)) ** exp;
+  // It keeps creeping inward through the load, so the drive starts from a moving knee.
+  const drive = 0.24 * smooth((t - 0.030) / 0.075) + 0.76 * clamp01((t - holdEnd) / (imp - holdEnd)) ** exp;
   const contact = hT < 0 ? T.liveEnd : t - hT;
-  const compress = hT < 0 ? 0 : 0.057 * smooth(hT / 0.025);
-  const carry = 0.005 * smooth((Math.min(t, contact) - imp) / 0.018);
-  const lift = carry + (hT < 0 ? 0 : 0.119 * smooth((hT - 0.025) / 0.029));
-  const backAt = hT < 0 ? contact : contact + 0.054;
+  const compress = hT < 0 ? 0 : 0.030 * smooth(hT / 0.018);
+  // Up through him: it goes on rising from the blow at the speed it came, slowing to the top, then sinks a little.
+  const past = t - imp;
+  const lift = 0.225 * (1 - (1 - clamp01(past / 0.048)) ** 1.6) - 0.04 * smooth((past - 0.046) / 0.045);
+  const backAt = hT < 0 ? contact : contact + 0.060;
   const fold = smooth((t - backAt) / 0.096);
   const drop = smooth((t - backAt - 0.064) / (dur - backAt - 0.064));
   const stroke = drive * (1 - fold);
   _knee.copy(_ch).addScaledVector(_dir, (reach * drive - compress + lift) * (1 - fold));
   _knee.x += 0.045 * (1 - rise + drop);
   _knee.y -= 0.267 * (1 - rise + drop);
-  lerp3(P.thighCh, P.thighImp, stroke, _k).normalize().negate();
-  // Angle the shin out from behind the thigh so the bend is legible at the apex.
-  _d.set(0.11 + 0.24 * stroke, 0.88, -0.34).normalize();
-  out.R.ankle.copy(_knee).addScaledVector(_d, -SHIN);
-  out.R.toe.fromArray(P.toeFold);
-  bend(out.R, _d, _k);
+  // Tuck the heel on the way up. The thigh turns inward to drive the knee while the foot stays underneath it.
+  const tuck = rise * (1 - drop);
+  hinge(out.R, _knee, 5 + 18 * stroke, 29 + 14 * tuck - 13 * stroke, -10 - 19 * stroke,
+    92 + 33 * tuck + 10 * stroke, 15 + 19 * tuck);
   out.dip = dipAt(t, 0.033, backAt + 0.066, dur);
 };
 
@@ -220,106 +203,6 @@ function placeHipAtDist(baseHip: THREE.Vector3, ankle: THREE.Vector3, wantDist: 
     return out.copy(ankle).addScaledVector(_tmp, wantDist / d);
   }
   return out.copy(baseHip);
-}
-
-/**
- * Level-arc swing animation for `roundhouseL/R` (7.4).
- * `dir = -1` kicks right-to-left with the right leg (`L` moves); `dir = +1` mirrors X identically with the left leg (`R` moves).
- */
-function swingAnim(move: 'roundhouseL' | 'roundhouseR', dir: 1 | -1): KickAnim {
-  const P = POSES.roundhouse;
-  const R = POSES.rest;
-  const s = -dir; // +1 for L (right leg, +X -> -X), -1 for R (left leg, -X -> +X)
-
-  const evalArc = (arcU: number, aimY: number, out: THREE.Vector3): THREE.Vector3 => {
-    // 0..1 is chamber -> mid -> impact; 1..2 is impact -> follow-through end, staying on the exact same plane.
-    if (arcU <= 1) return swingPoint(P.ch, P.mid, P.imp, arcU, s, aimY, out);
-    const f = clamp01(arcU - 1);
-    // Exact C1 tangent at arcU = 1 of pass-through quadratic `along(ch, mid, imp)`: 3*imp - 4*mid + ch (stays in plane).
-    const tx = 3 * P.imp[0]! - 4 * P.mid[0]! + P.ch[0]!;
-    const ty = 3 * P.imp[1]! - 4 * P.mid[1]! + P.ch[1]!;
-    const tz = 3 * P.imp[2]! - 4 * P.mid[2]! + P.ch[2]!;
-    const cx = P.imp[0]! + tx * 0.25;
-    const cy = P.imp[1]! + ty * 0.25;
-    const cz = P.imp[2]! + tz * 0.25;
-    const u = 1 - f;
-    return out.set(
-      (u * u * P.imp[0]! + 2 * u * f * cx + f * f * P.end[0]!) * s,
-      (u * u * P.imp[1]! + 2 * u * f * cy + f * f * P.end[1]!) + aimY,
-      u * u * P.imp[2]! + 2 * u * f * cz + f * f * P.end[2]!,
-    );
-  };
-
-  return (f: KickFrame, out: KickOut): void => {
-    const T = timesOf(move);
-    const ch = T.chamberEnd;
-    const holdEnd = ch + 0.007;
-    const imp = T.impactAt - 0.0025;
-    const followEnd = T.liveEnd + 0.030;
-    const dur = f.duration;
-    const t = f.t;
-    const hT = hitClock(f, imp);
-    const aimY = f.aim * 0.58;
-
-    const strike = dir > 0 ? out.L : out.R;
-    const other = dir > 0 ? out.R : out.L;
-    other.visible = false;
-
-    const chFold = Math.hypot(P.ch[0]! - P.hipCh[0]!, P.ch[1]! - P.hipCh[1]!, P.ch[2]! - P.hipCh[2]!);
-
-    if (t < ch) {
-      const e = 1 - (1 - clamp01(t / (ch - 0.010))) ** 2.0;
-      lerp3(R.ankle, P.ch, e, _a); _a.x *= s;
-      lerp3(R.hip, P.hipCh, e, _h); _h.x *= s;
-      lerp3(R.pole, P.poleCh, e, _pole); _pole.x *= s;
-      _vel.set(-s, 0, -0.2);
-    } else if (t < holdEnd) {
-      _a.set(P.ch[0]! * s, P.ch[1]!, P.ch[2]!);
-      _h.set(P.hipCh[0]! * s, P.hipCh[1]!, P.hipCh[2]!);
-      _pole.set(P.poleCh[0]! * s, P.poleCh[1]!, P.poleCh[2]!);
-      _vel.set(-s, 0, -0.2);
-    } else if (t < imp) {
-      const lin = (t - holdEnd) / (imp - holdEnd);
-      const w = Math.pow(lin, 1.20);
-      evalArc(w, aimY * w, _a);
-      evalArc(Math.max(0, w - 0.02), aimY * Math.max(0, w - 0.02), _prev);
-      evalArc(Math.min(1.02, w + 0.02), aimY * Math.min(1, w + 0.02), _next);
-      _vel.subVectors(_next, _prev).normalize();
-      lerp3(P.hipCh, P.hipImp, smooth(lin), _h); _h.x *= s;
-      // Keep the shin snapping straight smoothly to LEG_REACH right at impactAt.
-      const wantDist = mix(chFold, LEG_REACH, Math.pow(lin, 1.10));
-      placeHipAtDist(_h, _a, wantDist, _h);
-      along(P.poleCh, P.poleMid, P.poleImp, smooth(lin), _pole); _pole.x *= s;
-    } else if (t < followEnd) {
-      // Start the give at the bearing that actually connected, including late contacts.
-      const arcU = followArc(t, hT, T.impactAt, followEnd, 0.043);
-      evalArc(arcU, aimY, _a);
-      evalArc(Math.max(0, arcU - 0.02), aimY, _prev);
-      evalArc(Math.min(2, arcU + 0.02), aimY, _next);
-      _vel.subVectors(_next, _prev).normalize();
-      const ft = clamp01(arcU - 1);
-      lerp3(P.hipImp, P.hipEnd, ft, _h); _h.x *= s;
-      lerp3(P.poleImp, P.poleEnd, ft, _pole); _pole.x *= s;
-    } else {
-      const e = smooth((t - followEnd) / (dur - followEnd));
-      // Drop below the far side before drawing the knee back. Folding toward the eye here
-      // dragged the leg back across the picture as a second, unintentional swing.
-      _a.set((P.end[0] - 0.085 * e) * s, mix(P.end[1] + aimY, -0.96, e), P.end[2] + 0.10 * e);
-      _h.set(P.hipEnd[0] * s, P.hipEnd[1] - 0.45 * e, P.hipEnd[2]);
-      _pole.fromArray(P.poleEnd); _pole.x *= s;
-      evalArc(1.98, aimY, _prev);
-      evalArc(2, aimY, _next);
-      _vel.subVectors(_next, _prev).normalize();
-    }
-
-    // Point the toes along the shin with a slight bias into the direction of travel.
-    kneeOf(_h, _a, _pole, _knee);
-    _d.subVectors(_a, _knee).normalize();
-    _toe.copy(_d).addScaledVector(_vel, 0.13).normalize();
-    setLeg(strike, _h, _a, _pole, _toe);
-    const dipUp = Math.min(dur - 0.08, 0.22);
-    out.dip = dipAt(t, 0.016, dipUp, dur);
-  };
 }
 
 /**
@@ -657,18 +540,14 @@ const stompAnim: KickAnim = (f, out) => {
   out.dip = dipAt(t, 0.051, releaseAt + 0.018, f.duration);
 };
 
-const def = (anim: KickAnim, cues: readonly Cue[], law: KickDef['law'], space: KickDef['space'] = 'view'): KickDef =>
-  ({ anim, space, cues, law });
+const def = (anim: KickAnim, cues: readonly Cue[], law: KickDef['law'], space: KickDef['space'] = 'view', cam?: KickDef['cam']): KickDef =>
+  ({ anim, space, cues, law, ...(cam ? { cam } : {}) });
 
-const roundhouseCues = (dir: 1 | -1): Cue[] => {
-  const s = -dir; // +1 for L (right leg, +X -> -X), -1 for R (left leg, -X -> +X)
-  const ch = timesOf('roundhouseL').chamberEnd;
-  return [
-    { at: 0, sound: ['kick_swing', 1, 1.12, 0.05], camTurn: [0, -s * 0.025, 0.20] },
-    { at: ch + 0.01, camTurn: [-0.022, s * 0.095, 0.29], cam: [0, 0, -s * 0.042], fov: [3.8, 0.14] },
-    { at: 'hit', cam: [0.030, s * 0.030, 0], fov: [5.0, 0.16], shake: ROUNDHOUSE.shake, sound: ['kick_hit', 1, 1] },
-  ];
-};
+const roundhouseCues: Cue[] = [
+  { at: 0, sound: ['gear_rustle', 0.45, 1.15, 0.05] },
+  { at: timesOf('roundhouseL').chamberEnd, sound: ['kick_swing', 1.05, 1.12, 0.05], fov: [4.2, 0.18] },
+  { at: 'hit', cam: [0.024, 0, 0], fov: [4.4, 0.16], shake: ROUNDHOUSE.shake, sound: ['kick_hit', 1, 1] },
+];
 
 /**
  * The leg sweep's camera (owner's request): the body drops low with it (0.25 m, `camY`, at its lowest as the sweep begins
@@ -695,74 +574,43 @@ const sweepCues = (dir: 1 | -1): Cue[] => {
 /** Law 8's caps for the sweep's own camera (`SWEEP_CAM`); every other move keeps 0.08 pitch and 0.18 yaw. */
 const SWEEP_CAPS = { camPitch: 0.18, camYaw: 0.44 } as const;
 
-// Raise outside the sightline, unfold above the target and cut down the middle with the back of the heel.
-const axeAnim: KickAnim = (f, out) => {
-  const k = AXE_KICK;
-  const t = f.t;
-  const lift = smooth(t / (k.chamberEnd - 0.022));
-  const open = smooth((t - 0.042) / 0.118);
-  const chop = clamp01((t - k.chamberEnd) / (k.impactAt - k.chamberEnd)) ** 2.2;
-  const through = smooth((t - k.impactAt) / 0.105);
-  const give = f.hitT < 0 ? 0 : Math.sin(Math.PI * clamp01(f.hitT / 0.086));
-  const fold = smooth((t - 0.325) / (k.duration - 0.325));
-  const leg = out.R;
-  const height = -0.76 + 0.98 * lift - 0.31 * chop - 0.55 * through + 0.17 * give - 0.27 * fold;
-  leg.ankle.set(0.24 + 0.13 * Math.sin(lift * Math.PI) - 0.04 * lift - 0.175 * chop + 0.17 * fold,
-    height, -0.49 - 0.39 * lift - 0.15 * chop + 0.14 * through + 0.47 * fold);
-  const straight = open * (1 - fold);
-  _ch.set(0.08, 0.86 - straight * (1.2 + height), 0.12 + 0.83 * straight).normalize();
-  _out.set(0.13, -0.68 - height * 0.62, 0.62 + 0.16 * straight).normalize();
-  leg.toe.set(0.32, 0.42 + 0.52 * straight, -0.85 + 1.27 * straight);
-  bend(leg, _ch, _out);
-  out.L.visible = false;
-  out.dip = smooth(t / 0.095) * (1 - smooth((t - 0.335) / 0.155));
-};
-
-// Look past the target at full chamber. The heel and view meet the aim together.
-const BACK_KICK_YAW = TAU + THREE.MathUtils.degToRad(30);
-
 export const DEFS: KickDefs<GroundMove> = {
-  axeKick: def(axeAnim, [
-    { at: 0, camTurn: [0.036, -0.025, 0.29], camY: [0.048, 0.31], sound: ['gear_rustle', 0.5, 1.1] },
-    { at: AXE_KICK.chamberEnd, cam: [0, 0.012, 0], sound: ['kick_swing', 1.1, 1.16], fov: [2.8, 0.16] },
-    { at: AXE_KICK.impactAt, cam: [-0.04, 0, 0.026], camY: [-0.055, 0.19] },
-    { at: 'hit', shake: AXE_KICK.shake, sound: ['head_thud', 0.92, 0.96] },
-  ], { kind: 'axe', leg: 'R', face: 'heel',
-    slow: { holdMax: 0.05, extendMax: 0.05, path: 0.35, peakSpeed: 14, recoilWithin: 0.14 } }),
-  spinningBackKick: def(driveAnim('spinningBackKick'), [
-    { at: 0, camTurn: [-0.026, BACK_KICK_YAW, SPINNING_BACK_KICK.impactAt, 'spin', SPINNING_BACK_KICK.chamberEnd],
-      camY: [-0.052, 0.4], sound: ['gear_rustle', 0.8, 0.82] },
-    { at: 0.15, cam: [0, 0, -0.05], fov: [-2, 0.16] },
-    { at: SPINNING_BACK_KICK.chamberEnd, cam: [0, 0, 0.014], sound: ['kick_swing', 1.25, 0.76], fov: [6, 0.19] },
-    { at: 'hit', cam: [0.05, 0, 0.032], shake: SPINNING_BACK_KICK.shake, sound: ['hit_punch', 1.1, 0.72] },
-  ], { kind: 'thrust', leg: 'R', face: 'heel', camYaw: BACK_KICK_YAW,
-    slow: { holdMax: 0.12, extendMax: 0.06, path: 0.55, peakSpeed: 14, recoilWithin: 0.23 } }),
-  kick: def(driveAnim('kick'), [
-    { at: 0, sound: ['kick_swing', 1, 1, 0.05], cam: [0.010, 0, -0.010] },
-    { at: timesOf('kick').chamberEnd + 0.01, cam: [-0.024, 0.016, -0.024], fov: [3.2, 0.12] },
-    { at: 'hit', cam: [0.044, 0, 0.036], fov: [5.2, 0.16], shake: KICK.shake, sound: ['kick_hit', 1, 1] },
-  ], { kind: 'thrust', leg: 'R', face: 'sole' }),
+  axeKick: def(keyedAnim(AXE_KEYS, 1), [
+    { at: 0, sound: ['gear_rustle', 0.5, 1.1] },
+    { at: AXE_KICK.chamberEnd, sound: ['kick_swing', 1.1, 1.16], fov: [2.8, 0.16] },
+    { at: 'hit', cam: [-0.016, 0, 0.012], shake: AXE_KICK.shake, sound: ['head_thud', 0.92, 0.96] },
+  ], { kind: 'swing', leg: 'R', face: 'heel', camPitch: 0.15, keyed: true }, 'view', AXE_CAM),
+  spinningBackKick: def(keyedAnim(SPIN_KEYS, 1), [
+    { at: 0, sound: ['gear_rustle', 0.8, 0.82] },
+    { at: SPINNING_BACK_KICK.chamberEnd, sound: ['kick_swing', 1.25, 0.76], fov: [6, 0.19] },
+    { at: 'hit', cam: [0.024, 0, 0], shake: SPINNING_BACK_KICK.shake, sound: ['hit_punch', 1.1, 0.72] },
+  ], { kind: 'thrust', leg: 'R', face: 'heel', camYaw: TAU + 0.001, keyed: true }, 'view', SPIN_CAM),
+  kick: def(keyedAnim(SPARTA_KEYS, 1), [
+    { at: 0, sound: ['kick_swing', 1, 1, 0.05] },
+    { at: timesOf('kick').chamberEnd + 0.01, fov: [3.2, 0.12] },
+    { at: 'hit', cam: [0.044, 0, 0.012], fov: [5.2, 0.16], shake: KICK.shake, sound: ['kick_hit', 1, 1] },
+  ], { kind: 'thrust', leg: 'R', face: 'sole', keyed: true }, 'view', SPARTA_CAM),
   backKick: def(driveAnim('backKick'), [
     { at: 0, sound: ['kick_swing', 1, 1.06, 0.04], cam: [0.014, 0, 0] },
     { at: timesOf('backKick').chamberEnd + 0.01, cam: [-0.034, 0.012, -0.022], fov: [3.8, 0.13] },
     { at: 'hit', cam: [0.030, 0, 0], fov: [4.5, 0.2], shake: KICK.shake, sound: ['kick_hit', 1, 1] },
-  ], { kind: 'thrust', leg: 'R', face: 'heel' }),
+  ], { kind: 'thrust', leg: 'R', face: 'heel', slow: HELD_OUT }),
   groundKnee: def(kneeAnim, [
     { at: 0, sound: ['kick_swing', 1, 1.1, 0.04], camTurn: [-0.012, 0, 0.16], camY: [-0.025, 0.16] },
     { at: timesOf('groundKnee').chamberEnd + 0.01, camTurn: [0.032, 0, 0.17], camY: [0.064, 0.19], fov: [3.5, 0.14] },
     { at: 'hit', cam: [0.035, 0, 0], shake: 0.45, sound: ['kick_hit', 1, 0.94] },
+    { at: 'hit', afterHit: 0.01, camTurn: [0.058, 0, 0.18] },
     { at: 'hit', sound: ['hit_punch', 0.9, 0.85] },
-  ], { kind: 'knee', leg: 'R', face: 'knee' }),
-  groundSideKick: def(driveAnim('groundSideKick'), [
-    { at: 0, sound: ['gear_rustle', 0.42, 0.96, 0.05], camTurn: [-0.034, 0, 0.64], camY: [-0.025, 0.64] },
-    { at: GROUND_SIDE_KICK.chamberEnd, sound: ['kick_swing', 1.08, 0.90, 0.04], cam: [0.005, 0.014, 0], fov: [3.8, 0.18] },
+  ], { kind: 'knee', leg: 'R', face: 'knee', camPitch: 0.14, keyed: true }),
+  groundSideKick: def(keyedAnim(SIDE_KEYS, 1), [
+    { at: 0, sound: ['gear_rustle', 0.42, 0.96, 0.05] },
+    { at: GROUND_SIDE_KICK.chamberEnd, sound: ['kick_swing', 1.08, 0.90, 0.04], fov: [3.8, 0.18] },
     { at: 'hit', cam: [0.040, 0, 0], fov: [4.8, 0.16], shake: GROUND_SIDE_KICK.shake },
   ], {
-    kind: 'thrust', leg: 'R', face: 'blade',
-    slow: { holdMax: 0.12, extendMax: 0.06, path: 0.55, peakSpeed: 14, recoilWithin: 0.23 },
-  }),
-  roundhouseL: def(swingAnim('roundhouseL', -1), roundhouseCues(-1), { kind: 'swing', leg: 'R', face: 'instep' }),
-  roundhouseR: def(swingAnim('roundhouseR', 1), roundhouseCues(1), { kind: 'swing', leg: 'L', face: 'instep' }),
+    kind: 'thrust', leg: 'R', face: 'blade', keyed: true,
+  }, 'view', SIDE_CAM),
+  roundhouseL: def(keyedAnim(ROUNDHOUSE_KEYS, 1), roundhouseCues, { kind: 'swing', leg: 'R', face: 'instep', keyed: true }, 'view', ROUNDHOUSE_CAM),
+  roundhouseR: def(keyedAnim(ROUNDHOUSE_KEYS, -1), roundhouseCues, { kind: 'swing', leg: 'L', face: 'instep', keyed: true }, 'view', mirrored(ROUNDHOUSE_CAM)),
   slideTackle: def(tackleAnim, [
     { at: 0, sound: ['kick_swing', 1, 0.92, 0.05], cam: [0.015, 0, 0] },
     { at: timesOf('slideTackle').chamberEnd + 0.01, cam: [0.032, 0.020, -0.050], fov: [4.8, 0.16] },

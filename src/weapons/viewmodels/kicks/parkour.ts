@@ -8,7 +8,7 @@
  * Wall-run spring-off (`variant` 1) and climb/cling (`variant` 2, 3) follow plan tables 7.15 and 7.16.
  * `dashKick`, `vaultKick` and `ledgeKick` follow tables 7.17 to 7.19.
  */
-import { bend, driveAnim, ease as smooth } from './drive';
+import { HELD_OUT, bend, driveAnim, ease as smooth } from './drive';
 import * as THREE from 'three';
 import type { KickMove } from '../../../core/gameplay';
 import { WALL_KICK, timesOf } from '../../melee/kickData';
@@ -275,7 +275,7 @@ function wallCues(side: -1 | 1): Cue[] {
 
 const dashCues: Cue[] = [
   { at: 0, sound: ['kick_swing', 1.15, 0.9], cam: [0.010, 0, 0] },
-  { at: 0.06, cam: [-0.020, 0, -0.015], fov: [4.2, 0.25] },
+  { at: timesOf('dashKick').chamberEnd, cam: [-0.020, 0, -0.015], fov: [4.2, 0.25] },
   { at: 'hit', sound: ['kick_hit', 1.15, 0.9], cam: [0.048, 0, 0.030], fov: [4.6, 0.16], shake: 0.50 },
 ];
 
@@ -285,7 +285,7 @@ const dashCues: Cue[] = [
 
 const vaultCues: Cue[] = [
   { at: 0, sound: ['kick_swing', 1.1, 0.9], cam: [0.008, 0, -0.015] },
-  { at: 0.06, cam: [-0.026, 0, -0.030], fov: [4.8, 0.20] },
+  { at: timesOf('vaultKick').chamberEnd, cam: [-0.026, 0, -0.030], fov: [4.8, 0.20] },
   { at: 'hit', sound: ['kick_hit', 1.15, 0.85], cam: [0.044, 0, 0.030], fov: [4.0, 0.16], shake: 0.50 },
   { at: 'hit', sound: ['stomp_impact', 0.4, 1.0] },
 ];
@@ -322,9 +322,10 @@ const ledgeKickAnim: KickAnim = (f, out) => {
   if (f.variant === 1) return ledgePush(f, out);
 
   // Variant 0: the hook — level plane at y = -0.36, sweeps right-to-left behind his ankles and pulls him off the lip.
-  const tChDone = 0.045;
-  const tHoldEnd = 0.063;
-  const tImpact = 0.089;
+  const T = timesOf('ledgeKick');
+  const tChDone = T.chamberEnd - 0.015;
+  const tHoldEnd = T.chamberEnd + 0.003;
+  const tImpact = T.impactAt - 0.001;
 
   // Tangent of the hook quadratic arc at impact (t = 1 of quadV(ankleCh, ankleWide, ankleImp)):
   _dir.set(
@@ -352,7 +353,7 @@ const ledgeKickAnim: KickAnim = (f, out) => {
   } else {
     // Hook around the ankle, catch briefly wherever contact occurred, then rip
     // back along the remaining arc. On a miss the foot keeps moving throughout.
-    const sweepEnd = 0.21;
+    const sweepEnd = T.liveEnd;
     const contact = f.hitT < 0 ? sweepEnd : Math.max(tImpact, t - f.hitT);
     const caught = contact < sweepEnd;
     const at = caught ? smooth((contact - tImpact) / (sweepEnd - tImpact)) : 0;
@@ -382,7 +383,7 @@ const ledgeKickAnim: KickAnim = (f, out) => {
 
 const ledgeCues: Cue[] = [
   { at: 0, sound: ['kick_swing', 1.0, 1.1], cam: [0.012, -0.020, 0.020] },
-  { at: 0.07, cam: [-0.020, 0.050, -0.050], fov: [3.5, 0.18] },
+  { at: timesOf('ledgeKick').chamberEnd + 0.01, cam: [-0.020, 0.050, -0.050], fov: [3.5, 0.18] },
   { at: 'hit', sound: ['kick_hit', 1.0, 1.0], cam: [0.030, 0.025, 0], fov: [3.5, 0.16], shake: 0.40 },
 ];
 
@@ -391,7 +392,7 @@ const def = (anim: KickAnim, cues: readonly Cue[], law: KickDef['law']): KickDef
 export const DEFS: KickDefs<ParkourMove> = {
   wallKickL: def(wallKickAnim(-1), wallCues(-1), { kind: 'swing', leg: 'L', face: 'blade', ...WALL_CAPS }),
   wallKickR: def(wallKickAnim(1), wallCues(1), { kind: 'swing', leg: 'R', face: 'blade', ...WALL_CAPS }),
-  dashKick: def(driveAnim('dashKick'), dashCues, { kind: 'thrust', leg: 'R', face: 'heel' }),
-  vaultKick: def(driveAnim('vaultKick'), vaultCues, { kind: 'thrust', leg: 'R', face: 'sole' }),
+  dashKick: def(driveAnim('dashKick'), dashCues, { kind: 'thrust', leg: 'R', face: 'heel', slow: HELD_OUT }),
+  vaultKick: def(driveAnim('vaultKick'), vaultCues, { kind: 'thrust', leg: 'R', face: 'sole', slow: HELD_OUT }),
   ledgeKick: def(ledgeKickAnim, ledgeCues, { kind: 'swing', leg: 'R', face: 'heel' }),
 };

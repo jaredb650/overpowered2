@@ -47,72 +47,43 @@ const FRONT = {
   toe: [0, 0.82, 0.57],
 } as const;
 
-const SIDE = {
-  // Fold the right knee across the body, with the boot still outside it.
-  folded: [-0.84, 0.52, -0.05], extended: [0.30, -0.21, 0.93],
-  hipIn: [0.66, -0.72, 0.22], hipOut: [0.49, -0.64, 0.59],
-  toe: [-0.96, 0.22, 0.16],
-} as const;
-
 export const DRIVES = {
-  kick: {
-    ...FRONT, chamber: [0.09, -0.53, -0.625], thrust: [0.02, -0.10, -1.04],
-    give: 0.052, push: 0.060, brace: 0.045,
-  },
   backKick: {
-    ...FRONT, chamber: [0.09, -0.54, -0.54], thrust: [0.03, -0.22, -1.00],
-    folded: [0.40, 0.89, 0.21], extended: [0.25, -0.20, 0.95],
-    give: 0.063, push: 0.135, brace: 0.061,
+    ...FRONT, chamber: [0.10, -0.48, -0.66], thrust: [0.03, -0.24, -1.32],
+    folded: [0.40, 0.89, 0.21], extended: [0.25, -0.22, 0.94], hipOut: [0.36, -0.58, 0.73],
+    give: 0.063, push: 0.135, brace: 0.070,
   },
   dashKick: {
-    ...FRONT, chamber: [0.08, -0.53, -0.625], thrust: [0, -0.06, -1.06],
-    folded: [0.41, 0.90, 0.17], hipOut: [0.40, -0.61, 0.69],
-    give: 0.067, push: 0.078, brace: 0.052,
+    ...FRONT, chamber: [0.09, -0.46, -0.70], thrust: [0, -0.10, -1.40],
+    folded: [0.41, 0.88, 0.24], extended: [0.17, -0.25, 0.955], hipOut: [0.42, -0.58, 0.70],
+    toe: [-0.12, 0.88, 0.46],
+    give: 0.067, push: 0.105, brace: 0.072,
   },
   boostKick: {
-    ...FRONT, chamber: [0.07, -0.555, -0.66], thrust: [0, -0.12, -1.24],
-    toe: [-0.14, 0.88, 0.45], extended: [0.12, -0.24, 0.965],
-    give: 0.087, push: 0.12, brace: 0.059,
+    ...FRONT, chamber: [0.07, -0.50, -0.72], thrust: [0, -0.12, -1.46],
+    toe: [-0.14, 0.88, 0.45], extended: [0.14, -0.25, 0.96], hipOut: [0.32, -0.60, 0.73],
+    give: 0.087, push: 0.12, brace: 0.080,
   },
   ledgeKick: {
-    ...FRONT, chamber: [0.14, -0.58, -0.52], thrust: [0.02, -0.02, -1.04],
-    give: 0.058, push: 0.072, brace: 0.053,
-  },
-  spinningBackKick: {
-    // Fold across the centre line with the knee inside the heel. Drive back to the crosshair.
-    chamber: [-0.145, -0.135, -0.83], thrust: [0.015, -0.055, -1.57],
-    folded: [-0.43, -0.018, 0.90], extended: [0.18, -0.34, 0.90],
-    hipIn: [0.94, -0.32, 0.085], hipOut: [0.54, -0.48, 0.69],
-    toe: [-0.95, -0.09, -0.10], give: 0.078, push: 0.13, brace: 0.083,
-  },
-  groundSideKick: {
-    ...SIDE, chamber: [0.09, -0.385, -0.68], thrust: [0, -0.16, -1.24],
-    extended: [0.26, -0.18, 0.95],
-    give: 0.057, push: 0.069, brace: 0.065,
-  },
-  flyingSideKick: {
-    ...SIDE, chamber: [0.045, -0.34, -0.70], thrust: [0.04, -0.09, -1.30],
-    give: 0.085, push: 0.126, brace: 0.090,
+    ...FRONT, chamber: [0.14, -0.50, -0.62], thrust: [0.02, -0.07, -1.34],
+    extended: [0.15, -0.26, 0.955], hipOut: [0.34, -0.60, 0.72],
+    give: 0.058, push: 0.085, brace: 0.064,
   },
   vaultKick: {
-    ...FRONT, chamber: [0.145, -0.29, -0.74], thrust: [0.18, -0.17, -1.31],
+    ...FRONT, chamber: [0.145, -0.29, -0.74], thrust: [0.17, -0.17, -1.42],
     folded: [0.78, 0.47, -0.36], hipIn: [-0.46, -0.80, 0.38],
-    extended: [0.14, -0.10, 0.98], toe: [0.08, 0.97, 0.22],
-    give: 0.077, push: 0.095, brace: 0.056,
-  },
-  diveKick: {
-    ...FRONT, chamber: [0.13, -0.54, -0.60], thrust: [0.14, -0.07, -1.08],
-    folded: [0.36, 0.93, 0.05], toe: [0.14, 0.90, 0.42],
-    give: 0.073, push: 0.098, brace: 0.060,
+    extended: [0.17, -0.14, 0.97], hipOut: [0.30, -0.56, 0.77], toe: [0.08, 0.97, 0.22],
+    give: 0.077, push: 0.105, brace: 0.070,
   },
 } as const satisfies Record<string, Drive>;
 
-type Move = keyof typeof DRIVES;
-const SPIN_TOE_IN: Point = [-0.88, 0.24, -0.43];
-const COIL = { loadEnd: 0.140, coilBack: 0.025 } as const;
-export const SIDE_TIMES = { ...timesOf('flyingSideKick'), ...COIL };
-export const GROUND_SIDE_TIMES = { ...timesOf('groundSideKick'), ...COIL };
+/**
+ * The straight kicks' own marks for law 6 (and a longer reach's for law 3): the leg stays out in him about 0.08 s and is drawn
+ * back over the next 0.13, as the side kicks' is, where the plan's snap was gone in 0.14 (owner, 2026-12-31: consistent kicks).
+ */
+export const HELD_OUT = { holdMax: 0.05, extendMax: 0.05, path: 0.55, peakSpeed: 14, recoilWithin: 0.23 } as const;
 
+type Move = keyof typeof DRIVES;
 /** A knee rises under the other thigh, then swings back as the heel drives out. */
 function trail(leg: LegPose, rise: number, drive: number): void {
   leg.ankle.set(-0.22 - 0.10 * drive, -0.98 + 0.36 * rise - 0.11 * drive, -0.29 + 0.12 * drive);
@@ -128,16 +99,12 @@ function trail(leg: LegPose, rise: number, drive: number): void {
 export function driveAnim(move: Move): KickAnim {
   const T = timesOf(move);
   const P: Drive = DRIVES[move];
-  const flying = move === 'flyingSideKick';
-  const spin = move === 'spinningBackKick';
-  const side = flying || spin || move === 'groundSideKick';
   const vault = move === 'vaultKick';
-  const pair = vault || move === 'diveKick';
-  const liftBy = spin ? 0.205 : side ? COIL.loadEnd : vault ? 0.041 : T.chamberEnd - 0.009;
-  const release = T.chamberEnd + (spin ? 0.004 : side ? 0 : 0.005);
-  const seatEarly = move === 'dashKick' || pair;
+  const liftBy = vault ? 0.041 : T.chamberEnd - 0.009;
+  const release = T.chamberEnd + 0.005;
+  const seatEarly = move === 'dashKick' || vault;
   const seat = T.impactAt - (seatEarly ? 0.001 : 0);
-  const dipBy = side ? 0.080 : T.chamberEnd * 0.69;
+  const dipBy = vault ? 0.034 : Math.min(0.055, T.chamberEnd * 0.69);
 
   return (f, out) => {
     const t = f.t;
@@ -149,35 +116,31 @@ export function driveAnim(move: Move): KickAnim {
     const remaining = Math.max(0.001, f.duration - contact);
     const brace = Math.min(P.brace, remaining * 0.32);
     const retract = hit ? contact + brace : live;
-    const foldBy = retract + Math.min((f.duration - retract) * (side ? 2 / 3 : 0.60),
-      side ? (flying ? 0.15 : 0.133) : 0.156 - brace);
-    const coil = side ? clamp01((t - liftBy) / (T.chamberEnd - liftBy)) : 1;
-    // Let the deeper pullback settle into a visible chamber before the back kick fires.
-    const wind = spin ? (1 - ease(coil)) ** 2 : 1 - (0.6 * ease(coil) + 0.4 * coil);
+    const foldBy = retract + Math.min((f.duration - retract) * 0.60, 0.215 - brace);
     // The shorter drives seat the sole just before the impact tick.
     const attack = clamp01((t - release) / (seat - release));
     // The boot accelerates through contact. The joint starts opening ahead of the heel.
-    const stroke = attack ** (side ? 1.93 : vault ? 1.82 : 1.43);
+    const stroke = attack ** (vault ? 2.05 : 1.86);
     const compression = ease(elapsed / (brace * 0.42));
     const follow = ease((elapsed / brace - 0.42) / 0.58);
     const coast = hit ? contact - T.impactAt : elapsed;
     const carry = move === 'boostKick' ? 0 : 0.004 * (1 - (1 - clamp01(coast / 0.04)) ** 2);
     const load = carry + (hit ? P.push * follow - P.give * compression : 0);
     // A world-space height offset looks much larger through the fixed 58 degree leg camera.
-    const aim = f.aim * (side ? 0.50 : 0.62);
+    const aim = f.aim * 0.62;
     line.set(P.thrust[0] - P.chamber[0], P.thrust[1] + aim - P.chamber[1], P.thrust[2] - P.chamber[2]);
     const reach = line.length();
     line.divideScalar(reach);
 
-    for (let i = 0; i < (pair ? 2 : 1); i++) {
+    for (let i = 0; i < (vault ? 2 : 1); i++) {
       const leg = i ? out.L : out.R;
       const lag = i ? 0.006 : 0;
       const u = clamp01((t - lag) / (liftBy - lag));
-      const rise = 1 - (1 - u) ** (side ? 1.45 : 1.82);
+      const rise = 1 - (1 - u) ** 1.82;
       const foldDuration = Math.max(0.001, foldBy - retract - lag);
       const foldTime = clamp01((t - retract) / foldDuration);
       const fold = ease(foldTime) * 0.55 + foldTime * 0.45;
-      const overlap = Math.min(foldDuration, side ? 0.032 : vault ? 0.062 : 0.072);
+      const overlap = Math.min(foldDuration, vault ? 0.062 : 0.072);
       const fall = ease((t - foldBy + overlap + lag) / (f.duration - foldBy + overlap));
       const extension = stroke * (1 - fold);
       const travel = (stroke * reach + load) * (1 - fold);
@@ -185,40 +148,23 @@ export function driveAnim(move: Move): KickAnim {
       leg.ankle.fromArray(P.chamber).addScaledVector(line, travel);
       // A small outward arc clears the other leg. Start just below the frame so the knee doesn't
       // have to travel from behind the eye to the middle of the screen in one or two frames.
-      leg.ankle.x += (side ? 0.15 : 0.035) * drop + 0.018 * Math.sin(Math.PI * drop);
-      leg.ankle.y -= (vault ? 0.41 : 0.255) * drop + 0.6 * COIL.coilBack * wind;
-      if (side) leg.ankle.y -= 0.035 * fall;
-      leg.ankle.z += 0.025 * drop - 0.8 * COIL.coilBack * wind;
+      leg.ankle.x += 0.035 * drop + 0.018 * Math.sin(Math.PI * drop);
+      leg.ankle.y -= (vault ? 0.41 : 0.255) * drop;
+      leg.ankle.z += 0.025 * drop;
       const unfold = vault ? ease((t - T.chamberEnd + 0.003) / (seat - T.chamberEnd))
         : 1 - (1 - stroke) ** 2.12;
-      // Retrace the inward chamber. Normalizing the shin speeds up the middle of its
-      // arc, so slow the blend there to keep the knee moving evenly across the screen.
-      const open = side
-        ? (1 - (1 - stroke) ** 1.42) * (1 - foldTime - 0.05 * Math.sin(2 * Math.PI * foldTime))
-        : unfold * (1 - fold ** 1.35);
+      const open = unfold * (1 - fold ** 1.35);
       lerp3(P.folded, P.extended, open, shin);
       shin.y -= aim * 0.64 * open;
       shin.normalize();
       lerp3(P.hipIn, P.hipOut, open, back).normalize();
-      const flex = side ? drop : 1 - ease(attack * 1.4) * (1 - fold);
-      if (spin) {
-        // Bring the folded knee in from screen right. Finish the pivot before the heel drives straight ahead.
-        const pivot = 1 - ease(t / liftBy);
-        leg.ankle.x += 0.91 * pivot + 0.035 * wind;
-        // Sweep the heel wide, then pull it back toward the chest as the turn slows.
-        leg.ankle.z -= 0.13 * (1 - pivot) * wind;
-        // The folded boot points into the view. Drop it clear before the hands come back.
-        leg.ankle.y += 0.065 * Math.sin(Math.PI * pivot) - 0.055 * wind - 0.255 * fall;
-        // Unwind the boot with the shin as the knee opens, then refold it on the same plane.
-        lerp3(SPIN_TOE_IN, P.toe, open, leg.toe);
-      } else {
-        leg.toe.fromArray(P.toe);
-        leg.toe.z -= (side ? 0.88 : 1.14) * flex;
-        leg.toe.x *= 1 - 0.65 * drop;
-      }
+      const flex = 1 - ease(attack * 1.4) * (1 - fold);
+      leg.toe.fromArray(P.toe);
+      leg.toe.z -= 1.14 * flex;
+      leg.toe.x *= 1 - 0.65 * drop;
       if (i) {
-        leg.ankle.x = -leg.ankle.x + (vault ? 0.065 : 0);
-        leg.ankle.y += (vault ? 0.02 : -0.03) * extension;
+        leg.ankle.x = -leg.ankle.x + 0.065;
+        leg.ankle.y += 0.02 * extension;
         leg.ankle.z += 0.035 * extension;
         shin.x *= -1;
         back.x *= -1;
@@ -226,14 +172,14 @@ export function driveAnim(move: Move): KickAnim {
       }
       // With little room to recover (a whiff or a very late hit), the extended legs swing
       // down for landing instead of racing through a second high chamber in two frames.
-      if (!side && (remaining < 0.18 || !hit)) {
+      if (remaining < 0.18 || !hit) {
         const land = ease((t - retract) / (f.duration - retract));
         const weight = hit ? 1 - ease((remaining - 0.105) / 0.075) : 1;
         const sign = i ? -1 : 1;
         if (t >= retract) {
           leg.ankle.lerp(lineEnd.set(
-            sign * (P.thrust[0] + 0.12 * land) + (i && vault ? 0.065 : 0),
-            P.thrust[1] + aim + (i ? (vault ? 0.02 : -0.03) : 0) - (0.93 + aim) * land,
+            sign * (P.thrust[0] + 0.12 * land) + (i ? 0.065 : 0),
+            P.thrust[1] + aim + (i ? 0.02 : 0) - (0.93 + aim) * land,
             P.thrust[2] + (i ? 0.035 : 0) + 0.31 * land,
           ).addScaledVector(line, load * (1 - land)), weight);
           shin.lerp(lineEnd.set(sign * P.extended[0], P.extended[1] - aim * 0.64 + 0.48 * land, P.extended[2]).normalize(), weight).normalize();
@@ -243,11 +189,11 @@ export function driveAnim(move: Move): KickAnim {
       }
       bend(leg, shin, back);
     }
-    if (flying || move === 'boostKick') {
+    if (move === 'boostKick') {
       const tuck = ease(t / liftBy) * (1 - ease((t - retract) / (f.duration - retract)));
       trail(out.L, tuck, ease((t - release) / 0.10) * tuck);
-    } else if (!pair) out.L.visible = false;
-    const returnAt = foldBy - (side ? 0.012 : 0.018);
+    } else if (!vault) out.L.visible = false;
+    const returnAt = foldBy - 0.018;
     out.dip = ease(t / dipBy) * (1 - ease((t - returnAt) / (f.duration - returnAt)));
   };
 }

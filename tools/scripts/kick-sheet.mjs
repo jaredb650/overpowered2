@@ -14,7 +14,7 @@
 // The move's cues (viewmodels/kicks) are played on the page's world camera: `cam` through the game camera's own kick
 // spring, `fov` as the game's FOV punch, `camY` as the game camera's lift, `camTurn` as its held turn or full spin, and a `hit` cue with
 // `afterHit` that long after the hit, as Kick plays them. Shake and sounds are not drawn (the sheet is silent and steady).
-const IMPORTS = ['/src/weapons/viewmodels/kicks/index.ts', '/src/weapons/melee/kickData.ts', '/src/player/moveMath.ts', '/src/player/tuning.ts', '/src/player/CameraRig.ts'];
+const IMPORTS = ['/src/weapons/viewmodels/kicks/index.ts', '/src/weapons/melee/kickData.ts', '/src/player/moveMath.ts', '/src/player/tuning.ts', '/src/player/CameraRig.ts', '/src/core/track.ts'];
 
 export default async function kickSheet(page, h) {
   const opts = {
@@ -38,9 +38,16 @@ export default async function kickSheet(page, h) {
     let VIEW;
     let liftShape = null;
     let spinYaw;
+    // The kick's own camera path (CameraRig.path): pitch, yaw, roll, height.
+    let path = null;
+    let viewAt = null;
+    const view = new Float64Array(4);
+    let clock = 0;
     try {
-      const [kicks, data, math, tuning, rigMod] = await Promise.all(imports.map(p => import(p)));
+      const [kicks, data, math, tuning, rigMod, track] = await Promise.all(imports.map(p => import(p)));
       liftShape = rigMod.liftShape ?? null;
+      path = kicks.KICK_CAMS?.[move] ?? null;
+      if (path && cues) viewAt = s => { if (s < track.trackEnd(path)) track.sampleTrack(path, s, view); else view.fill(0); };
       spinYaw = rigMod.spinYaw;
       def = kicks.KICK_DEFS[move];
       if (!def) throw new Error(`KICK must be a KickMove, one of ${Object.keys(kicks.KICK_DEFS).join(', ')}`);
@@ -157,14 +164,16 @@ export default async function kickSheet(page, h) {
           tp += h.p * k;
           ty += h.spin ? spinYaw(h.y, elapsed, h.peakAt, h.duration) : h.y * k;
         }
-        cam.rotation.set(base.p + kp.x + tp, base.y + ky.x + ty, base.r + kr.x, 'YXZ');
+        clock += dt;
+        viewAt?.(clock);
+        cam.rotation.set(base.p + kp.x + tp + view[0], base.y + ky.x + ty + view[1], base.r + kr.x + view[2], 'YXZ');
         let lift = 0;
         for (const l of lifts) {
           if (l.left <= 0) continue;
           l.left = Math.max(0, l.left - dt);
           lift += l.metres * liftShape(1 - l.left / l.duration);
         }
-        cam.position.y = (base.y0 ??= cam.position.y) + lift;
+        cam.position.y = (base.y0 ??= cam.position.y) + lift + view[3];
         cam.fov = base.fov + punch;
         cam.updateProjectionMatrix();
         cam.updateMatrixWorld();

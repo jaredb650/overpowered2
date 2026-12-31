@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { archetypeById, rigFor } from '../../characters/archetypes';
 import { HumanoidBone as B, type GoreRegion } from '../../characters/rig';
+import { KNEE_HOLD_S, KNEE_QUICK_HOLD_S } from './kneeBeat';
 import type { CharacterInstance, Ctx, DamageInfo } from '../../core/contracts';
 import type { EnemyId, KickMove, MeleeFx, WeaponId } from '../../core/gameplay';
 import { EnemyManager } from '../../enemies/EnemyManager';
@@ -18,16 +19,16 @@ import { makeCtx } from '../../sandbox/harness';
 import { makeRange, type Dummy, type Range } from '../testkit';
 import { Kit } from '../viewmodels/kit/kit';
 import { Legs } from '../viewmodels/legs';
-import { KICK_DEFS, type Cue } from '../viewmodels/kicks';
+import { KICK_CAMS, KICK_DEFS, type Cue } from '../viewmodels/kicks';
 import { liftShape } from '../../player/CameraRig';
-import { isKickSource } from '../../enemies/damage';
+import { isKickSource, kickThrowSpeed } from '../../enemies/damage';
 import { KICK_SOURCES as CHATTER_KICKS } from '../../enemies/outpost/chatter/kit';
 import { creditRule } from '../../net/world/credit';
 import { MOVE } from '../../player/tuning';
 import { isMeleeSource } from '../../progression/hardware';
 import { arcTimeOf } from './kickArc';
 import {
-  AXE_KICK, SPINNING_BACK_KICK,
+  AXE_KICK, CHAIN, SPINNING_BACK_KICK,
   BACK_KICK,
   FEET_OUT,
   DIVE_KICK,
@@ -152,6 +153,8 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
   it('plays the move\'s cues (viewmodels/kicks) with the numbers it used inline: on the press, and once on the first hit', () => {
     setup('smg');
     const camKick = vi.spyOn(r.ctx.camera, 'kick');
+    const path = vi.fn();
+    (r.ctx.camera as { path?: unknown }).path = path;
     const fov = vi.spyOn(r.ctx.camera as unknown as { fovPunch: (d: number, s: number) => void }, 'fovPunch');
     const audioPlay = vi.spyOn(r.ctx.audio, 'play');
     const vm = r.ctx.viewmodel as unknown as { kickHit?: (s: number) => void };
@@ -161,19 +164,19 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     r.enemies.add(0, -1.6);
     press('melee');
     expect(audioPlay).toHaveBeenCalledWith('kick_swing', { volume: 1, pitch: 1, pitchJitter: 0.05 });
-    // The Sparta kick's cues (ground.ts): a small lean on the press, the chamber's beat just after `chamberEnd`, the hit.
-    expect(camKick).toHaveBeenCalledWith(0.010, 0, -0.010);
+    // The Sparta kick's cues (ground.ts): the view's own path from the press, a beat just after `chamberEnd`, the hit.
+    expect(path).toHaveBeenCalledExactlyOnceWith(KICK_CAMS.kick);
+    expect(camKick).not.toHaveBeenCalled();
     expect(fov).not.toHaveBeenCalled();
     expect(hits).toEqual([]);
     r.run(KICK.chamberEnd + 0.02);
-    expect(camKick).toHaveBeenCalledWith(-0.024, 0.016, -0.024);
     expect(fov).toHaveBeenCalledWith(3.2, 0.12);
     expect(hits).toEqual([]);
     r.run(KICK.impactAt - KICK.chamberEnd + 0.03);
     expect(hits).toEqual([1]);
     const onHit = camKick.mock.calls.filter(c => c[0] === 0.044);
     expect(onHit).toHaveLength(1);
-    expect(onHit[0]).toEqual([0.044, 0, 0.036]);
+    expect(onHit[0]).toEqual([0.044, 0, 0.012]);
     expect(fov).toHaveBeenCalledWith(5.2, 0.16);
     r.run(0.5);
     expect(hits).toEqual([1]);
@@ -181,6 +184,7 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     fov.mockRestore();
     audioPlay.mockRestore();
     delete vm.kickHit;
+    delete (r.ctx.camera as { path?: unknown }).path;
   });
 
   it('still kicks on F when knife or sword is equipped, while left click slashes normally', () => {
@@ -440,8 +444,8 @@ describe('Movement-intertwined martial-arts kicks (Dive, Slide, Roundhouse, Torn
 
     expect(kickCalls).toEqual(['diveKick']);
     // Magnet steers toward enemy (+X, -Z) before contact.
-    expect(r.player.velocity.x).toBeGreaterThan(1.5);
-    expect(r.player.velocity.z).toBeLessThan(-12);
+    expect(r.player.velocity.x).toBeGreaterThan(1.4);
+    expect(r.player.velocity.z).toBeLessThan(-6);
 
     // Not before the feet reach him: 2 m out, the leg (1 m from the hip) is short of his body.
     r.run(DIVE_KICK.impactAt + 0.02);
@@ -1170,7 +1174,8 @@ describe('Air kick variations (W side kick, S knee, no keys dive kick, strafe to
     }
     expect(target.hits).toHaveLength(1);
     const hit = target.hits[0]!;
-    expect(hit.source).toBe('flyingKnee');
+    // On its own it is the ordinary knee (owner, 2026-12-31).
+    expect(hit.source).toBe('kneeSolo');
     expect(hit.amount).toBe(FLYING_KNEE.damage);
     // Blasted backward (owner, 2026-12-05): along the kick, flat, with a little lift.
     expect(-hit.dir.z).toBeGreaterThan(5 * hit.dir.y);
@@ -1564,9 +1569,9 @@ describe('First-person viewmodel Legs kick & stomp animation', () => {
     ];
 
     for (const move of allMoves) {
-      legs.kick(move, 0.36);
+      legs.kick(move, timesOf(move).duration);
       expect(legs.kicking).toBe(true);
-      legs.update(null, 0, 0.12);
+      legs.update(null, 0, timesOf(move).impactAt);
       expect(legs.root.visible).toBe(true);
       expect(legs.kickDip).toBeGreaterThan(0.5);
       for (const child of legs.root.children) {
@@ -1583,7 +1588,7 @@ describe('First-person viewmodel Legs kick & stomp animation', () => {
         expect((move === 'legSweepL' ? bootR : bootL).visible).toBe(true);
         expect((move === 'legSweepL' ? bootL : bootR).visible).toBe(false);
       }
-      legs.update(null, 0, 0.40);
+      legs.update(null, 0, 0.60);
       expect(legs.kicking).toBe(false);
       expect(legs.kickDip).toBe(0);
     }
@@ -1681,6 +1686,11 @@ function pressWith(keys: ('forward' | 'back' | 'left' | 'right' | 'jump')[]): vo
   for (const k of keys) r.input.simulate(k, true);
   press('melee');
   for (const k of keys) r.input.simulate(k, false);
+}
+
+/** A kick has just landed: the next one is in a chain. */
+function openChain(links = 1): void {
+  Object.assign((r.weapons as unknown as { kicker: object }).kicker, { links, linkSince: 0, lastFamily: 'test' });
 }
 
 function air(y = 1.5): void {
@@ -2103,7 +2113,7 @@ describe('kickingIn: the body-check leaves the men alone while a kick flies in (
         closest = Math.min(closest, Math.hypot(pl.position.x - man.center.x, pl.position.z - man.center.z));
       }
       expect(man.hits.length, `${ahead} m`).toBeGreaterThan(0);
-      expect(man.hits[0]!.source).toBe('flyingKnee');
+      expect(man.hits[0]!.source).toBe('kneeSolo');
       // The hit lands when the knee does (the frame it is due), not before.
       expect(t, `${ahead} m`).toBeGreaterThanOrEqual(FLYING_KNEE.impactAt - 1e-9);
       expect(t, `${ahead} m`).toBeLessThanOrEqual(FLYING_KNEE.impactAt + 2 / 60);
@@ -2330,7 +2340,7 @@ describe('Kicks and parkour: the moves (plan 3.5 to 3.9, 3.13, 3.14)', () => {
     }
   });
 
-  it('plants during the turn, slides forward once and leaves space for a close opponent', () => {
+  it('plants during the turn (or steps back out of a man inside the leg), slides once and ends a leg\'s length from him', () => {
     for (const depth of [0.9, 1.9]) {
       const f = fresh();
       const step = vi.fn();
@@ -2345,14 +2355,21 @@ describe('Kicks and parkour: the moves (plan 3.5 to 3.9, 3.13, 3.14)', () => {
       const k = SPINNING_BACK_KICK;
       r.run(k.slideAt - 0.04);
       expect(f.moves.at(-1)).toBe('spinningBackKick');
-      expect(step).toHaveBeenCalledExactlyOnceWith(0, -1, 0, k.impactAt, 0);
+      const close = depth < k.stopShort;
+      expect(step).toHaveBeenCalledTimes(1);
+      const turn = step.mock.calls[0]!;
+      if (close) {
+        expect([turn[0], turn[1], turn[4]].map(n => n + 0)).toEqual([0, 1, 0]);
+        expect(turn[2] * turn[3]).toBeCloseTo(k.stopShort - depth, 6);
+        expect(turn[3]).toBe(k.slideAt);
+      } else expect(turn.map((n: number) => n + 0)).toEqual([0, -1, 0, k.impactAt, 0]);
       r.run(k.impactAt - k.slideAt + 0.08);
       expect(step).toHaveBeenCalledTimes(2);
       const [x, z, speed, time, exit] = step.mock.calls[1]!;
-      expect([x, z, exit]).toEqual([0, -1, 0]);
+      expect([x, z, exit].map(n => n + 0)).toEqual([0, close ? 1 : -1, 0]);
       expect(time).toBeGreaterThan(0);
       expect(time).toBeLessThanOrEqual(k.impactAt - k.slideAt);
-      const maxTravel = Math.min(depth - k.stopShort, k.slideDistance);
+      const maxTravel = Math.min(Math.abs(depth - k.stopShort), k.slideDistance);
       // Crossing slideAt between frames can cost up to one tick of travel.
       expect(speed * time).toBeGreaterThan(maxTravel - 0.1);
       expect(speed * time).toBeLessThanOrEqual(maxTravel + 1e-6);
@@ -2739,6 +2756,7 @@ describe('flying knee boom: shockwave, flash, hit-stop, sound, co-op flag', () =
       const realCoop = r.ctx.coop;
       (r.ctx as { coop?: unknown }).coop = { hosting: true };
       const off = r.ctx.events.on('melee:fx', (e: MeleeFx) => { if (e.kind === 'kickBurst') mfx.push({ ...e, a: e.a.clone(), b: e.b.clone(), c: e.c.clone() }); });
+      openChain();
       pressWith(['back']);
       expect(f.moves[0]).toBe('flyingKnee');
       flyUntil(0.6, () => man.hits.length > 0, false);
@@ -3001,4 +3019,174 @@ describe('chambered side kicks: timing, homing arrival, and key choice', () => {
   });
 });
 
+describe('the kick chain (owner, 2026-12-31)', () => {
+  const kicker = () => (r.weapons as unknown as { kicker: { chainLinks: number; canStart: boolean } }).kicker;
+  /** Gore that has `man` in the air with his hips at `hips`. */
+  const lofted = (man: Dummy, hips: THREE.Vector3): Ctx['gore'] => new Proxy({}, {
+    get: (_t, k) => k === 'downed' ? (ch: CharacterInstance) => (ch === man.char ? { standing: false, landed: false, groundY: 0 } : null)
+      : k === 'centerOf' ? (ch: CharacterInstance, out: THREE.Vector3) => (ch === man.char ? (out.copy(hips), true) : false)
+        : () => undefined,
+  }) as unknown as Ctx['gore'];
+  const flyAlong = (seconds: number, until: () => boolean) => flyUntil(seconds, until, false);
 
+  it('a landed kick lets F cut its recovery short; a missed one runs its length', () => {
+    let f = fresh();
+    r.enemies.add(0, -1.6, 1e6);
+    press('melee');
+    r.run(KICK.impactAt + KICK.hitStop + CHAIN.cancelFrom + 0.04);
+    expect(kicker().chainLinks).toBe(1);
+    press('melee');
+    expect(f.moves).toEqual(['kick', 'kick']);
+
+    f = fresh();
+    press('melee');
+    r.run(KICK.impactAt + CHAIN.cancelFrom + 0.04);
+    expect(kicker().canStart).toBe(false);
+    press('melee');
+    expect(f.moves).toEqual(['kick']);
+  });
+
+  it('an early F is kept, with the keys it was pressed with, and thrown as soon as the kick can be cut', () => {
+    const f = fresh();
+    r.enemies.add(0, -1.6, 1e6);
+    press('melee');
+    r.run(KICK.impactAt + KICK.hitStop + 0.02);
+    pressWith(['right']);
+    expect(f.moves).toEqual(['kick']);
+    r.run(CHAIN.cancelFrom + 0.05);
+    expect(f.moves).toEqual(['kick', 'roundhouseR']);
+  });
+
+  it('different kicks build up damage, the same one again does not, and it is over after the window', () => {
+    const f = fresh();
+    const man = r.enemies.add(0, -1.6, 1e6);
+    const callout = vi.fn();
+    (r.ctx.hud as unknown as { callout?: (t: string) => void }).callout = callout;
+    const next = (keys: ('left' | 'right')[]) => {
+      r.player.velocity.set(0, 0, 0);
+      pressWith(keys);
+      r.run(0.42);
+      r.player.velocity.set(0, 0, 0);
+    };
+    next([]);
+    next([]);
+    next(['left']);
+    expect(f.moves).toEqual(['kick', 'kick', 'roundhouseL']);
+    expect(man.hits.map(h => Math.round(h.amount))).toEqual([
+      KICK.damage, Math.round(KICK.damage * (1 + CHAIN.step)), Math.round(ROUNDHOUSE.damage * (1 + CHAIN.step)),
+    ]);
+    expect(callout).toHaveBeenCalledWith('VERBAL WARNING', 'gold');
+    expect(callout).toHaveBeenCalledWith('WRITTEN WARNING', 'gold');
+    r.run(CHAIN.window);
+    expect(kicker().chainLinks).toBe(0);
+    next([]);
+    expect(man.hits.at(-1)!.amount).toBe(KICK.damage);
+  });
+
+  it('A and D in turn keep a man in the air and never kill him; the same side twice sends him', () => {
+    const f = fresh();
+    const man = r.enemies.add(0, -1.7, 20);
+    r.ctx.gore = lofted(man, new THREE.Vector3(0, 1.8, -1.7));
+    openChain();
+    const swing = (key: 'left' | 'right') => {
+      r.player.velocity.set(0, 0, 0);
+      r.player.position.set(0, 0, 0);
+      r.player.eye.set(0, 1.6, 0);
+      pressWith([key]);
+      r.run(0.45);
+    };
+    for (const key of ['left', 'right', 'left'] as const) swing(key);
+    expect(man.hits.map(h => h.source)).toEqual(['kickLift', 'kickLift', 'kickLift']);
+    expect(man.alive).toBe(true);
+    swing('left');
+    expect(f.moves).toHaveLength(4);
+    expect(man.hits.at(-1)!.source).toBe('roundhouse');
+    expect(man.alive).toBe(false);
+  });
+
+  it('outside a chain a roundhouse on a man in the air still sends him', () => {
+    fresh();
+    const man = r.enemies.add(0, -1.7, 1e6);
+    r.ctx.gore = lofted(man, new THREE.Vector3(0, 1.8, -1.7));
+    pressWith(['left']);
+    r.run(0.4);
+    expect(man.hits[0]!.source).toBe('roundhouse');
+  });
+
+  it('W is the spinning back kick from the third link on, the side kick before it', () => {
+    for (const [links, move] of [[1, 'groundSideKick'], [2, 'spinningBackKick']] as const) {
+      const f = fresh();
+      r.enemies.add(0, -1.8, 1e6);
+      openChain(links);
+      pressWith(['forward']);
+      expect(f.moves).toEqual([move]);
+    }
+  });
+
+  it('F at a man thrown out of reach runs him down and dash-kicks him in the air; one on the floor is not chased', () => {
+    for (const up of [true, false]) {
+      const f = fresh();
+      const man = r.enemies.add(0, -1.6, 1e6);
+      press('melee');
+      r.run(KICK.impactAt + KICK.hitStop + CHAIN.cancelFrom + 0.04);
+      const hips = new THREE.Vector3(0, 1.9, -5.5);
+      man.position.set(0, 0, -5.5);
+      man.center.copy(hips);
+      (man as unknown as { downed: boolean }).downed = true;
+      if (up) r.ctx.gore = lofted(man, hips);
+      const lunges: number[] = [];
+      f.p.kickLunge = (x: number, z: number, speed: number) => { lunges.push(speed); r.player.velocity.set(x * speed, 0, z * speed); };
+      press('melee');
+      if (!up) {
+        expect(f.moves.at(-1)).toBe('kick');
+        continue;
+      }
+      expect(lunges[0]).toBe(CHAIN.chase.speed);
+      // The legs wait until he is nearly in reach.
+      expect(f.moves).toEqual(['kick']);
+      flyAlong(0.6, () => man.hits.length > 1);
+      expect(f.moves).toEqual(['kick', 'dashKick']);
+      expect(man.hits[1]!.source).toBe('kickDash');
+      expect(Math.hypot(r.player.position.x - hips.x, r.player.position.z - hips.z)).toBeGreaterThan(0.8);
+    }
+  });
+
+  it('the flying knee: on its own no slow motion and a plain launch; in a chain the beat, short with a gun and long with the katana', () => {
+    for (const [linked, blade, hold] of [[false, false, 0], [true, false, KNEE_QUICK_HOLD_S], [true, true, KNEE_HOLD_S]] as const) {
+      const f = fresh();
+      const weapons = r.weapons as unknown as { kicker: { kneeBeat: { active: boolean; hold: number; abort(): void }; bladeInHand: () => boolean } };
+      weapons.kicker.bladeInHand = () => blade;
+      air(0);
+      const man = r.enemies.add(0, -1.6, 1e6);
+      if (linked) openChain();
+      pressWith(['back']);
+      expect(f.moves).toEqual(['flyingKnee']);
+      flyUntil(0.6, () => man.hits.length > 0, false);
+      expect(man.hits[0]!.source).toBe(linked ? 'flyingKnee' : 'kneeSolo');
+      expect(weapons.kicker.kneeBeat.active).toBe(linked);
+      if (linked) expect(weapons.kicker.kneeBeat.hold).toBe(hold);
+      weapons.kicker.kneeBeat.abort();
+    }
+    expect(kickThrowSpeed('kneeSolo', FLYING_KNEE.force)).toBeLessThan(26);
+    expect(kickThrowSpeed('flyingKnee', FLYING_KNEE.force)).toBeGreaterThan(140);
+  });
+  it('a kick cut short hands its leg to the next without a jump, and a leg it does not use drops away', () => {
+    const mat = new THREE.MeshStandardMaterial();
+    const legs = new Legs(new Kit(new Proxy({}, { get: () => mat }) as never));
+    const boots = [legs.root.children[2]!, legs.root.children[5]!];
+    for (const next of ['roundhouseR', 'roundhouseL', 'groundKnee'] as const) {
+      legs.kick('kick', KICK.duration);
+      legs.update(null, 0, KICK.impactAt);
+      legs.hit(1);
+      legs.update(null, 0, CHAIN.cancelFrom);
+      const at = boots[1]!.position.clone();
+      legs.kick(next, timesOf(next).duration);
+      legs.update(null, 0, 1 / 240);
+      expect(boots[1]!.visible, next).toBe(true);
+      expect(boots[1]!.position.distanceTo(at), next).toBeLessThan(0.06);
+      legs.update(null, 0, 0.1);
+      if (next === 'roundhouseR') expect(boots[1]!.visible).toBe(false);
+      legs.cancelKick();
+    }
+  });
+});

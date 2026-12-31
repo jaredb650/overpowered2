@@ -1,5 +1,6 @@
 /**
- * The flying-knee slow-motion beat (single player only, kill or not).
+ * The flying-knee slow-motion beat (single player only, kill or not). Only for a knee that is part of a kick chain (owner,
+ * 2026-12-31; `Kick.ts`), and 1.5 s only with the katana in hand; with a gun it is `KNEE_QUICK_HOLD_S`, the undo that much sooner.
  *
  * Timeline (real time from contact):
  *  - t = 0: play `knee_first_hit` (2D, exempt from slow-mo), snap world + player time to 0.01x (`kneeSlow`,
@@ -21,6 +22,8 @@ import type { AudioPlayHandle, Ctx } from '../../core/contracts';
 export const KNEE_SLOW_ID = 'kneeSlow';
 export const KNEE_SLOW_SCALE = 0.01;
 export const KNEE_HOLD_S = 1.5;
+/** With no katana in hand (owner, 2026-12-31): "just do a quick slow-mo and then a launch". */
+export const KNEE_QUICK_HOLD_S = 0.55;
 export const KNEE_UNDO_AT_S = KNEE_HOLD_S - UNDO_TRANSIENT_S;
 export const KNEE_COOLDOWN_S = 0.3;
 export const KNEE_COOP_UNDO_AT_S = 0.4;
@@ -30,6 +33,8 @@ type BeatPhase = 'idle' | 'holding' | 'undoing';
 export class KneeBeat {
   private phase: BeatPhase = 'idle';
   private elapsed = 0;
+  /** This beat's length, seconds. */
+  private hold = KNEE_HOLD_S;
   private cooldown = 0;
   private undoHandle: AudioPlayHandle | null = null;
   private undoReleaseAt = Number.NaN;
@@ -56,9 +61,9 @@ export class KneeBeat {
 
   /**
    * Called on flying-knee contact (once per swing's contact). Returns true when a single-player slow-mo beat is
-   * active (so `Kick` skips its own hit-stop on top of the beat).
+   * active (so `Kick` skips its own hit-stop on top of the beat). `hold` is how long it lasts.
    */
-  onContact(): boolean {
+  onContact(hold = KNEE_HOLD_S): boolean {
     const c = this.ctx;
     const coop = Boolean(c.coop || c.time.gate);
     if (coop) {
@@ -75,6 +80,7 @@ export class KneeBeat {
     if (c.player.alive === false || c.player.parked === true) return false;
 
     this.phase = 'holding';
+    this.hold = hold;
     this.elapsed = 0;
     this.undoHandle = null;
     this.undoReleaseAt = Number.NaN;
@@ -97,6 +103,7 @@ export class KneeBeat {
       this.undoHandle = null;
     }
     this.phase = 'holding';
+    this.hold = KNEE_HOLD_S;
     this.elapsed = 0;
     this.undoReleaseAt = Number.NaN;
     this.undoFallbackLeft = 0;
@@ -131,8 +138,9 @@ export class KneeBeat {
 
     if (this.phase === 'holding') {
       this.elapsed += stepDt;
-      if (this.elapsed >= KNEE_UNDO_AT_S) {
-        this.startUndo(this.elapsed - KNEE_UNDO_AT_S);
+      const undoAt = this.hold - UNDO_TRANSIENT_S;
+      if (this.elapsed >= undoAt) {
+        this.startUndo(this.elapsed - undoAt);
       }
       return;
     }

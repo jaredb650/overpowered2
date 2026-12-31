@@ -12,15 +12,15 @@ import type { KickMove } from '../../core/gameplay';
 
 export const KICK = {
   /** Total kick animation duration (seconds) — swift, snapping Sparta thrust. */
-  duration: 0.32,
+  duration: 0.50,
   /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
-  chamberEnd: 0.05,
+  chamberEnd: 0.105,
   /** Seconds after press when the boot first connects. */
-  impactAt: 0.09,
+  impactAt: 0.145,
   /** Seconds after press when the active strike window closes. */
-  liveEnd: 0.17,
+  liveEnd: 0.235,
   /** Brief recovery gap after the kick finishes before another can begin. */
-  cooldown: 0.07,
+  cooldown: 0.04,
   /** Forward clearing reach from the player's eye (meters, plus target body radius). */
   reach: 2.6,
   /** Horizontal distance within which flanking enemies rubbing against the player are still cleared. */
@@ -81,12 +81,12 @@ export const STOMP = {
 } as const;
 
 export const DIVE_KICK = {
-  duration: 0.44,
+  duration: 0.58,
   /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
-  chamberEnd: 0.05,
-  impactAt: 0.08,
-  liveEnd: 0.34,
-  cooldown: 0.08,
+  chamberEnd: 0.12,
+  impactAt: 0.16,
+  liveEnd: 0.42,
+  cooldown: 0.05,
   /** Max homing magnet acquisition range in front/below (meters). */
   magnetReach: 7.2,
   /** Minimum view-forward dot for dive-kick magnet lock. */
@@ -160,7 +160,8 @@ export const FLYING_SIDE_KICK = {
   force: 380,
   hitStop: 0.085,
   killStop: 0.11,
-  shake: 0.6,
+  // Soft: the shake's roll is random, and in the air over him it tipped the horizon against the kick's own lean.
+  shake: 0.24,
 } as const;
 
 /**
@@ -204,6 +205,11 @@ export const FLYING_KNEE = {
   lift: 0.12,
   /** The throw of a man on his feet (`damage.ts` `KICK_THROW`): m/s away and up per unit of weight, and the topple. */
   throw: { away: 107, up: 4.5, topple: 2.4 } as KickThrow,
+  /**
+   * On its own, outside a chain (owner, 2026-12-31): no slow motion and an ordinary launch, 23.8 m/s on a trooper, what the knee
+   * threw at before the 150 m/s one. Source `kneeSolo`.
+   */
+  solo: { throw: { away: 17, up: 1.6, topple: 2.4 } as KickThrow, throwCap: 25, hitStop: 0.085, killStop: 0.11 },
   /** Its own cap on the whole-body throw (m/s), far above every other kick's 14 to 26 and the juggle's 20. */
   throwCap: 152,
   /** Kills ~50% of non-boss Endless Humans (rounds 1–10) on the knee alone; bosses go through `bossHit()` and phase caps. */
@@ -233,11 +239,11 @@ export const FLYING_KNEE = {
 
 /** Sliding + F: one leg driven straight forward along the slide into their shins and body. */
 export const SLIDE_TACKLE = {
-  duration: 0.36,
+  duration: 0.48,
   /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
-  chamberEnd: 0.04,
-  impactAt: 0.08,
-  liveEnd: 0.26,
+  chamberEnd: 0.075,
+  impactAt: 0.115,
+  liveEnd: 0.31,
   cooldown: 0.08,
   /** Forward speed added along the slide (m/s), at least `minSpeed`, at most `surgeCap` (or what you had + 2). */
   surge: 3.2,
@@ -273,12 +279,12 @@ export const LEG_SWEEP = {
 } as const;
 
 export const ROUNDHOUSE = {
-  duration: 0.34,
+  duration: 0.52,
   /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
-  chamberEnd: 0.07,
-  impactAt: 0.11,
-  liveEnd: 0.19,
-  cooldown: 0.07,
+  chamberEnd: 0.13,
+  impactAt: 0.17,
+  liveEnd: 0.27,
+  cooldown: 0.04,
   stepSide: 4.2,
   stepFwd: 2.0,
   reach: 2.75,
@@ -291,12 +297,12 @@ export const ROUNDHOUSE = {
 } as const;
 
 export const TORNADO = {
-  duration: 0.46,
+  duration: 0.58,
   /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
-  chamberEnd: 0.09,
-  impactAt: 0.12,
-  liveEnd: 0.30,
-  cooldown: 0.10,
+  chamberEnd: 0.135,
+  impactAt: 0.175,
+  liveEnd: 0.36,
+  cooldown: 0.06,
   /** Aerial hang/lift on launch (m/s). */
   lift: 4.4,
   /** Stylish lift sustain when the tornado connects in midair (m/s). */
@@ -352,12 +358,12 @@ export const WALL_KICK = {
 } as const;
 
 export const BACK_KICK = {
-  duration: 0.32,
+  duration: 0.48,
   /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
-  chamberEnd: 0.05,
-  impactAt: 0.09,
-  liveEnd: 0.17,
-  cooldown: 0.07,
+  chamberEnd: 0.10,
+  impactAt: 0.14,
+  liveEnd: 0.225,
+  cooldown: 0.04,
   /** A hit throws you backward at max(this, the speed the dash kick keeps) (C21, 3.2). It no longer pushes on the press. */
   hitPushBack: 8.5,
   /**
@@ -392,16 +398,16 @@ export const DASH_KICK = {
   dashDot: 0.5,
   /** The lunge: along the dash at max(speed, `lungeSpeed` x modifiers.speed) for `lungeTime` from the press. */
   lungeSpeed: 26,
-  lungeTime: 0.18,
+  lungeTime: 0.20,
   /** Homing: a live man within `homeReach` and the cone `homeDot` of the dash; the lunge turns at most `homeTurn` (rad). */
   homeReach: 4.5,
   homeDot: 0.7,
   homeTurn: 15 * Math.PI / 180,
-  duration: 0.34,
-  chamberEnd: 0.05,
-  impactAt: 0.08,
-  liveEnd: 0.22,
-  cooldown: 0.08,
+  duration: 0.48,
+  chamberEnd: 0.08,
+  impactAt: 0.115,
+  liveEnd: 0.27,
+  cooldown: 0.05,
   reach: 3.0,
   minDot: 0.3,
   damage: 45,
@@ -432,12 +438,12 @@ export const VAULT_KICK = {
   window: 0.15,
   /** `duration` = the rest of the vault + `afterVault`, never under `minDuration`. Live until the vault's end + `liveAfterVault`. */
   afterVault: 0.2,
-  minDuration: 0.4,
+  minDuration: 0.48,
   liveAfterVault: 0.12,
   /** Nominal times, for a vault that ends 0.2 s after the press (the shortest move). */
-  duration: 0.4,
-  chamberEnd: 0.05,
-  impactAt: 0.08,
+  duration: 0.48,
+  chamberEnd: 0.075,
+  impactAt: 0.11,
   liveEnd: 0.32,
   cooldown: 0.08,
   reach: 3.2,
@@ -470,13 +476,13 @@ export const LEDGE_KICK = {
   edge: 1.4,
   /** The press is held: the move starts `lead` seconds before the mantle reaches `startAt` (or at once when past it). */
   startAt: 0.7,
-  lead: 0.09,
-  duration: 0.42,
-  chamberEnd: 0.06,
-  impactAt: 0.09,
+  lead: 0.115,
+  duration: 0.50,
+  chamberEnd: 0.08,
+  impactAt: 0.115,
   /** Live this long after `impactAt`. */
   liveFor: 0.12,
-  liveEnd: 0.21,
+  liveEnd: 0.235,
   cooldown: 0.08,
   damage: 40,
   force: 230,
@@ -514,10 +520,10 @@ export const BOOST_KICK = {
   homeReach: 12,
   homeDot: 0.75,
   homeTurn: 20 * Math.PI / 180,
-  duration: 0.5,
-  chamberEnd: 0.06,
-  impactAt: 0.09,
-  liveEnd: 0.38,
+  duration: 0.62,
+  chamberEnd: 0.09,
+  impactAt: 0.125,
+  liveEnd: 0.42,
   cooldown: 0.25,
   reach: 3.3,
   minDot: 0.3,
@@ -577,10 +583,10 @@ export const GROUND_KNEE = {
   homeDot: 0.4,
   homeSpeed: 7,
   stopShort: 1.05,
-  duration: 0.36,
-  chamberEnd: 0.04,
-  impactAt: 0.09,
-  liveEnd: 0.18,
+  duration: 0.42,
+  chamberEnd: 0.075,
+  impactAt: 0.125,
+  liveEnd: 0.21,
   cooldown: 0.08,
   reach: 2.2,
   minDot: 0.3,
@@ -591,7 +597,7 @@ export const GROUND_KNEE = {
   hitStop: 0.08,
   killStop: 0.1,
   kickScale: 1.4,
-  throw: { away: 0.6, up: 6.0, topple: 0.6 } as KickThrow,
+  throw: { away: 2.2, up: 6.0, topple: 0 } as KickThrow,
   heavy: false,
   /** After a hit the axe kick opens immediately, the push and roundhouse at `earlyFrom`. All close at `earlyUntil`. */
   earlyFrom: 0.12,
@@ -609,7 +615,9 @@ export const AXE_KICK = {
 export const SPINNING_BACK_KICK = {
   duration: 0.64, chamberEnd: 0.29, impactAt: 0.34, liveEnd: 0.415, cooldown: 0.11,
   // Plant through the turn, then glide straight into the extension, leaving room for a close target.
-  slideAt: 0.20, slideDistance: 0.8, stopShort: 0.46,
+  // `stopShort` is a leg's length from his middle to yours: nearer, the turn is stepped back out of him (`backStep` at most), or
+  // the view is inside him as the heel lands (Astra's review, 2026-12-31).
+  slideAt: 0.20, slideDistance: 0.8, stopShort: 1.45, backStep: 1.3,
   reach: 3.8, halfWidth: 0.25, verticalReach: 1.42,
   damage: 100, force: 370, hitStop: 0.085, killStop: 0.1, shake: 0.64,
   // Keep the lift so the target clears the boot, even at the slower forward speed.
@@ -685,6 +693,46 @@ export const KICK_SOURCE_OF: Readonly<Record<KickMove, string>> = {
 };
 
 /**
+ * The kick chain (owner, 2026-12-31). Every kick that lands opens it: the next F cuts the recovery short and counts as the
+ * next link. Only kicks: a punch, a blade or a gun neither adds to it nor breaks it. Off in PvP.
+ */
+export const CHAIN = {
+  /** Seconds after a hit that the next kick is still part of the chain. */
+  window: 1.35,
+  /** Seconds after a hit that F cuts the recovery short. An F pressed too early is kept for `buffer` seconds. */
+  cancelFrom: 0.13,
+  buffer: 0.3,
+  /** The same after a kick that hit nothing. */
+  missBuffer: 0.15,
+  /** Every link that is not the same kick again adds this share of damage to the rest of the chain, up to `most`. */
+  step: 0.15,
+  most: 0.9,
+  /** Links needed before W is the spinning back kick (behind the axe kick it always is). */
+  spinFrom: 2,
+  /**
+   * A man thrown out of reach who has not landed yet (hips `low` or more over his floor) is run down: a dash of `speed` after him for at most `most` s, then the dash
+   * kick as he comes into reach. Between `from` and `to` metres off, inside the cone `dot` of the look, `perChain` times.
+   */
+  chase: { from: 2.7, to: 11, dot: 0.6, speed: 36, most: 0.42, stop: 1.2, perChain: 3, low: 0.4 },
+  /**
+   * A or D on a man in the air keeps him up in front of you, as long as each roundhouse comes from the other side; the same side
+   * twice sends him, as before. It hurts little and never kills: the finisher does. His hips go up to `apex` over his floor.
+   */
+  lift: { perChain: 4, damage: 8, force: 90, apex: 2.0, least: 1.6, away: 2.4, ahead: 1.8 },
+  /** Nobody in reach of a chained Sparta kick or roundhouse: a step at the next man, to `stop` m from him by the hit. */
+  step2: { reach: 5.2, stop: 1.5, speed: 25 },
+  /** The names of 2, 3, 4 and 5 or more links. */
+  names: ['VERBAL WARNING', 'WRITTEN WARNING', 'FINAL WARNING', 'TERMINATED'],
+} as const;
+
+/** Which kick a move counts as for the chain: the two sides of one are the same kick. */
+export const chainFamily = (move: KickMove): string => move.replace(/[LR]$/, '');
+
+/** The damage source of a flying knee on its own, and of a chained roundhouse that keeps a man in the air. */
+export const KNEE_SOLO_SOURCE = 'kneeSolo';
+export const LIFT_SOURCE = 'kickLift';
+
+/**
  * Each throwing source's force before the speed scale (plan 3.1): `damage.ts` reads `force / KICK_BASE_FORCE[source]`,
  * clamped 1 to 1.75, to scale the throw the same on every screen. `kick` is the Sparta kick's (the back kick shares the
  * source and carries 210).
@@ -694,6 +742,8 @@ export const KICK_BASE_FORCE: Readonly<Record<string, number>> = {
   diveKick: DIVE_KICK.force,
   sideKick: FLYING_SIDE_KICK.force,
   flyingKnee: FLYING_KNEE.force,
+  [KNEE_SOLO_SOURCE]: FLYING_KNEE.force,
+  [LIFT_SOURCE]: CHAIN.lift.force,
   slideTackle: SLIDE_TACKLE.force,
   legSweep: LEG_SWEEP.force,
   roundhouse: ROUNDHOUSE.force,

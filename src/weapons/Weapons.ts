@@ -448,7 +448,8 @@ export class Weapons implements WeaponSystem, Guard {
     this.kicker = new Kick(ctx, this.combat, this.modifiers);
     this.kneeFlurry = new KneeFlurry(ctx);
     this.sword.kneeFlurry = this.kneeFlurry;
-    this.kicker.onFlyingKneeContact = (enemy, dir, spd, tag) => this.kneeFlurry.onKneeContact(enemy, dir, spd, this.owned.has('sword'), tag);
+    this.kicker.bladeInHand = () => this.current === 'sword' && !this.holstered;
+    this.kicker.onFlyingKneeContact = (enemy, dir, spd, tag) => this.kneeFlurry.onKneeContact(enemy, dir, spd, this.kicker.bladeInHand!(), tag);
     this.kicker.setKneeBeatHooks(
       () => this.kneeFlurry.onBeatRelease(),
       () => this.abortKneeFlurry(),
@@ -1722,7 +1723,9 @@ export class Weapons implements WeaponSystem, Guard {
 
     if (this.kicker.active) {
       // Read the next press during recovery if the previous strike opened a follow-up.
-      if (this._allowedSlot === null && c.input.pressed('melee') && this.kicker.canStart) {
+      const press = this._allowedSlot === null && c.input.pressed('melee');
+      if (press) this.kicker.queue();
+      if ((press && this.kicker.canStart) || (this._allowedSlot === null && this.kicker.wanted)) {
         this.startKick();
         if (this.current === 'sword' && !this.holstered) this.sword.syncIaidoView();
         return;
@@ -1743,6 +1746,11 @@ export class Weapons implements WeaponSystem, Guard {
       }
     }
 
+    // An F pressed just before the last kick was over.
+    if (!flurryTriggered && !this.kneeFlurry.active && this._allowedSlot === null && this.kicker.wanted && !this.bayonet.committed) {
+      this.startKick();
+      return;
+    }
     if (!flurryTriggered && !this.kneeFlurry.active && this._allowedSlot === null && c.input.pressed('melee')
       && this.kicker.canStart && !this.bayonet.committed && !this.sword.committed) {
       this.meleePress();

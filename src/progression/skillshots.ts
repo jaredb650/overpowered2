@@ -155,6 +155,7 @@ const MOVES: Record<string, Reward> = {
   diveKick: reward('DIVE KICK', 125),
   sideKick: reward('FLYING SIDEKICK', 125),
   flyingKnee: reward('FLYING KNEE', 150),
+  kneeSolo: reward('FLYING KNEE', 150),
   slideTackle: reward('SLIDE TACKLE', 100),
   legSweep: reward('SWEEP THE LEG', 100),
   roundhouse: reward('ROUNDHOUSE', 100),

@@ -109,7 +109,7 @@ export interface RoundReport extends Tally {
 
 const EXPLOSIVE = /^(rocket|grenade|autocannon)/;
 const MELEE = /^(sword|greatsword|melee|fists|knife|crowbar|shovel|baton)/;
-const KICK = /^(kick|sideKick|flyingKnee|diveKick|roundhouse|tornado|wallKick|legSweep|slideTackle|stomp)/;
+const KICK = /^(kick|sideKick|flyingKnee|kneeSolo|diveKick|roundhouse|tornado|wallKick|legSweep|slideTackle|stomp)/;
 const SIDE_KICK = /^(sideKick|kickSide)$/;
 
 export class StyleTracker {

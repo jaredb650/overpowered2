@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { KickMove } from '../../core/gameplay';
 import { KICK_DEFS } from '../viewmodels/kicks';
 import { measure } from '../viewmodels/kicks/metrics';
+import { kneeOf } from '../viewmodels/kicks/solve';
 import type { KickFrame, KickOut, LegPose } from '../viewmodels/kicks/types';
 import { ARC_MOVES, ARC_RATE, arcCross, arcTimeOf, bootArcOf } from './kickArc';
 import { timesOf } from './kickData';
@@ -74,13 +75,13 @@ describe('the sweeping kicks\' boot table (kickArc.ts)', () => {
   it('a man the kicker flies past meets the boot even when they pass each other between two frames (tornado)', () => {
     const arc = bootArcOf('tornadoR')!;
     // Boot and man cross inside one 60 fps frame: the boot sweeps right while the man drifts left across the view.
-    const tm = arc.from + 0.04;
+    const tm = timesOf('tornadoR').impactAt;
     const boot = arc.bearing[Math.round(tm * ARC_RATE)]!;
     const t0 = tm - FRAME / 2;
     const t1 = tm + FRAME / 2;
     // Judged at one bearing (his at t1, already left of where the boot is at t0) the frame misses him...
-    const b1 = boot - 6 * DEG;
-    const b0 = boot + 6 * DEG;
+    const b1 = boot - 18 * DEG;
+    const b0 = boot + 18 * DEG;
     expect(arcCross(arc, t0, t1, b1, 0)).toBe(-1);
     // ...swept from where he was at t0 to where he is at t1, the boot meets him inside the frame.
     const hit = arcCross(arc, t0, t1, b1, 0, b0);
@@ -100,7 +101,24 @@ describe('the sweeping kicks\' boot table (kickArc.ts)', () => {
 });
 
 describe('the straight kicks strike at full reach', () => {
-  it.each(['kick', 'groundKnee', 'backKick', 'slideTackle'] as const)('%s: the foot (or knee) is fully out at impactAt, within one frame', move => {
+  it.each(['backKick', 'slideTackle'] as const)('%s: the foot (or knee) is fully out at impactAt, within one frame', move => {
     expect(Math.abs(measure(move).impactError)).toBeLessThanOrEqual(FRAME);
   });
+
+  it.each(['kick', 'groundKnee', 'diveKick', 'groundSideKick', 'flyingSideKick', 'spinningBackKick'] as const)(
+    '%s: all but out at impactAt, and never pulling back as it lands (it goes on pushing through him)', move => {
+      const { chamberEnd, impactAt } = timesOf(move);
+      const out: KickOut = { L: leg(), R: leg(), dip: 0 };
+      const at = (t: number): THREE.Vector3 => {
+        KICK_DEFS[move].anim({ t, u: 0, duration: timesOf(move).duration, hitT: -1, time: t, variant: 0, aim: 0 }, out);
+        return move === 'groundKnee' ? kneeOf(out.R.hip, out.R.ankle, out.R.pole, new THREE.Vector3()) : out.R.ankle.clone();
+      };
+      // A knee's way is up, a foot's away from the eye.
+      const reach = (t: number): number => (move === 'groundKnee' ? at(t).y : -at(t).z);
+      const from = reach(move === 'groundKnee' ? chamberEnd : impactAt - 0.08);
+      let far = -Infinity;
+      for (let t = impactAt; t <= impactAt + 0.05; t += 0.002) far = Math.max(far, reach(t));
+      expect((reach(impactAt) - from) / (far - from)).toBeGreaterThan(move === 'groundKnee' ? 0.6 : 0.75);
+      expect(reach(impactAt)).toBeGreaterThan(reach(impactAt - 0.01));
+    });
 });

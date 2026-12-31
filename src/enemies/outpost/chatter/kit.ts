@@ -72,7 +72,7 @@ export const BLADE_SOURCES: ReadonlySet<string> = new Set(['sword', 'sword_wave'
  */
 export const KICK_SOURCES: ReadonlySet<string> = new Set([
   'kick', 'diveKick', 'sideKick', 'flyingKnee', 'slideTackle', 'legSweep', 'roundhouse', 'tornado', 'wallKick',
-  'kickDash', 'kickVault', 'kickLedge', 'kickBoost', 'kickKnee', 'kickSide', 'kickAxe', 'kickSpin',
+  'kickDash', 'kickVault', 'kickLedge', 'kickBoost', 'kickKnee', 'kickSide', 'kickAxe', 'kickSpin', 'kneeSolo', 'kickLift',
 ]);
 const BLUNT_SOURCES: ReadonlySet<string> = new Set(['shovel', 'crowbar', 'baton']);
 

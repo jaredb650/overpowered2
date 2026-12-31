@@ -143,7 +143,7 @@ export class WoundSystem {
   /** Where it landed. Null for a hit with no place on the body. */
   read(e: Enemy, d: DamageInfo, region: GoreRegion): ZoneHit | null {
     // A rubber round, flash shell, or blunt flying knee places no penetrating organ wound (no random heart instakill / lung mortal clock).
-    if (!PLACED.has(d.type) || d.load === 'rubber' || d.load === 'flash' || d.source === 'flyingKnee') return null;
+    if (!PLACED.has(d.type) || d.load === 'rubber' || d.load === 'flash' || d.source === 'flyingKnee' || d.source === 'kneeSolo') return null;
     const bone = d.bone === undefined ? undefined : e.char.bones[d.bone];
     return resolveZone(bone, d.bone, region, d.point, d.dir, e.char.rig.height / 1.85, this.hit);
   }
@@ -216,7 +216,7 @@ export class WoundSystem {
     const legs = zone === 'thigh' || zone === 'innerThigh';
     const limb = legs || zone === 'hand' || zone === 'arm' || zone === 'shoulder';
     if (!limb && share >= T.overwhelming) return true;
-    if (fatal && (d.slicePlaneNormal || d.source === 'flyingKnee' || d.source === 'wallSplat')) return true;
+    if (fatal && (d.slicePlaneNormal || d.source === 'flyingKnee' || d.source === 'kneeSolo' || d.source === 'wallSplat')) return true;
     if (share < T.graze && !fatal) return false;
     if (b.condition === 'mortal' || b.floored) {
       if (b.piledOn(share, this.w.now)) return true;

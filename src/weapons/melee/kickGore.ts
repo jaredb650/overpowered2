@@ -38,13 +38,14 @@ export const KICK_GORE_LIMBS: readonly GoreRegion[] = ['armL', 'armR', 'legL', '
 
 /** The kicks whose kill tears the man apart: every airborne or launching kick (damage sources). */
 export const FLYING_KILL_SOURCES: ReadonlySet<string> = new Set([
-  'diveKick', 'sideKick', 'flyingKnee', 'tornado', 'wallKick', 'kickDash', 'kickBoost', 'kickVault',
+  'diveKick', 'sideKick', 'flyingKnee', 'kneeSolo', 'tornado', 'wallKick', 'kickDash', 'kickBoost', 'kickVault',
 ]);
 
 /** Weights of [limbs, head, chest, mix] by damage source; the rest take `default` (the owner's 35 / 25 / 25 / 15). */
 export const KICK_GORE_WEIGHTS: Readonly<Record<string, readonly [number, number, number, number]>> = {
   default: [35, 25, 25, 15],
   flyingKnee: [15, 35, 40, 10],
+  kneeSolo: [15, 35, 40, 10],
   diveKick: [15, 35, 40, 10],
   sideKick: [55, 15, 15, 15],
   kickBoost: [55, 15, 15, 15],

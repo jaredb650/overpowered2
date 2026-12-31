@@ -518,7 +518,7 @@ describe('the four beside it', () => {
     r.run(0.4);
     const d = ahead(1.2);
     click('melee' as 'fire');
-    r.run(0.12);
+    r.run(0.18);
     expect(d.hits.length).toBe(1);
     expect(d.hits[0]?.source).toBe('kick');
     expect(d.hits[0]?.type).toBe('melee');

@@ -24,6 +24,12 @@
  * a grounded Sparta kick or roundhouse on him is the launch (x1.75, `LAUNCH`). The leg throws the dead in front of it
  * (`gore.punt`), and every thrown body is handed to the flight tracker (`KickFlight`, kickFlight.ts) for wall splats and bowling.
  * A landed ground knee opens a push, roundhouse or axe kick. A landed axe opens the spinning back kick.
+ *
+ * The chain (owner, 2026-12-31; numbers in `CHAIN`): any landed kick lets the next F cut its recovery short, and every link
+ * that is a different kick hurts more than the last. In a chain: W is the spinning back kick from the third link on; A and D in
+ * turn keep a man up in the air (`kickLift`); a man thrown out of reach is run down by a dash into a dash kick (`beginChase`);
+ * a kick with nobody in reach steps to the next man; and the flying knee gets its slow motion and its 150 m/s launch, which on
+ * its own it does not (`kneeSolo`).
  */
 import * as THREE from 'three';
 import { HumanoidBone } from '../../characters/rig';
@@ -34,19 +40,19 @@ import { clamp, rand } from '../../core/math';
 import { MOVE } from '../../player/tuning';
 import type { Combat } from '../Combat';
 import { extraDamage } from '../../progression/implants';
-import { KICK_DEFS, type Cue } from '../viewmodels/kicks';
+import { KICK_CAMS, KICK_DEFS, type Cue } from '../viewmodels/kicks';
 import { MeleeShow } from './show';
 import { KickFlight } from './kickFlight';
 import { confirmKickKill } from './kickKill';
 import { kickBursts } from './kickBurst';
-import { KneeBeat } from './kneeBeat';
+import { KNEE_HOLD_S, KNEE_QUICK_HOLD_S, KneeBeat } from './kneeBeat';
 import { kickThrowSpeed } from '../../enemies/damage';
 
 export * from './kickData';
 import {
   AXE_KICK, SPINNING_BACK_KICK, BACK_KICK, BOOST_KICK, DASH_KICK, DIVE_KICK, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, GROUND_SIDE_KICK, HOP_OVER,
-  KICK, KICK_CONTACT, KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, LEG_CONTACT_MOVES, LEG_REACH, LEG_SWEEP, ROUNDHOUSE,
-  SLIDE_TACKLE, SPRING_OFF, STOMP, TORNADO, VAULT_KICK, WALL_KICK, kickBodyRadius, kickLosMargin, kickSpeedScale,
+  CHAIN, KICK, KICK_CONTACT, KICK_RULES, KNEE_SOLO_SOURCE, LIFT_SOURCE, KICK_SOURCE_OF, LEDGE_KICK, LEG_CONTACT_MOVES, LEG_REACH, LEG_SWEEP, ROUNDHOUSE,
+  SLIDE_TACKLE, SPRING_OFF, STOMP, TORNADO, VAULT_KICK, WALL_KICK, chainFamily, kickBodyRadius, kickLosMargin, kickSpeedScale,
 } from './kickData';
 import { arcCross, bootArcOf, type BootArc } from './kickArc';
 
@@ -281,6 +287,33 @@ export class Kick {
   private kneeSince = 9;
   private axeSince = 9;
 
+  // The chain (`CHAIN`) ----------------------------------------------------------------------------------------------
+  /** Kicks landed in it, seconds since the last landed, and the damage share it has built up. */
+  private links = 0;
+  private linkSince = 9;
+  private linkBonus = 0;
+  private lastFamily = '';
+  /** The side of the last roundhouse that landed in it (-1, +1; 0 none), and how many lifts and chases it has had. */
+  private lastSide = 0;
+  private lifts = 0;
+  private chases = 0;
+  /** The kick in progress was thrown inside a chain. */
+  private linked = false;
+  /** Seconds since the kick in progress first hit; -1 before. */
+  private hitSince = -1;
+  /** An F pressed before the next kick could start: seconds it is still good for. */
+  private queued = 0;
+  /** The keys held with it: forward less back, right less left. */
+  private queuedFwd = 0;
+  private queuedSide = 0;
+  /** The man the chain last hit, to run down. */
+  private linkMan: EnemyInstance | null = null;
+  /** Running a thrown man down: seconds so far (-1: not), and how far off he was last frame. */
+  private chaseT = -1;
+  private chaseD = 0;
+  /** The dash kick in progress is the end of a chase. */
+  private chasing = false;
+
   // Boost kick (3.9) --------------------------------------------------------------------------------------------------
   private readonly boostDir = new THREE.Vector3();
   private readonly boostLook = new THREE.Vector3();
@@ -368,10 +401,42 @@ export class Kick {
 
   /** Free after cooldown or on a confirmed follow-up to the knee or axe kick. */
   get canStart(): boolean {
-    return (this.mode === null && this.cooldownLeft <= 0) || this.followReady() !== null;
+    return (this.mode === null && (this.cooldownLeft <= 0 || this.chained)) || this.followReady() !== null || this.linkReady();
+  }
+
+  /** A chain is open: a kick landed less than `CHAIN.window` ago. */
+  get chained(): boolean {
+    return this.links > 0 && this.linkSince <= CHAIN.window && this.ctx.pvp?.active !== true;
+  }
+
+  /** Kicks landed in the chain that is open. */
+  get chainLinks(): number {
+    return this.chained ? this.links : 0;
+  }
+
+  /** The kick in progress has landed and can be cut short by the next. Never during the knee's slow motion. */
+  private linkReady(): boolean {
+    return this.mode !== null && this.mode !== 'stomp' && this.mode !== 'hopOver' && this.hitSince >= CHAIN.cancelFrom
+      && this.chained && !this.kneeBeat.active;
+  }
+
+  /** F was pressed before the next kick could start: it is thrown as soon as it can be (`wanted`). */
+  queue(): void {
+    if (this.ctx.pvp?.active === true) return;
+    const input = this.ctx.input;
+    this.queued = this.missCued ? CHAIN.missBuffer : CHAIN.buffer;
+    this.queuedFwd = (input.isDown('forward') ? 1 : 0) - (input.isDown('back') ? 1 : 0);
+    this.queuedSide = (input.isDown('right') ? 1 : 0) - (input.isDown('left') ? 1 : 0);
+  }
+
+  /** A kept press whose kick can start now. */
+  get wanted(): boolean {
+    return this.queued > 0 && this.canStart;
   }
 
   /** Invoked when a single-player flying knee lands and starts its slow-mo beat. */
+  /** The katana is in hand, so the knee's slow motion is the long one, with time to cut him (Weapons). */
+  bladeInHand: (() => boolean) | null = null;
   onFlyingKneeContact: ((enemy: EnemyInstance, strikeDir: THREE.Vector3, thrownSpeed: number, impactFxTag?: number) => void) | null = null;
 
   /** Connects release/abort listeners to the flying-knee slow-mo beat (used by Knee Flurry). */
@@ -401,6 +466,9 @@ export class Kick {
     if (p.grounded || p.wallRunning || p.hanging || p.pipeClimbing || p.sprung) this.airKickUsed = false;
     this.kneeSince += dt;
     this.axeSince += dt;
+    this.linkSince += dt;
+    if (this.hitSince >= 0) this.hitSince += dt;
+    if (this.queued > 0 && !this.kneeBeat.active) this.queued -= dt;
     // The tracker measures how fast bodies fly, so it runs on world time: in slow-mo they are slow and so is its clock.
     this.flight.tick(this.ctx.time.dt);
     this.tickLater(dt);
@@ -450,6 +518,9 @@ export class Kick {
 
   cancel(): void {
     this.axeSince = this.kneeSince = 9;
+    this.queued = 0;
+    this.chaseT = -1;
+    this.hitSince = -1;
     if (this.mode !== null) {
       this.mode = null;
       this.stompTarget = null;
@@ -482,19 +553,33 @@ export class Kick {
     this.sinceDash = this.sinceVault = this.sinceMantle = 9;
     this.wasDashing = false;
     this.lungeLeft = 0;
+    this.links = 0;
+    this.linkSince = 9;
+    this.linkMan = null;
+    this.linked = false;
     this.flight.clear();
     for (const w of this.later) w.cue = null;
   }
 
   /** Selects and starts the kick for the player's state and keys (plan 1.3, top row wins). */
   start(): KickMove | null {
+    const kept = this.queued > 0;
     const follow = this.followReady();
     if (!this.canStart) return null;
     const c = this.ctx;
     const p = c.player;
+    this.linked = this.chained;
+    if (!this.linked) {
+      this.links = this.lifts = this.chases = this.lastSide = this.linkBonus = 0;
+      this.lastFamily = '';
+      this.linkMan = null;
+    }
     // Save the confirmed link before cancel clears the previous move.
     if (this.mode !== null) this.cancel();
     this.axeSince = this.kneeSince = 9;
+    this.hitSince = this.chaseT = -1;
+    this.chasing = false;
+    this.queued = 0;
     const flat = this.computeFlatForward();
     const right = this.computeFlatRight(flat);
 
@@ -529,8 +614,9 @@ export class Kick {
     this.pressGrounded = p.grounded;
 
     // Read movement intent (directional keys + velocity frame).
-    const fwdIn = (c.input.isDown('forward') ? 1 : 0) - (c.input.isDown('back') ? 1 : 0);
-    const sideIn = (c.input.isDown('right') ? 1 : 0) - (c.input.isDown('left') ? 1 : 0);
+    // A press kept from the last kick goes the way it was pressed.
+    const fwdIn = kept ? this.queuedFwd : (c.input.isDown('forward') ? 1 : 0) - (c.input.isDown('back') ? 1 : 0);
+    const sideIn = kept ? this.queuedSide : (c.input.isDown('right') ? 1 : 0) - (c.input.isDown('left') ? 1 : 0);
     const fwdVel = p.velocity.x * flat.x + p.velocity.z * flat.z;
     const latVel = p.velocity.x * right.x + p.velocity.z * right.z;
     const wantRoundhouse = sideIn !== 0 && (fwdIn <= 0 || Math.abs(latVel) > Math.max(2.5, fwdVel * 1.1));
@@ -542,11 +628,14 @@ export class Kick {
         this.mode = follow;
         this.duration = k.duration;
         // Keep movement input from walking out of the juggle. The back kick releases this plant into a slide.
-        this.lunge(flat.x, flat.z, 0, k.impactAt, 0);
+        if (follow === 'spinningBackKick') this.plantForSpin(flat);
+        else this.lunge(flat.x, flat.z, 0, k.impactAt, 0);
         c.viewmodel.kick?.(follow, k.duration);
         this.cue(follow, 'start');
         return follow;
       }
+      const link = this.beginLink(flat, right, fwdIn, sideIn);
+      if (link) return link;
       if (sideIn !== 0) return this.beginRoundhouse(sideIn > 0 ? 1 : -1, flat, right);
       return this.beginSpartaKick(flat);
     }
@@ -595,6 +684,11 @@ export class Kick {
       return this.beginDiveKick(flat, fwdVel);
     }
 
+    // In a chain, on the ground: the spinning back kick, or running a thrown man down.
+    if (this.linked && !p.crouched) {
+      const link = this.beginLink(flat, right, fwdIn, sideIn);
+      if (link) return link;
+    }
     // 12. On the ground looking down at a floored man: the head stomp.
     if (!execOwnsFinishers) {
       const stomp = this.findStompTarget(STOMP.reach);
@@ -621,6 +715,7 @@ export class Kick {
       if (!this.ledgeReady()) return;
       this.startLedgeClock();
     }
+    if (this.chaseT >= 0 && !this.runDown(dt)) return;
     const previous = this.timer;
     this.timer += dt;
     if (this.mode === 'spinningBackKick' && previous < SPINNING_BACK_KICK.slideAt && this.timer >= SPINNING_BACK_KICK.slideAt) {
@@ -667,9 +762,9 @@ export class Kick {
       this.steerMagnet(this.magnetTarget, Math.max(this.magnetSpeedOf(this.mode), Math.hypot(v.x, v.z)), dt);
       // Chambered air kicks (flying knee & flying side kick) land after their coil/switch: glide in to striking
       // distance by `impactAt` and wait beside him until the strike lands, instead of flying into him while chambered.
-      if ((this.mode === 'flyingKnee' || this.mode === 'flyingSideKick') && this.hitCount === 0) {
+      if ((this.mode === 'flyingKnee' || this.mode === 'flyingSideKick' || this.mode === 'diveKick') && this.hitCount === 0) {
         const stop = Math.max(0.5, LEG_REACH[this.mode] * KICK_CONTACT.arrive);
-        const impact = this.mode === 'flyingKnee' ? FLYING_KNEE.impactAt : FLYING_SIDE_KICK.impactAt;
+        const impact = this.mode === 'flyingKnee' ? FLYING_KNEE.impactAt : this.mode === 'diveKick' ? DIVE_KICK.impactAt : FLYING_SIDE_KICK.impactAt;
         this.holdShort(this.magnetTarget, stop, Math.max(dt, impact - this.timer));
       }
     }
@@ -765,14 +860,149 @@ export class Kick {
   private followReady(): 'axeKick' | 'spinningBackKick' | 'pushOrRoundhouse' | null {
     if (this.kneeSince > GROUND_KNEE.earlyUntil && this.axeSince > AXE_KICK.followUntil) return null;
     const input = this.ctx.input;
-    const fwdIn = (input.isDown('forward') ? 1 : 0) - (input.isDown('back') ? 1 : 0);
-    const sideIn = (input.isDown('right') ? 1 : 0) - (input.isDown('left') ? 1 : 0);
+    const kept = this.queued > 0;
+    const fwdIn = kept ? this.queuedFwd : (input.isDown('forward') ? 1 : 0) - (input.isDown('back') ? 1 : 0);
+    const sideIn = kept ? this.queuedSide : (input.isDown('right') ? 1 : 0) - (input.isDown('left') ? 1 : 0);
     if (this.ctx.player.grounded && sideIn === 0) {
       if (this.axeSince <= AXE_KICK.followUntil && fwdIn > 0) return 'spinningBackKick';
       if (this.kneeSince <= GROUND_KNEE.earlyUntil && fwdIn < 0) return 'axeKick';
     }
     return this.kneeSince >= GROUND_KNEE.earlyFrom && this.kneeSince <= GROUND_KNEE.earlyUntil
       && (sideIn !== 0 || fwdIn >= 0) ? 'pushOrRoundhouse' : null;
+  }
+
+  /**
+   * The kicks only a chain gives, on the ground. W with a man in the lane, from the third link on (`CHAIN.spinFrom`): the
+   * spinning back kick. W or no keys at a man the chain threw out of reach and who is still in the air: run him down. Null: the
+   * ordinary row, with a step at the next man if nobody is in reach.
+   */
+  private beginLink(flat: THREE.Vector3, right: THREE.Vector3, fwdIn: number, sideIn: number): KickMove | null {
+    const p = this.ctx.player;
+    if (!p.grounded || p.sliding) return null;
+    if (sideIn === 0 && fwdIn >= 0) {
+      const S = SPINNING_BACK_KICK;
+      if (fwdIn > 0 && this.links >= CHAIN.spinFrom && this.findLaneTarget(flat, S.reach, 0.86)) {
+        this.mode = 'spinningBackKick';
+        this.duration = S.duration;
+        this.plantForSpin(flat);
+        this.ctx.viewmodel.kick?.('spinningBackKick', S.duration);
+        this.cue('spinningBackKick', 'start');
+        return 'spinningBackKick';
+      }
+      if (this.beginChase(flat)) return 'dashKick';
+      // W steps in by itself (the side kick's homing).
+      if (fwdIn === 0) this.stepToNext(flat, flat, 0, KICK.impactAt, 0.8);
+      return null;
+    }
+    if (sideIn !== 0 && fwdIn <= 0) {
+      const way = this.scratch2.set(right.x * sideIn * 0.75 + flat.x * 0.66, 0, right.z * sideIn * 0.75 + flat.z * 0.66).normalize();
+      this.stepToNext(way, flat, sideIn, ROUNDHOUSE.impactAt, 0.35);
+    }
+    return null;
+  }
+
+  /**
+   * With nobody in reach, a step to the nearest man in `way`'s cone, there by the hit: to where he is ahead of the look `flat`
+   * and a little to the `side` the boot sweeps to, not beside you, where it never goes.
+   */
+  private stepToNext(way: THREE.Vector3, flat: THREE.Vector3, side: number, impactAt: number, minDot: number): void {
+    const S = CHAIN.step2;
+    const p = this.ctx.player;
+    const target = this.findLaneTarget(way, S.reach, minDot);
+    if (!target) return;
+    const at = this.inAir(target) ? this.hips : target.position;
+    if (Math.hypot(at.x - p.position.x, at.z - p.position.z) <= S.stop + 0.4) return;
+    const ahead = side === 0 ? S.stop : S.stop * 0.87;
+    const across = side * S.stop * 0.4;
+    const dx = at.x - flat.x * ahead + flat.z * across - p.position.x;
+    const dz = at.z - flat.z * ahead - flat.x * across - p.position.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.1) return;
+    this.lunge(dx / d, dz / d, Math.min(S.speed, d / impactAt), impactAt, Math.min(this.carry, KICK_RULES.keepSpeed.cap));
+  }
+
+  /** Starts running down the man the chain threw: the legs and the dash kick's clock wait until he is nearly in reach. */
+  private beginChase(flat: THREE.Vector3): boolean {
+    const C = CHAIN.chase;
+    const man = this.linkMan;
+    if (!man || this.chases >= C.perChain || !this.thrown(man)) return false;
+    const c = this.ctx;
+    const p = c.player;
+    const dx = this.hips.x - p.position.x;
+    const dz = this.hips.z - p.position.z;
+    const d = Math.hypot(dx, dz);
+    if (d < C.from || d > C.to || (dx * flat.x + dz * flat.z) / d < C.dot) return false;
+    if (this.blocked(p.eye, this.hips, 0.4)) return false;
+    this.chases++;
+    this.chasing = true;
+    this.mode = 'dashKick';
+    this.duration = DASH_KICK.duration;
+    this.magnetTarget = man;
+    this.floorScale();
+    this.carry = Math.max(this.carry, KICK_RULES.keepSpeed.dashCarryMin);
+    this.chaseT = 0;
+    this.chaseD = d;
+    this.aimDir.set(dx / d, 0, dz / d);
+    this.lunge(this.aimDir.x, this.aimDir.z, C.speed, 0.08, DASH_KICK.missExit);
+    c.audio.play('dash', { volume: 0.9, pitch: 1.12 });
+    c.camera.fovPunch?.(6, 0.3);
+    return true;
+  }
+
+  /**
+   * True when `e` is a live man in flight from a kick and not down yet, however low: a Sparta kick throws a man flat, under the
+   * height the juggle counts from (`inAir`). His hips are left in `this.hips`.
+   */
+  private thrown(e: EnemyInstance): boolean {
+    if (!e.alive || e.isBoss || e.machine) return false;
+    const gore = this.ctx.gore as unknown as GoreGroundQuery & { centerOf?(c: CharacterInstance, out: THREE.Vector3): boolean };
+    const d = gore?.downed?.(e.char) ?? null;
+    if (!d || d.landed !== false || d.standing === true || !gore.centerOf?.(e.char, this.hips)) return false;
+    return this.hips.y - (d.groundY ?? e.position.y) >= CHAIN.chase.low;
+  }
+
+  /** One frame of the chase. True on the frame the kick's own clock starts (he is nearly in reach, or time is up). */
+  private runDown(dt: number): boolean {
+    const C = CHAIN.chase;
+    const c = this.ctx;
+    const p = c.player;
+    const man = this.magnetTarget;
+    this.chaseT += dt;
+    let go = !man?.alive || this.chaseT >= C.most;
+    if (man?.alive) {
+      const at = this.thrown(man) ? this.hips : this.aimPoint(man, this.scratch);
+      const dx = at.x - p.position.x;
+      const dz = at.z - p.position.z;
+      const d = Math.hypot(dx, dz);
+      const closing = clamp(dt > 0 ? (this.chaseD - d) / dt : 0, 0, C.speed);
+      this.chaseD = d;
+      if (d > 1e-3) this.aimDir.set(dx / d, 0, dz / d);
+      if (d <= C.stop + closing * DASH_KICK.impactAt) go = true;
+      this.lunge(this.aimDir.x, this.aimDir.z, d > C.stop ? C.speed : 0, go ? DASH_KICK.impactAt + 0.03 : 0.08, DASH_KICK.missExit);
+    }
+    if (!go) return false;
+    this.chaseT = -1;
+    this.timer = 0;
+    this.cueMask = 0;
+    c.viewmodel.kick?.('dashKick', DASH_KICK.duration);
+    this.aimLegs(man?.alive ? man : null);
+    this.cue('dashKick', 'start');
+    return true;
+  }
+
+  /** The kick in progress landed for the first time: a link of the chain. Returns its name from the second on. */
+  private addLink(move: KickMove, e: EnemyInstance): string | null {
+    this.linkMan = e;
+    this.hitSince = 0;
+    this.linkSince = 0;
+    if (this.ctx.pvp?.active) return null;
+    this.links++;
+    const family = chainFamily(move);
+    if (family !== this.lastFamily) this.linkBonus = Math.min(CHAIN.most, this.linkBonus + CHAIN.step);
+    this.lastFamily = family;
+    if (family === 'roundhouse') this.lastSide = this.kickSide;
+    if (this.links < 2) return null;
+    return CHAIN.names[Math.min(this.links, CHAIN.names.length + 1) - 2]!;
   }
 
   /** A real dash is running (not a kick's lunge), or ended inside the dash kick's window. */
@@ -1010,6 +1240,8 @@ export class Kick {
     this.kickSide = dir;
     this.duration = TORNADO.duration;
     c.viewmodel.kick?.(move, TORNADO.duration);
+    // The boot goes where he is: from the top of a jump his chest is well under head height.
+    this.aimLegs(this.findLaneTarget(flat, TORNADO.reach + 1.5, 0.2));
     // Dramatic aerial spin whip camera roll & yaw snap.
     this.cue(move, 'start');
 
@@ -1431,6 +1663,38 @@ export class Kick {
     this.setFlat(dx, dz, want);
   }
 
+  /** The middle of the man the spinning back kick is for: the one the chain just hit, wherever gore has him, else one in the lane. */
+  private spinTarget(flat: THREE.Vector3): THREE.Vector3 | null {
+    const k = SPINNING_BACK_KICK;
+    const p = this.ctx.player.position;
+    const man = this.linkMan;
+    if (man?.alive) {
+      const gore = this.ctx.gore as unknown as GoreGroundQuery & { centerOf?(c: CharacterInstance, out: THREE.Vector3): boolean };
+      if (!gore?.downed?.(man.char) || !gore.centerOf?.(man.char, this.hips)) this.hips.copy(man.center);
+      const dx = this.hips.x - p.x;
+      const dz = this.hips.z - p.z;
+      const ahead = dx * flat.x + dz * flat.z;
+      if (ahead > -0.3 && ahead < k.slideDistance + k.stopShort && Math.abs(dx * flat.z - dz * flat.x) < 1) return this.hips;
+    }
+    const target = this.findLaneTarget(flat, k.slideDistance + k.stopShort, 0.85);
+    return target ? (this.inAir(target) ? this.hips : target.center) : null;
+  }
+
+  /** The turn of the spinning back kick: planted, or stepped back out of a man too close for the leg (`stopShort`). */
+  private plantForSpin(flat: THREE.Vector3): void {
+    const k = SPINNING_BACK_KICK;
+    const at = this.spinTarget(flat);
+    if (at) {
+      const p = this.ctx.player.position;
+      const near = k.stopShort - ((at.x - p.x) * flat.x + (at.z - p.z) * flat.z);
+      if (near > 0.05) {
+        this.lunge(-flat.x, -flat.z, Math.min(near, k.backStep) / k.slideAt, k.slideAt, 0);
+        return;
+      }
+    }
+    this.lunge(flat.x, flat.z, 0, k.impactAt, 0);
+  }
+
   /** Commit along the look at the end of the turn. Only shorten the step for a body directly in the way. */
   private slideIntoBackKick(): void {
     const k = SPINNING_BACK_KICK;
@@ -1438,16 +1702,16 @@ export class Kick {
     const left = k.impactAt - this.timer;
     if (!p.grounded || left <= 0) return;
     const dir = this.computeFlatForward();
-    const target = this.findLaneTarget(dir, k.slideDistance + k.stopShort, 0.85);
+    const at = this.spinTarget(dir);
     let distance: number = k.slideDistance;
-    if (target) {
-      const at = this.inAir(target) ? this.hips : target.center;
+    if (at) {
       const depth = (at.x - p.position.x) * dir.x + (at.z - p.position.z) * dir.z;
-      distance = clamp(depth - k.stopShort, 0, distance);
+      distance = clamp(depth - k.stopShort, -k.slideDistance, distance);
     }
     // Bound the speed even if a long frame skipped much of the slide.
-    const speed = Math.min(distance / left, k.slideDistance / (k.impactAt - k.slideAt));
-    this.lunge(dir.x, dir.z, speed, left, 0);
+    const speed = Math.min(Math.abs(distance) / left, k.slideDistance / (k.impactAt - k.slideAt));
+    const way = distance < 0 ? -1 : 1;
+    this.lunge(dir.x * way, dir.z * way, speed, left, 0);
   }
 
   /** A lunge on the player's dash state (`kickLunge`), or, on a stand-in player, the velocity set once. */
@@ -2162,7 +2426,10 @@ export class Kick {
     let brokeShield = false;
 
     const n = Math.min(c.enemies.query(eye, spec.reach + 2.5, this.list) || 0, MAX_LIST);
-    const baseDamage = spec.damage * this.scale * extraDamage(this.modifiers.damage, this.modifiers.meleeDamage ?? 1);
+    // In a chain: what the links before it built up. The first link of one is the ordinary kick.
+    const heavyKnee = move === 'flyingKnee' && this.linked;
+    let linkName: string | null = null;
+    const baseDamage = spec.damage * this.scale * (this.linked ? 1 + this.linkBonus : 1) * extraDamage(this.modifiers.damage, this.modifiers.meleeDamage ?? 1);
     const baseForce = spec.force * this.scale;
 
     for (let i = 0; i < n; i++) {
@@ -2172,7 +2439,8 @@ export class Kick {
       const extras = e as unknown as EnemyExtras;
       const radius = this.radiusOf(e);
       // A man knocked into the air is struck at his hips, wherever they are (3.13).
-      const air = !sweep && this.inAir(e);
+      const chased = this.chasing && e === this.magnetTarget && this.thrown(e);
+      const air = chased || (!sweep && this.inAir(e));
       let vTol = spec.vTol;
       if (air) {
         this.contact.copy(this.hips);
@@ -2298,21 +2566,38 @@ export class Kick {
       // The knock-up chain (C14): an air kick on a man in the air juggles him; a grounded Sparta kick or roundhouse launches.
       let damage = baseDamage;
       let force = baseForce;
-      const launch = air && this.pressGrounded && (move === 'kick' || move === 'roundhouseL' || move === 'roundhouseR');
+      const roundhouse = move === 'roundhouseL' || move === 'roundhouseR';
+      // A chained roundhouse from the other side than the last keeps him up; from the same side it sends him.
+      const lift = air && this.linked && roundhouse && this.kickSide !== this.lastSide && this.lifts < CHAIN.lift.perChain;
+      const launch = air && !lift && this.pressGrounded && (move === 'kick' || move === 'roundhouseL' || move === 'roundhouseR');
       if (air) {
-        if (launch) {
+        if (lift) {
+          this.lifts++;
+          damage = Math.max(0.5, Math.min(CHAIN.lift.damage, e.health - 1));
+          force = CHAIN.lift.force;
+          // Back to in front of you, and a little across with the boot.
+          const L = CHAIN.lift;
+          this.strikeDir.set(
+            p.position.x + flat.x * L.ahead - this.hips.x + right.x * this.kickSide * 0.5, 0,
+            p.position.z + flat.z * L.ahead - this.hips.z + right.z * this.kickSide * 0.5,
+          );
+          if (this.strikeDir.lengthSq() < 1e-4) this.strikeDir.copy(right).multiplyScalar(this.kickSide);
+          this.strikeDir.normalize();
+          if (this.juggleCall === null && prevHits === 0) this.juggleCall = 'KEEP HIM UP';
+        } else if (launch) {
           damage *= J.launchDamage;
           force *= J.launchForce;
           if (this.juggleCall === null && prevHits === 0) this.juggleCall = 'LAUNCH';
-        } else if (!this.pressGrounded) {
+        } else if (!this.pressGrounded || chased) {
           damage *= J.airDamage;
           force *= J.airForce;
-          if (this.juggleCall === null && prevHits === 0) this.juggleCall = 'JUGGLE';
+          if (this.juggleCall === null && prevHits === 0) this.juggleCall = chased ? 'RUN DOWN' : 'JUGGLE';
         }
       }
 
-      const o = this.combat.strikeOptions('melee', spec.source);
-      if (air && !this.pressGrounded) o.trick = 'juggle';
+      const o = this.combat.strikeOptions('melee', lift ? LIFT_SOURCE : move === 'flyingKnee' && !heavyKnee ? KNEE_SOLO_SOURCE : spec.source);
+      if (lift) o.trick = undefined;
+      else if (air && (!this.pressGrounded || chased)) o.trick = 'juggle';
       else if (launch) o.trick = 'launch';
       else if (move === 'backKick') o.trick = 'backKick';
       o.force = force;
@@ -2322,27 +2607,30 @@ export class Kick {
 
       const spike = air && move === 'axeKick';
       const hitBone = spike ? HumanoidBone.hips : this.boneIndex(e, spec.boneName, spec.fallbackBone);
-      const flyingKnee = move === 'flyingKnee';
+      const flyingKnee = heavyKnee;
       const kneeFxTag = flyingKnee && prevHits === 0 && this.hitCount === 0 ? (c.fx.beginImpactCapture?.() ?? 0) : 0;
       try {
         const res = this.combat.strike(e, this.contact, this.normal, this.strikeDir, hitBone, spike ? 'abdomen' : spec.region, damage, o);
         this.hitCount++;
         if (res.killed) this.killCount++;
         // The thrown man is watched in flight: a wall splats him, men in his way go down (3.11, 3.12).
-        this.flight.watch(e, move);
+        this.flight.watch(e, move === 'flyingKnee' && !heavyKnee ? 'flyingSideKick' : lift ? 'groundKnee' : move);
         // A really hard kick that reached him: the impact burst at the contact, along the throw, on every screen (kickBurst.ts).
         // The flying knee starts its slow-mo beat first so `kickBurst`'s air ring and `kneeBoom` both run on real time
         // while the world freezes at 0.01x on this very frame.
         if (flyingKnee && prevHits === 0 && this.hitCount === 1) {
           c.render.post.exposurePulse?.(0.4, 0.02, 0.03, 0.09, 0xd8ecff, 0.05);
-          if (this.kneeBeat.onContact()) {
+          // The long hold is for the katana in hand: F cuts him in it. With a gun, a quick one and he is gone.
+          const cut = !e.isBoss && this.bladeInHand?.() === true;
+          if (this.kneeBeat.onContact(cut ? KNEE_HOLD_S : KNEE_QUICK_HOLD_S)) {
             const thrown = kickThrowSpeed(spec.source, force);
             this.onFlyingKneeContact?.(e, this.strikeDir, thrown, kneeFxTag);
           }
         }
         if (!res.blocked || res.armour === 'broken') {
-          const thrown = kickThrowSpeed(spec.source, force);
-          if (kickBursts(move, thrown)) this.show.kickBurst(this.contact, this.strikeDir, thrown, move);
+          const solo = move === 'flyingKnee' && !heavyKnee;
+          const thrown = lift ? 9 : kickThrowSpeed(solo ? KNEE_SOLO_SOURCE : spec.source, force);
+          if (lift || kickBursts(move, thrown)) this.show.kickBurst(this.contact, this.strikeDir, thrown, solo ? 'dashKick' : move);
         } else if (flyingKnee) {
           c.fx.kneeBoom?.(this.contact);
         }
@@ -2351,7 +2639,9 @@ export class Kick {
         if (!this.bounced) this.onFirstEnemyContact(move, flat);
         // A landed kick (it damaged him): the moves come back and a jump springs off him.
         if (!res.blocked || res.armour === 'broken' || res.dealt > 0) {
-          this.landedOnce(true);
+          // A man popped straight up: a jump goes up after him, not off him and past.
+          this.landedOnce(!lift && move !== 'groundKnee');
+          if (this.hitSince < 0) linkName = this.addLink(move, e);
           if (move === 'axeKick' && this.axeSince > AXE_KICK.followUntil) this.axeSince = 0;
           if (move === 'groundKnee' && this.kneeSince > GROUND_KNEE.earlyUntil) this.kneeSince = 0;
         }
@@ -2407,7 +2697,11 @@ export class Kick {
       this.cue(move, 'hit');
       c.viewmodel.kickHit?.(1);
       const call = this.juggleCall ?? spec.callout;
-      if (!brokeShield && call) c.hud.callout?.(call);
+      if (linkName) {
+        c.hud.callout?.(call ? `${call} · ${linkName}` : linkName, 'gold');
+        // Each link rings a little higher than the last.
+        c.audio.play('kick_hit', { volume: 0.55, pitch: 1.1 + 0.09 * Math.min(6, this.links), pitchJitter: 0 });
+      } else if (!brokeShield && call) c.hud.callout?.(call);
     }
     if (kills > 0 && !this.killCued) {
       this.killCued = true;
@@ -2415,7 +2709,9 @@ export class Kick {
       confirmKickKill(c);
     }
     if (!this.kneeBeat.active) {
-      this.combat.feel.stop(kills > 0 ? spec.killStop : brokeShield ? 0.07 : spec.hitStop, true);
+      const grow = linkName ? 1 + 0.08 * Math.min(4, this.links - 1) : 1;
+      const K = move === 'flyingKnee' && !heavyKnee ? FLYING_KNEE.solo : spec;
+      this.combat.feel.stop((kills > 0 ? K.killStop : brokeShield ? 0.07 : K.hitStop) * grow, true);
     }
     c.hud.hitMarker(kills > 0 ? 'kill' : brokeShield ? 'armorBroken' : 'body');
   }
@@ -2503,6 +2799,10 @@ export class Kick {
    * what was struck (a machine, a shield, a wall) are played by the strike code, not here.
    */
   private cue(move: KickMove, event: 'start' | 'tick' | 'hit' | 'kill' | 'miss'): void {
+    if (event === 'start') {
+      const cam = KICK_CAMS[move];
+      if (cam) this.ctx.camera.path?.(cam);
+    }
     const cues = KICK_DEFS[move].cues;
     for (let i = 0; i < cues.length; i++) {
       const q = cues[i]!;
