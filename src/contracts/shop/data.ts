@@ -224,7 +224,7 @@ const WEAPON_CATALOGUE: Readonly<Partial<Record<WeaponId, Ware>>> = {
   },
   auger: {
     price: 2600, wave: 8,
-    lore: 'An anti-tank rifle from a war the Council did not attend. It weighs as much as a clerk and files fewer complaints. Whatever the round passes through is forwarded, in pieces, to whoever is standing behind it.',
+    lore: 'An anti-tank rifle from a war the Council did not attend. It weighs as much as a clerk and files fewer complaints. Each shell enters the premises first and goes off second, in accordance with the order of business.',
   },
   sabot: {
     price: 1800, wave: 6,
@@ -1321,6 +1321,50 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   augerScab: {
     price: 1800, wave: 11,
     lore: 'A soft nose that flattens on arrival. The round stays on your side of the wall. The wall does not. Occupants are advised that cover is now a delivery method.',
+  },
+  augerDirector: {
+    price: 1100, wave: 10,
+    lore: 'Glass that lights up everyone the next shell will involve. Those not lit are asked to stand closer together.',
+  },
+  augerHeavy: {
+    price: 2200, wave: 13,
+    lore: 'Less shell, more charge. It no longer passes through anything. Nothing it meets is left to be passed through.',
+  },
+  augerNear: {
+    price: 1900, wave: 12,
+    lore: 'A fuze that accepts near enough. The first shell in Council service to grade on a curve. Cover has been notified, and is upset.',
+  },
+  augerFire: {
+    price: 1700, wave: 11,
+    lore: 'The charge is thermite. It continues to make its point after the shell has finished. Occupants may leave by any exit that is not on fire.',
+  },
+  augerLate: {
+    price: 2000, wave: 14,
+    lore: 'The shell arrives on time and goes off one second late. During that second the recipient is Council property and should be kept away from friends.',
+  },
+  augerBrake: {
+    price: 1200, wave: 10,
+    lore: 'Taken from a tank, which did not object. It turns the kick sideways, into anyone standing beside you who should not be. Fires a quarter faster.',
+  },
+  augerLong: {
+    price: 1500, wave: 12,
+    lore: 'Another foot of barrel, on the principle that the shell should be given time to think about what it is about to do.',
+  },
+  augerShort: {
+    price: 1300, wave: 11,
+    lore: 'The barrel, less most of the barrel. Quick to the shoulder. The recoil is now a means of transport, for which a travel allowance is not payable.',
+  },
+  augerTray: {
+    price: 1500, wave: 13,
+    lore: 'A second deck under the first. When the top one is empty the lower one comes up and carries on, which is more than can be said for the department.',
+  },
+  augerMotor: {
+    price: 2400, wave: 15,
+    lore: 'An electric motor on the cocking gear. The rifle now fires for as long as you hold the trigger. The manufacturer described this as a misunderstanding.',
+  },
+  augerShield: {
+    price: 1600, wave: 12,
+    lore: 'Two sheets of armour with a slot to look through, as fitted to larger guns and smaller men. Stops most of what comes from the front. The back remains your own affair.',
   },
   augerCrank: {
     price: 600, wave: 9,

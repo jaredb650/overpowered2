@@ -157,13 +157,14 @@ const FULL_POWER = new Set<string>([
 
 /** 12 mm and up. The Awl's .50 conversion and the Trommel's 12 mm barrels count as '50cal' (`WeaponDef.bigBore`). */
 const HEAVY_MGS = new Set<string>([
-  'piledriver', 'auger', 'hmg', '50cal', 'heavy_mg',
+  'piledriver', 'hmg', '50cal', 'heavy_mg',
   'frame_rotary', 'frame_rotary_airburst', 'frame_flak',
   'jackal_hmg', 'jackal_auto_turret', 'bastion_vulcan', 'kestrel_hmg', 'aegis_hmg',
 ]);
 
 const AUTOCANNONS = new Set<string>([
-  'autocannon', 'lance', 'ac130_25mm', 'warthog_gau8', 'warthog_cannon',
+  // The Auger's 20 mm shells go off in what they hit: brick comes down, poured concrete does not.
+  'autocannon', 'auger', 'lance', 'ac130_25mm', 'warthog_gau8', 'warthog_cannon',
   'chopper_cannon', 'viper_lance', 'viper_lance_blast', 'viper_overcharge',
   'harrier_cannon', 'raptor_cannon', 'hornet_cannon', 'kestrel_cannon',
   'bastion_cannon',

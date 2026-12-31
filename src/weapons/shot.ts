@@ -39,6 +39,7 @@ export function fillShot(s: ShotSpec, def: WeaponDef, damage: number, m: WeaponM
   s.impactCaliber = impactCaliber(def);
   s.spall = def.spall;
   s.spallSeed = 0;
+  s.he = def.he;
   s.force = def.force;
   s.ragdollTorque = def.ragdollTorque;
   s.severMult = severPower(m, def.canSever ? def.severMult : 0);

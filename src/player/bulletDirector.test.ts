@@ -614,6 +614,30 @@ describe('through a wall', () => {
     expect(decals.replayMarks).toHaveBeenLastCalledWith(10);
   });
 
+  it('sets a shell off where it comes out of the wall, and only there', () => {
+    const { events, director, clear, film, fx, decals } = wallSetup();
+    const blast = vi.fn();
+    Object.assign(film, { blast });
+    director.beginVolley(WEAPONS.smg, from);
+    director.ray(dir);
+    director.wallHit('smg');
+    director.wallPass(at(6), normal, at(6.5), away, 'concrete', 1);
+    director.wallDone();
+    decals.markSequence++;
+    director.beforeHit(enemy, through.damage);
+    events.emit('enemy:killed', through);
+    director.wallBlast(at(12), 0.9);
+    expect(fx.beginWallCapture).toHaveBeenCalledTimes(1);
+    director.wallBlast(at(6.5), 0.9);
+    director.wallDone();
+    // Its fire belongs to the same wall, so the replay takes it back too.
+    expect(fx.beginWallCapture).toHaveBeenLastCalledWith(1);
+    director.endVolley();
+    clear();
+    expect(blast).toHaveBeenCalledOnce();
+    expect(blast.mock.calls[0][1].z).toBe(-6.5);
+  });
+
   it('stays in first person for two walls, and for a fragment that left the line of the shot', () => {
     const two = wallSetup();
     two.shoot([4, 8]);

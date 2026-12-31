@@ -700,3 +700,7 @@ Everything goes into the fixed rings; nothing is allocated. Co-op: watchers re-r
 look in `weapons/watch.ts`), so a call made where that ray stops on the world is drawn on every screen with nothing sent. Gallery:
 `/?sandbox=fx&effect=slug-concrete` (also `slugwall-*`, with `heavy-*`, `buck-*` and `grenade-floor` beside it to compare).
 Test: `fx/recipes/slugImpact.test.ts`.
+
+## The bullet camera's own set
+
+`src/fx/film.ts` (`fx.film`, built the first time a round is followed through a wall) holds a second set of the chip, smoke, streak, flash and glass layers whose `uTime` is the replay's film time (`filmClock`: near full speed as a burst opens, then 0.3). Its core is the real `FxCore` with those layers, a birth time booked ahead, and a world that ignores marks, so the ordinary recipes (`impact`, `glassBreak`) draw into it unchanged. The bullet director adds its group to the scene only for the borrowed draw. `beginWallCapture`, `endWallCapture` and `dropWallCapture` tag and remove what the live shot threw off the wall. See `player.md`, "Bullet camera".

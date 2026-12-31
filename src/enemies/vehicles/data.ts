@@ -435,9 +435,9 @@ export const SENTRY_ON_AIR = 0.5;
  */
 export const SABOT_ON_ARMOUR = 0.1;
 /**
- * The AUGER's 20 mm anti-tank round goes through armour anywhere on it, for a share of its vehicle hit (650 base, 800 Tungsten):
- * 8 base (7 Tungsten) to kill a tank on the hull, 2 for a track, 5 (4 Tungsten) on the engine; 5 (4 Tungsten) on an attack
- * helicopter's body, 3 on the cockpit, 2 on the tail, and weak points via `WeakZone.sabot`. Exit spall (`'auger_spall'`) bounces.
+ * The AUGER's 20 mm anti-tank round goes through armour anywhere on it, for a share of its vehicle hit (1000 base, 1600 Tungsten):
+ * 5 base (4 Tungsten) to kill a tank on the hull, 2 for a track, 3 (2 Tungsten) on the engine; 4 (2 Tungsten) on an attack
+ * helicopter's body, 2 on the cockpit, 1 on the tail, and weak points via `WeakZone.sabot`. Exit spall (`'auger_spall'`) bounces.
  */
 export const AUGER_ON_ARMOUR = 0.2;
 /** Parts of a chopper that SKIN_BULLETS can reach. */

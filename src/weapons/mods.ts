@@ -13,7 +13,7 @@ import { QUIVER_MODS, quiverResolved, type QuiverFit } from './quiverMods';
 import { LANCE_MODS, type LanceFit } from './lanceMods';
 import { CHARGES } from './chargeData';
 import { SLUG, pumpCues } from './mattock';
-import { AUGER_BRACE, AUGER_SCAB_SPALL, AUGER_TUNGSTEN_SPALL } from './auger';
+import { AUGER_BRACE, AUGER_GUARD, AUGER_HE, AUGER_PARTS, AUGER_SCAB_SPALL, AUGER_SWEEP, AUGER_TUNGSTEN_SPALL } from './auger';
 import { SPRIG } from './sprig';
 import { SABOT_BRACE, SABOT_BRACE_RATE, SABOT_COIL, SABOT_FINS, SABOT_MAG, SABOT_RELEASE, SABOT_ZOOMS } from './sabot';
 
@@ -25,7 +25,7 @@ export interface ModDef {
   /** What it changes in the gun's row. */
   patch: Partial<WeaponDef>;
   /** A gun takes one of each: an optic, and a kind of round. Fitting one takes off any other of its slot on the same gun. */
-  slot?: 'sight' | 'handle' | 'chamber' | 'ammo' | 'mag' | 'barrel' | 'length' | 'trigger' | 'choke' | 'hammer' | 'grip' | 'loader' | 'muzzle' | 'motor' | 'bus' | 'helix' | 'capacitor' | 'ball' | 'stock' | 'furniture' | 'forend';
+  slot?: 'sight' | 'handle' | 'chamber' | 'ammo' | 'mag' | 'barrel' | 'length' | 'trigger' | 'choke' | 'hammer' | 'grip' | 'loader' | 'muzzle' | 'motor' | 'bus' | 'helix' | 'capacitor' | 'ball' | 'stock' | 'furniture' | 'forend' | 'shield';
   /** What it changes worked out from the row as every fitted mod's `patch` left it: a mod that stacks with another on the same part. */
   adjust?: (def: WeaponDef) => Partial<WeaponDef>;
   /**
@@ -264,6 +264,11 @@ const shield = (gun: (typeof SHIELD_GUNS)[number]): ModDef => ({
  */
 function kilnMod(id: ModId, name: string, slot: NonNullable<ModDef['slot']>, part: KilnFit, patch: Partial<WeaponDef> = {}): ModDef {
   return { id, weapon: 'kiln', name, slot, patch, adjust: d => ({ kiln: { ...d.kiln, ...part } }) };
+}
+
+/** The AUGER's rate, on its legs or off them, times `k`. */
+function augerRate(d: WeaponDef, k: number): Partial<WeaponDef> {
+  return { interval: d.interval * k, ...(d.brace ? { brace: { ...d.brace, interval: d.brace.interval * k } } : {}) };
 }
 
 /**
@@ -1063,14 +1068,49 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   augerBipod: { id: 'augerBipod', weapon: 'auger', name: 'Bipod spades', slot: 'forend', patch: { brace: AUGER_BRACE } },
   augerTungsten: {
     id: 'augerTungsten', weapon: 'auger', name: 'Tungsten core', slot: 'ammo',
-    // Toward the Sabot: twice the wall, six bodies, half the fragments, a clean 5 cm bore (gore/openings.ts, told by force).
-    patch: { penetration: 2.4, bodyCost: 0.4, bossDamage: 800, damage: 400, force: 200, tracer: 'sabot', spall: AUGER_TUNGSTEN_SPALL },
+    // The tank round: no charge in it. Everything goes into the hole: 1600 on armour, twice the wall, six bodies, half the fragments, a
+    // clean 5 cm bore (gore/openings.ts, told by force).
+    patch: { he: undefined, penetration: 2.4, bodyCost: 0.4, bossDamage: 1600, damage: 1000, force: 200, tracer: 'sabot', spall: AUGER_TUNGSTEN_SPALL },
   },
-  // Toward the blunt end: through nothing, but the far face of a wall up to 0.6 m that stops it bursts off in a wide spray.
+  // Through nothing: it goes off on the face of the wall, and the far face of one up to 0.6 m bursts off in a wide spray.
   augerScab: {
     id: 'augerScab', weapon: 'auger', name: 'Scab rounds', slot: 'ammo',
-    patch: { penetration: 0, force: 380, gib: 0.25, spall: AUGER_SCAB_SPALL },
+    patch: { he: AUGER_HE.scab, penetration: 0, force: 380, gib: 0.25, spall: AUGER_SCAB_SPALL },
   },
+  // Four more shells: a bigger charge that stops where it lands, a proximity fuze, burning metal, and one that takes its time.
+  augerHeavy: { id: 'augerHeavy', weapon: 'auger', name: 'Heavy charge', slot: 'ammo', patch: { he: AUGER_HE.heavy, damage: AUGER_PARTS.heavy.damage, penetration: 0, gib: 0.5 } },
+  augerNear: { id: 'augerNear', weapon: 'auger', name: 'Proximity fuze', slot: 'ammo', patch: { he: AUGER_HE.near } },
+  augerFire: { id: 'augerFire', weapon: 'auger', name: 'Thermite shells', slot: 'ammo', patch: { he: AUGER_HE.fire } },
+  augerLate: { id: 'augerLate', weapon: 'auger', name: 'Overdue shells', slot: 'ammo', patch: {
+    he: AUGER_HE.late, damage: AUGER_PARTS.late.damage, force: AUGER_PARTS.late.force, severMult: AUGER_PARTS.late.sever, headshotMult: AUGER_PARTS.late.head, penetration: 0,
+  } },
+  // Glass that lights whoever the next blast would take, at four power.
+  augerDirector: {
+    id: 'augerDirector', weapon: 'auger', name: 'Fuze director', slot: 'sight',
+    patch: { ads: undefined, scope: true, scopeFov: 2 * Math.atan(1 / 4) * 180 / Math.PI, director: true },
+  },
+  augerBrake: { id: 'augerBrake', weapon: 'auger', name: 'Tank brake', slot: 'muzzle', patch: { sweep: AUGER_SWEEP }, adjust: d => augerRate(d, AUGER_PARTS.brake.interval) },
+  augerLong: {
+    id: 'augerLong', weapon: 'auger', name: 'Long barrel', slot: 'barrel', patch: {},
+    adjust: d => ({
+      ...augerRate(d, AUGER_PARTS.long.interval), damage: d.damage * AUGER_PARTS.long.damage, bossDamage: d.bossDamage! * AUGER_PARTS.long.damage,
+      ...(d.penetration > 0 ? { penetration: d.penetration + AUGER_PARTS.long.wall } : {}), drawTime: d.drawTime * AUGER_PARTS.long.draw,
+    }),
+  },
+  // Half a barrel: quick to the hand and the eye, and it kicks its shooter across the room.
+  augerShort: {
+    id: 'augerShort', weapon: 'auger', name: 'Cut-down barrel', slot: 'barrel', patch: { shove: AUGER_PARTS.short.shove },
+    adjust: d => ({
+      damage: d.damage * AUGER_PARTS.short.damage, bossDamage: d.bossDamage! * AUGER_PARTS.short.damage, drawTime: d.drawTime * AUGER_PARTS.short.draw,
+      reloadTime: d.reloadTime * AUGER_PARTS.short.reload, ...(d.ads ? { ads: { ...d.ads, time: d.ads.time * AUGER_PARTS.short.ads } } : {}),
+    }),
+  },
+  augerTray: {
+    id: 'augerTray', weapon: 'auger', name: 'Two-deck tray', slot: 'mag', patch: { magSize: AUGER_PARTS.tray.size },
+    adjust: d => ({ reloadTime: d.reloadTime * AUGER_PARTS.tray.reload }),
+  },
+  augerMotor: { id: 'augerMotor', weapon: 'auger', name: 'Motor drive', slot: 'trigger', patch: { mode: 'auto' }, adjust: d => augerRate(d, AUGER_PARTS.motor.interval) },
+  augerShield: { id: 'augerShield', weapon: 'auger', name: 'Gun shield', slot: 'shield', patch: { guard: AUGER_GUARD, carrySpeed: AUGER_PARTS.shield.carry } },
   augerCrank: {
     id: 'augerCrank', weapon: 'auger', name: 'Geared crank', slot: 'loader', patch: {},
     adjust: d => ({
@@ -1309,7 +1349,8 @@ export const MOD_ORDER: readonly ModId[] = [
   'billhookDot', 'billhookTube', 'billhookSlug',
   'mattockDot', 'mattockSlug', 'mattockRubber', 'mattockFlash', 'mattockSawn', 'mattockLong', 'mattockTube', 'mattockBrake', 'mattockDuckbill', 'mattockPound',
   'mattockGrease', 'mattockWalnut', 'mattockRibbed', 'mattockSlick',
-  'augerScope', 'augerBipod', 'augerTungsten', 'augerScab', 'augerCrank', 'gaffScope',
+  'augerScope', 'augerBipod', 'augerTungsten', 'augerScab', 'augerCrank',
+  'augerDirector', 'augerHeavy', 'augerNear', 'augerFire', 'augerLate', 'augerBrake', 'augerLong', 'augerShort', 'augerTray', 'augerMotor', 'augerShield', 'gaffScope',
   'judgeHammer', 'judgeGrip', 'judgeLong', 'judgeComp',
   'rocketTube', 'rocketWp', 'rocketThermo', 'rocketTandem', 'rocketAirburst', 'rocketTwin', 'rocketBunker', 'rocketBooster', 'rocketTripwire', 'rocketSiege',
   'satchelDemo', 'satchelMine', 'satchelClaymore', 'satchelShaped', 'satchelTankMine', 'satchelIed', 'mglLong', 'mglTrigger', 'howitzerCluster',

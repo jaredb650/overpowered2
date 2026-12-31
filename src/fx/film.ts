@@ -6,10 +6,11 @@ import { ImpactHistory } from './impactHistory';
 import { ChipLayer, type ChipShape } from './layers/chips';
 import { FlashLayer } from './layers/flashes';
 import { GlassLayer } from './layers/glass';
-import type { Rgb } from './layers/shared';
+import { hot, type Rgb } from './layers/shared';
 import { SmokeLayer, SmokeMode } from './layers/smoke';
 import { StreakLayer } from './layers/streaks';
-import { tangents } from './recipes/bursts';
+import { FIRE, SPARK } from './palette';
+import { sparkCone, tangents } from './recipes/bursts';
 import { glassBreak } from './recipes/glass';
 import { impact, SURFACES } from './recipes/impacts';
 
@@ -27,7 +28,8 @@ export function filmClock(t: number, marks: readonly number[]): number {
 
 /** Dust a metre from the lens: turbulent and thin, where the game's own puffs are drawn to read across a room. */
 class FilmSmoke extends SmokeLayer {
-  override begin(color: Rgb, alpha: number, birth: number, life: number, size0: number, size1: number, drag: number, buoyancy: number, soft: number, _mode: SmokeMode): this {
+  override begin(color: Rgb, alpha: number, birth: number, life: number, size0: number, size1: number, drag: number, buoyancy: number, soft: number, mode: SmokeMode): this {
+    if (mode !== SmokeMode.Lit) return super.begin(color, alpha, birth, life, size0, size1, drag, buoyancy, soft, mode);
     return super.begin(color, alpha * 0.78, birth, life, size0, size1, drag, buoyancy, soft, SmokeMode.Soot);
   }
 }
@@ -45,6 +47,9 @@ class FilmChips extends ChipLayer {
     if (Math.hypot(dx - vx * u, dy - vy * u, dz - vz * u) > MISS) super.add(x, y, z, vx, vy, vz, size, sx, sy, sz);
   }
 }
+
+const BLAST_SMOKE = hot(0x4a4540, 0.9);
+const BLAST_STAR = hot(0xffd9a0, 7);
 
 const _t = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -102,6 +107,30 @@ export class FilmFx {
     const size = clamp(scale, 0.45, 1.25);
     impact(this.core, position, normal, surface, size * (face === 'exit' ? 0.8 : 0.6), face);
     if (face === 'exit') this.breakOut(position, normal, way, surface, Math.sqrt(size));
+  }
+
+  /** A shell's charge, going off on the far face: a lick of fire out of the hole, a shower, and dark smoke after it. */
+  blast(at: number, p: THREE.Vector3, normal: THREE.Vector3, scale: number): void {
+    this.birth = filmClock(at, this.marks);
+    const { smoke, flashes } = this.core;
+    tangents(normal, _t, _b);
+    const { x, y, z } = _way.copy(p).addScaledVector(normal, 0.06);
+    const throwOut = (v: number, wide: number, spin: number): void => {
+      const a = rand(0, 6.2832), c = Math.cos(a) * wide, s = Math.sin(a) * wide;
+      smoke.add(x, y, z, (normal.x + _t.x * c + _b.x * s) * v, (normal.y + _t.y * c + _b.y * s) * v, (normal.z + _t.z * c + _b.z * s) * v, spin);
+    };
+    for (let i = 0; i < 7; i++) {
+      const end = scale * rand(0.5, 0.85);
+      smoke.begin(BLAST_SMOKE, 0.75, this.birth + 0.03 + i * 0.006, rand(0.6, 1), end * 0.3, end, 6, 0.8, 0.5, SmokeMode.Soot);
+      throwOut(rand(2.5, 6) * scale, rand(0.2, 1), rand(-1, 1));
+    }
+    for (let i = 0; i < 9; i++) {
+      const end = scale * rand(0.3, 0.62);
+      smoke.begin(i % 3 ? FIRE.orange : FIRE.yellow, 1, this.birth + i * 0.002, rand(0.13, 0.24), end * 0.35, end, 7, 0.6, 0.3, SmokeMode.Fire);
+      throwOut(rand(2, 7) * scale, rand(0, 0.9), rand(-2, 2));
+    }
+    flashes.star(x, y, z, BLAST_STAR, 0.42 * scale, this.birth, 0.035, 4, 0.25, 0.7, 0.5, 8);
+    sparkCone(this.core, x, y, z, normal.x, normal.y, normal.z, SPARK.amber, Math.round(34 * scale), this.core.floorAt(x, y, z), 12, 0.7, 0.008, 0.5);
   }
 
   /** The pane the shot with this capture tag broke, if it broke one, goes at film time `at`. */

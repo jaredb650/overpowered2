@@ -279,6 +279,15 @@ describe('a wall on the way', () => {
     for (const id of ids()) expect(lookup(id), id).toBeTruthy();
   });
 
+  it('hears a charge go off as the shell comes out', () => {
+    const { sound, ids, hit } = setup('flesh', 'through');
+    sound.advance(0.59, cut, contact, hit, false, wall, 'concrete', 0.9);
+    expect(ids()).not.toContain('auger_impact_concrete');
+    sound.advance(0.61, cut, contact, hit, false, wall, 'concrete', 0.9);
+    expect(ids()).toContain('auger_impact_concrete');
+    expect(lookup('auger_impact_concrete')).toBeTruthy();
+  });
+
   it('says nothing of the wall when a press jumps past it', () => {
     const { sound, ids, hit } = setup('flesh', 'through');
     sound.advance(0.1, cut, contact, hit, false, wall, 'concrete');

@@ -28,7 +28,7 @@ describe('the AUGER row', () => {
     expect(row.interval).toBe(0.7);
     expect(row.magSize).toBe(10);
     expect(row.reloadTime).toBe(2.6);
-    expect(row.damage).toBe(450);
+    expect(row.damage).toBe(800);
     expect(row.spread).toBe(0);
     expect(row.pellets).toBe(1);
     expect(row.round).toBeUndefined();
@@ -122,7 +122,7 @@ describe('the AUGER round', () => {
     r.run(0.05);
   };
 
-  it('spends 1.2 m of budget, a body costing 0.5: two bodies pass, the third stops it, at 450, 366 and 281', () => {
+  it('spends 1.2 m of budget, a body costing 0.5: two bodies pass, the third stops it, at 800, 650 and 500', () => {
     const b = loadBudget(makeBudget(), row.penetration, row.bodyCost);
     const kept = [damageKept(b)];
     expect(passBody(b, false)).toBe(true);
@@ -130,16 +130,16 @@ describe('the AUGER round', () => {
     expect(passBody(b, false)).toBe(true);
     kept.push(damageKept(b));
     expect(passBody(b, false)).toBe(false);
-    expect(kept.map(k => Math.round(450 * k))).toEqual([450, 366, 281]);
+    expect(kept.map(k => Math.round(800 * k))).toEqual([800, 650, 500]);
     expect(PENETRATION.keep).toBe(0.55);
   });
 
-  it('strikes exactly three of a file of five, 450 / 366 / 281, and the fourth and fifth not', () => {
+  it('strikes exactly three of a file of five, 800 / 650 / 500, and the fourth and fifth not', () => {
     expect(r.weapons.current).toBe('auger');
     const line = [-10, -12, -14, -16, -18].map(z => r.enemies.add(0, z));
     pull();
     expect(line.map(d => d.hits.filter(h => h.type === 'bullet').length)).toEqual([1, 1, 1, 0, 0]);
-    expect(line.slice(0, 3).map(d => Math.round(d.hits.find(h => h.type === 'bullet')!.amount))).toEqual([450, 366, 281]);
+    expect(line.slice(0, 3).map(d => Math.round(d.hits.find(h => h.type === 'bullet')!.amount))).toEqual([800, 650, 500]);
   });
 
   it('goes through 1.1 m of concrete and not 1.3 (its budget is 1.2)', () => {
@@ -164,14 +164,14 @@ describe('the AUGER round', () => {
     pull();
     const hit = plated.hits.find(h => h.type === 'bullet')!;
     expect(hit.pierces).toBe(true);
-    expect(hit.amount).toBe(450);
+    expect(hit.amount).toBe(800);
   });
 
-  it('puts 650 into a boss or a vehicle a round', () => {
+  it('puts 1000 into a boss or a vehicle a round', () => {
     const shot = fillShot({ damage: 0, source: '', team: 'player' }, row, row.damage, r.weapons.modifiers, new THREE.Vector3());
-    expect(shot.bossDamage).toBe(650);
-    expect(bossHit(true, shot.damage, shot.bossDamage)).toBe(650);
-    expect(bossHit(false, shot.damage, shot.bossDamage)).toBe(450);
+    expect(shot.bossDamage).toBe(1000);
+    expect(bossHit(true, shot.damage, shot.bossDamage)).toBe(1000);
+    expect(bossHit(false, shot.damage, shot.bossDamage)).toBe(800);
     expect(shot.armorPiercing).toBe(true);
   });
 
@@ -187,7 +187,7 @@ describe('the AUGER round', () => {
 });
 
 describe('the AUGER on a body', () => {
-  it('takes off any limb it strikes: 450 x 8 is far past the biggest limb pool of any man', () => {
+  it('takes off any limb it strikes: 800 x 8 is far past the biggest limb pool of any man', () => {
     expect(row.severMult).toBe(8);
     expect(row.canSever).toBe(true);
     // The joint pools: health x limbFrac x 2.56 at most (a thigh), worn at 0.7 at least.
@@ -411,6 +411,7 @@ describe('the AUGER fragments', () => {
         calls.push({ amount, source });
         return true;
       },
+      blast: () => {},
     };
     (r.enemies as unknown as { vehicles: typeof vehicles }).vehicles = vehicles;
     // Enemy in front of a vehicle box so the round exits him (throwing body spall) before stopping on the vehicle.

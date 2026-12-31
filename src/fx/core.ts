@@ -525,7 +525,7 @@ export class FxCore {
 
   private walled?: InstanceRing[];
   private wallRings(): InstanceRing[] {
-    return this.walled ??= [this.smoke.ring, this.puffs.ring, this.streaks.ring, this.flashes.ring, this.glass.ring, ...Object.values(this.chips.rings)];
+    return this.walled ??= [this.smoke.ring, this.puffs.ring, this.streaks.ring, this.flashes.ring, this.glass.ring, this.shock.ring, this.heavySmoke.ring, ...Object.values(this.chips.rings)];
   }
 
   /** Smoothly fades out real-time impact shock rings and refraction hoops tagged with `tag` over `fadeDuration` seconds. */

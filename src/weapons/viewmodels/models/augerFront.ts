@@ -87,6 +87,35 @@ function brake(m: Mesher): void {
   m.at([0, 0.0208, -0.0080], [-Math.PI / 2, 0, 0], () => m.cyl(0.0034, 0.0030, 6, 0.0007));
 }
 
+/** How far the brakes move for the long barrel and the cut-down one. */
+export const LONG_SHIFT = -0.3000;
+export const SHORT_SHIFT = 0.3700;
+export const BIG_BRAKE_LEN = 0.2100;
+
+/** The tank brake (mod `augerBrake`): a slab as wide as a hand, three deep chambers swept back at the shooter, bolted through. */
+function tankBrake(m: Mesher): void {
+  const half = 0.0600, tall = 0.0500, n = 3, pitch = 0.0500;
+  m.use(OXIDE);
+  m.lathe([[0.0120, 0.0120, 0], [0.0215, 0.0090], [0.0235, 0.0040], [0.0235, -0.0200], [0.0120, -0.0260, 0]], 26, { chamfer: 0.0012 });
+  m.at([0, 0, -0.0060], null, () => knurl(m, 0.0242, 0.0150, OXIDE_DEEP, 24, 0.0011));
+  // Each wall between two chambers: thick at the bore, swept back and out to a thin lip, bright where the gas scours it.
+  for (let i = 0; i <= n; i++) {
+    const z = -0.0260 - i * pitch, w = half * (1 - i * 0.05);
+    m.use(OXIDE);
+    m.mirror(() => m.top(poly([[0.0108, z + 0.0040], [w - 0.0040, z + 0.0230, 0.002], [w, z + 0.0150, 0.003], [0.0300, z - 0.0070, 0.006], [0.0108, z - 0.0110]], 0.0015, 3), tall - 0.0080, { bevel: 0.0012 }));
+    m.use(STEEL_RAW);
+    m.mirror(() => m.at([w - 0.0008, 0, z + 0.0186], [0, 0.5, 0], () => m.box(0.0030, tall - 0.0120, 0.0070, 0.0008)));
+  }
+  const back = -0.0080, front = -BIG_BRAKE_LEN;
+  const lid = poly([[-0.0260, back], [-half * 0.96, back + 0.0040, 0.004], [-half, -0.0300, 0.004], [-half * 0.86, front + 0.0200, 0.006], [-0.0280, front, 0.005], [0.0280, front, 0.005], [half * 0.86, front + 0.0200, 0.006], [half, -0.0300, 0.004], [half * 0.96, back + 0.0040, 0.004], [0.0260, back]], 0.002, 3);
+  m.use(COAT);
+  for (const s of [-1, 1]) m.at([0, s * (tall / 2 - 0.0020), 0], null, () => m.top(lid, 0.0060, { bevel: 0.0016 }));
+  m.use(OXIDE);
+  m.at([0, 0, front + 0.0060], null, () => m.front(rounded([[0.0220, -tall / 2 + 0.0010, 0.004], [0.0300, -0.0120, 0.005], [0.0300, 0.0120, 0.005], [0.0220, tall / 2 - 0.0010, 0.004]]), 0.0140, { bevel: 0.0020, smooth: 40, holes: [circle(0, 0, 0.0112, 24)] }));
+  m.use(STEEL_RAW);
+  m.mirror(() => { for (let i = 0; i < n; i++) m.at([0.0330, tall / 2 + 0.0012, -0.0420 - i * pitch], [-Math.PI / 2, 0, 0], () => m.cyl(0.0042, 0.0030, 6, 0.0009)); });
+}
+
 export function barrel(m: Mesher): void {
   m.part('barrel', [0, BORE, 0], () => {
     // In the cradle: a dark tube, and the collar the spring pushes on.
@@ -119,11 +148,39 @@ export function barrel(m: Mesher): void {
     }, { wrapU: true, flip: true });
     m.use(STEEL_RAW);
     m.lathe([[0.0170, f1 + 0.0020, 0], [0.0216, f1 + 0.0010], [0.0216, f1 - 0.0070], [0.0170, f1 - 0.0090, 0]], 24, { chamfer: 0.0010 });
-    m.use(GUNBARREL);
-    m.lathe([[0.0160, f1 - 0.0060, 0], [0.0182, f1 - 0.0070, 0], [0.0168, f1 - 0.1800], [0.0156, TIP, 0]], 20, { chamfer: 0, smooth: 60 });
-    m.use(BRASS_OLD);
-    m.at([0, 0, TIP + 0.0300], null, () => m.cyl(0.0172, 0.0050, 20, 0.0008));
-    m.at([0, 0, TIP], null, () => brake(m));
+    // Ahead of that, one of three tubes (mods `augerLong`, `augerShort`), and at its end whichever brake is on.
+    const taper = (tip: number, r: number): void => {
+      m.use(GUNBARREL);
+      m.lathe([[0.0160, f1 - 0.0060, 0], [0.0182, f1 - 0.0070, 0], [Math.max(r, 0.0168), f1 + (tip - f1) * 0.45], [r, tip, 0]], 24, { chamfer: 0, smooth: 60 });
+      m.use(BRASS_OLD);
+      m.at([0, 0, tip + 0.0300], null, () => m.cyl(r + 0.0016, 0.0050, 22, 0.0008));
+    };
+    m.part('tubeStd', [0, 0, 0], () => taper(TIP, 0.0156));
+    m.part('tubeLong', [0, 0, 0], () => {
+      const tip = TIP + LONG_SHIFT;
+      taper(tip, 0.0162);
+      // Stiffened: a second fluted sleeve half way, a steel ring at each end of it.
+      const a = f1 - 0.2100, b = a - 0.1500;
+      m.use(GUNBARREL);
+      m.surface(48, 6, (u, v, out) => {
+        const t = u * Math.PI * 2, end = Math.min(1, v * 6, (1 - v) * 6);
+        const q = 0.0212 - Math.max(0, Math.cos(t * 8)) ** 0.7 * 0.0030 * end;
+        out.set(Math.cos(t) * q, Math.sin(t) * q, a + v * (b - a));
+      }, { wrapU: true, flip: true });
+      m.use(STEEL_RAW);
+      for (const z of [a, b]) m.at([0, 0, z], null, () => m.cyl(0.0224, 0.0080, 24, 0.0014));
+    });
+    m.part('tubeShort', [0, 0, 0], () => {
+      // Cut with a saw: a stub, a rough bright edge under the collar.
+      m.use(GUNBARREL);
+      m.lathe([[0.0160, f1 - 0.0060, 0], [0.0184, f1 - 0.0070, 0], [0.0180, TIP + SHORT_SHIFT, 0]], 24, { chamfer: 0 });
+      m.use(STEEL_RAW);
+      m.at([0, 0, TIP + SHORT_SHIFT + 0.0060], null, () => m.cyl(0.0190, 0.0060, 24, 0.0006));
+    });
+    m.part('mouth', [0, 0, TIP], () => {
+      m.part('brakeStd', [0, 0, 0], () => brake(m));
+      m.part('brakeBig', [0, 0, 0], () => tankBrake(m));
+    });
   });
   m.part('spring', [0, BORE, SPRING_BACK], () => m.at([0, 0, -SPRING_LEN / 2], null, () => coil(m, 0.0196, 0.0021, SPRING_LEN - 0.0020, 12, STEEL_RAW)));
   void BARREL_KICK;
@@ -177,4 +234,52 @@ export function bipod(m: Mesher): void {
     m.part('legR', [0.0230, -0.0220, 0], () => leg(m, 1, 'spadesR'));
   });
   void COAT_DARK;
+}
+
+/**
+ * The gun shield (mod `augerShield`): two bent plates on arms off the back of the cradle, a gap between them for the barrel and the eye,
+ * their edges folded, their faces scarred. Everything on them is low enough to aim over.
+ */
+export function shield(m: Mesher): void {
+  m.part('shield', [0, 0, FRONT - 0.0300], () => {
+    for (const s of [1, -1] as const) m.at([s * 0.0520, 0, 0], [0, -s * 0.24, 0], () => {
+      const wide = s > 0 ? 0.1250 : 0.1480;
+      const raw: [number, number, number][] = [[0, -0.0260, 0.006], [0.0220, -0.0640, 0.010], [wide - 0.0200, -0.0640, 0.012], [wide, -0.0380, 0.010], [wide, 0.0780, 0.016], [wide - 0.0380, 0.1160, 0.014], [0.0240, 0.1160, 0.008], [0, 0.0900, 0.006]];
+      const side = (inset: number): V2[] => {
+        const c: V2 = [wide / 2, 0.0250];
+        const pts = raw.map(([x, y, q]): [number, number, number] => [s * (x + Math.sign(c[0] - x) * inset), y + Math.sign(c[1] - y) * inset, q]);
+        return poly(s > 0 ? pts : pts.reverse(), 0.004, 4);
+      };
+      m.use(COAT);
+      m.front(side(0), 0.0050, { bevel: 0.0014 });
+      m.use(OXIDE);
+      m.at([0, 0, 0.0034], null, () => m.front(side(0), 0.0040, { bevel: 0.0012, holes: [side(0.0060)] }));
+      // A stiffening rib each way, and the bolts that hold the arms.
+      m.use(COAT_DARK);
+      m.at([s * wide * 0.5, 0.0260, 0.0042], null, () => m.box(wide - 0.0300, 0.0100, 0.0050, 0.0014, 0.0030));
+      m.at([s * wide * 0.62, 0.0200, 0.0040], null, () => m.box(0.0100, 0.1300, 0.0046, 0.0014, 0.0030));
+      m.use(STEEL_RAW);
+      for (const [x, y] of [[0.0160, 0.0260], [wide - 0.0180, 0.0260], [wide * 0.62, 0.0820], [wide * 0.62, -0.0420], [0.0300, 0.1020], [0.0300, -0.0480]] as const) m.at([s * x, y, 0.0068], null, () => m.cyl(0.0042, 0.0040, 6, 0.0010));
+      // The far side, the one the others see: a raised border, rivets along it, a pressed cross, a stencil, and what it has stopped already.
+      m.use(COAT_DARK);
+      m.at([s * wide * 0.5, 0.0260, -0.0040], [0, 0, s * 0.62], () => m.box(wide * 1.02, 0.0120, 0.0040, 0.0014, 0.0040));
+      m.at([s * wide * 0.5, 0.0260, -0.0036], [0, 0, -s * 0.62], () => m.box(wide * 1.02, 0.0120, 0.0040, 0.0014, 0.0040));
+      m.use(OXIDE);
+      m.at([0, 0, -0.0034], null, () => m.front(side(0), 0.0030, { bevel: 0.0010, holes: [side(0.0080)] }));
+      m.use(STEEL_RAW);
+      for (const [x, y] of [[0.0044, 0.0700], [0.0044, 0.0260], [0.0044, -0.0120], [0.0500, 0.1118], [0.0500, -0.0598], [wide - 0.0500, -0.0598], [wide - 0.0044, 0.0500], [wide - 0.0044, 0.0060]] as const) m.at([s * x, y, -0.0050], [0, Math.PI, 0], () => m.lathe([[0, 0.0022, 0], [0.0022, 0.0018, 0], [0.0032, 0, 0]], 8, { chamfer: 0 }));
+      m.at([s * wide * 0.5, 0.0930, -0.0030], [0, Math.PI, 0], () => m.decal('op2', 0.0520, 0.0124, 0xb8b29c));
+      for (const [x, y, q] of [[0.0420, 0.0560, 1], [0.0860, -0.0240, 0.8], [0.0980, 0.0700, 1.2], [0.0560, -0.0380, 0.7]] as const) m.at([s * x, y, -0.0026], [0, Math.PI, 0], () => {
+        m.use(STEEL_RAW);
+        m.lathe([[0, -0.0002, 0], [0.0030 * q, 0.0004, 0], [0.0052 * q, 0.0018, 0], [0.0070 * q, 0.0001, 0]], 9, { chamfer: 0 });
+        m.use(BLACK);
+        m.at([0, 0, 0.0006], null, () => m.cyl(0.0024 * q, 0.0004, 8, 0));
+      });
+    });
+    m.use(OXIDE);
+    m.mirror(() => {
+      m.at([0.0500, 0.0480, 0.0120], [0, 0.5, 0], () => m.box(0.0340, 0.0140, 0.0080, 0.0018, 0.0030));
+      hexX(m, 0.0480, 0.0480, 0.0200, 1, 0.0040, STEEL_RAW);
+    });
+  });
 }

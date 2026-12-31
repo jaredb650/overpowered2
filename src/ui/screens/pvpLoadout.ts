@@ -159,7 +159,7 @@ const SLOT_ORDER: readonly ModSlot[] = ['sight', 'handle', 'chamber', 'muzzle', 
 const SLOT_LABEL: Readonly<Record<ModSlot, string>> = {
   sight: 'Sight', handle: 'Carry handle', chamber: 'Calibre', muzzle: 'Muzzle', barrel: 'Barrel', length: 'Barrel length', choke: 'Choke', mag: 'Magazine', loader: 'Loading',
   ammo: 'Ammunition', trigger: 'Trigger group', hammer: 'Hammer', grip: 'Grip', motor: 'Motor', bus: 'MIRV bus', helix: 'Helix charge',
-  capacitor: 'Capacitor', ball: 'Plasma ball', stock: 'Stock', furniture: 'Furniture', forend: 'Forend',
+  capacitor: 'Capacitor', ball: 'Plasma ball', stock: 'Stock', furniture: 'Furniture', forend: 'Forend', shield: 'Shield',
 };
 const isOffHand = (mod: ModId): boolean => MODS[mod].patch.akimbo === true || MODS[mod].patch.shield === true;
 
@@ -389,7 +389,7 @@ const mult = (n: number): string => `×${n.toFixed(2).replace(/\.?0+$/, '')}`;
 const SLOT_ANCHOR: Readonly<Record<ModSlot, readonly [number, number]>> = {
   sight: [44, 4], handle: [38, 7], chamber: [44, 14], muzzle: [93, 12], barrel: [80, 12], length: [72, 12], choke: [88, 12], mag: [50, 27], loader: [42, 22], ammo: [57, 23],
   trigger: [34, 19], hammer: [25, 8], grip: [28, 25], motor: [14, 12], bus: [60, 8], helix: [84, 20],
-  capacitor: [48, 8], ball: [68, 12], stock: [6, 15], furniture: [28, 25], forend: [66, 19],
+  capacitor: [48, 8], ball: [68, 12], stock: [6, 15], furniture: [28, 25], forend: [66, 19], shield: [58, 6],
 };
 function modAnchor(mod: ModId): readonly [number, number] {
   const slot = MODS[mod].slot;

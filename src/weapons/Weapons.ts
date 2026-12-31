@@ -28,7 +28,7 @@ import { Fan, type FanHooks, type FanLock } from './fan';
 import { familyOf, familyOfSlot, membersOf, pressSlot, wheelSlot } from './families';
 import { Handling, holdSpeed, inMove } from './handling';
 import { MattockFire } from './mattockFire';
-import { augerPush, augerWave } from './augerFire';
+import { FuzeDirector, augerPush, augerWave, sweepMen, type DirectorView } from './augerFire';
 import { AUGER, braceStep, standsStill } from './auger';
 import { Analyser, SeekPreview, WallReader, type AnalyserView, type ReaderView } from './sabotFire';
 import type { Route } from './seeker';
@@ -248,6 +248,7 @@ export class Weapons implements WeaponSystem, Guard {
   private scopeShown = false;
   /** The Sabot's wall reader (sabotFire.ts), and the dart its two-way trigger owes for letting go: seconds since the pull's, -1 for none. */
   private readonly wallReader: WallReader;
+  private readonly directorEye: FuzeDirector;
   /** Its analyser (`sabotLong`) with the wheel's power step, and where its seeking dart would go. */
   private readonly analyserEye: Analyser;
   private readonly seekPreview: SeekPreview;
@@ -458,6 +459,7 @@ export class Weapons implements WeaponSystem, Guard {
     });
     this.bellows = new Bellows(ctx);
     this.wallReader = new WallReader(ctx);
+    this.directorEye = new FuzeDirector(ctx, this.combat.shells);
     this.analyserEye = new Analyser(ctx);
     this.seekPreview = new SeekPreview(ctx, (e, out) => this.combat.headOf(e, out));
     this.harpoon = new Harpoon(ctx);
@@ -640,6 +642,23 @@ export class Weapons implements WeaponSystem, Guard {
 
   get reloadProgress(): number {
     return this.reloadLeft > 0 ? 1 - this.reloadLeft / this.reloadTotal : 0;
+  }
+
+  /** Whom the next shell would take, while the fuze director's glass is up. */
+  get director(): DirectorView {
+    return this.directorEye.view;
+  }
+
+  /** The plate on the gun in hand: what of a shot from the front gets past it (`WeaponDef.guard`). */
+  guardShare(damage: { readonly from?: THREE.Vector3; readonly type: string }): number {
+    const guard = this.held.def.guard;
+    if (!guard || !damage.from || this.holstered || (damage.type !== 'bullet' && damage.type !== 'pellet' && damage.type !== 'explosive')) return 1;
+    const { eye, forward } = this.ctx.player;
+    const x = damage.from.x - eye.x, z = damage.from.z - eye.z;
+    const d = Math.hypot(x, z), f = Math.hypot(forward.x, forward.z);
+    if (d < 0.05 || f < 1e-3 || (x * forward.x + z * forward.z) / (d * f) < guard.cos) return 1;
+    this.ctx.audio.play('ricochet', { volume: 0.5, pitch: 0.8, pitchJitter: 0.12 });
+    return guard.share;
   }
 
   /** What the wall reader says about the crosshair, while its glass is up. */
@@ -1692,6 +1711,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (this._allowedSlot === null && !this.kneeFlurry.active) this.updateGrenade(dt);
     this.updateZoom();
     this.wallReader.update(this.scopeShown && this.held.def.reader === true, this.held.def, c.time.realDt);
+    this.directorEye.update(this.scopeShown && this.held.def.director === true, this.held.def, c.time.realDt);
     this.analyserEye.update(this.scopeShown && this.held.def.zooms !== undefined, this.held.def, this.modifiers.damage, c.time.realDt);
     this.seekPreview.update(this.held.def.fins !== undefined && !this.reloading && (this.scopeShown || this.aim > 0.6), this.held.def, c.time.realDt);
     this.updateLaser();
@@ -3524,7 +3544,8 @@ export class Weapons implements WeaponSystem, Guard {
     // The AUGER (a round with fragments) shoves its shooter back (augerFire.ts `augerPush`), followed by its heavy steel bolt
     // ka-chunk (`auger_action`) and ringing 20 mm brass shell ejection (`auger_shell_eject`).
     if (def.spall) {
-      augerPush(c.player, this.braced(def));
+      augerPush(c.player, this.braced(def), def.shove);
+      if (def.sweep && (!c.coop?.world || c.coop.hosting)) sweepMen(c, eye, fwd, def.sweep, this.augerFound);
       c.audio.play(AUGER.clank.id, AUGER_CLANK);
       c.audio.play(AUGER.shellEject.id, AUGER_SHELL_EJECT);
     }
@@ -4904,6 +4925,7 @@ export class Weapons implements WeaponSystem, Guard {
 
   private clearScope(audible: boolean): void {
     this.wallReader.clear();
+    this.directorEye.clear();
     if (this.zoomed && audible) this.ctx.audio.play('autocannon_zoom');
     this.zoomed = false;
     this.zoom = 0;

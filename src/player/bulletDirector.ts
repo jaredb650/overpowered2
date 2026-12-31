@@ -34,18 +34,22 @@ interface WallPass extends WallSpan {
   /** Plaster and tile it knocked off the near face and the far one. */
   near: ShotWear;
   far: ShotWear;
+  /** The size of the charge that went off where it came out, 0 for a plain round. */
+  blast: number;
 }
 
 const wear = (from?: ShotWear): ShotWear => ({ cells: from?.cells.slice() ?? [], pieces: from?.pieces.slice() ?? [] });
 
 const passOf = (from?: WallPass): WallPass => ({
   entry: new Vector3(), normal: new Vector3(), exit: new Vector3(), exitNormal: new Vector3(),
-  surface: 'concrete', scale: 1, before: 0, between: 0, tag: 0,  ...(from && { ...from, entry: from.entry.clone(), normal: from.normal.clone(), exit: from.exit.clone(), exitNormal: from.exitNormal.clone() }),
+  surface: 'concrete', scale: 1, before: 0, between: 0, tag: 0, blast: 0,  ...(from && { ...from, entry: from.entry.clone(), normal: from.normal.clone(), exit: from.exit.clone(), exitNormal: from.exitNormal.clone() }),
   near: wear(from?.near), far: wear(from?.far),
 });
 
 /** A kill off the round's own line is a fragment's or a hop's, and has no flight to show. */
 const OFF_LINE = 0.25;
+/** Seconds a charge lights the room it comes out into. */
+const FLASH = 0.14;
 
 interface Finish {
   wall?: WallPass;
@@ -320,6 +324,15 @@ export class BulletDirector {
     this.capturing = true;
   }
 
+  /** A shell with a charge in it goes off as it comes out of the wall. */
+  wallBlast(at: Vector3, scale: number): void {
+    const wall = this.pending?.wall;
+    if (this.live || !this.volley || !wall?.tag || wall.tag !== this.rays[this.count - 1]?.wall.tag || wall.exit.distanceTo(at) > 0.5) return;
+    wall.blast = scale;
+    this.ctx.fx?.beginWallCapture?.(wall.tag);
+    this.capturing = true;
+  }
+
   wallDone(): void {
     if (!this.capturing) return;
     this.capturing = false;
@@ -511,7 +524,7 @@ export class BulletDirector {
         if (part.name === 'fx.bloodHose') this.film = part.material;
       }
       if (/^fx\.(lines|vapor|trailRings|waves)$/.test(part.name)) this.traces.push(part);
-      if (part.userData.detachedFrame === shot.frame || /^fx\.(blood|bloodHose|puffs|streaks|flashes|chips|hose|smoke)(\.|$)/.test(part.name)) this.hideUntilHit.push(part);
+      if (part.userData.detachedFrame === shot.frame || /^fx\.(blood|bloodHose|puffs|streaks|flashes|chips|hose|smoke|shock|shimmer|shockwall)(\.|$)/.test(part.name)) this.hideUntilHit.push(part);
     }
     if (shot.wall) this.stageWall(shot.wall, shot, cam);
     c.render.decals?.replayMarks?.(shot.wall ? shot.wall.before : shot.pose.marks);
@@ -544,6 +557,7 @@ export class BulletDirector {
       film.shatter(cam.enter, wall.tag);
       film.burst(cam.enter, wall.entry, wall.normal, shot.dir, wall.surface, wall.scale, 'entry', cam.sample(cam.enter).eye);
       film.burst(cam.burst, wall.exit, wall.exitNormal, shot.dir, wall.surface, wall.scale, 'exit', cam.sample(cam.burst).eye);
+      if (wall.blast) film.blast(cam.burst, wall.exit, wall.exitNormal, wall.blast);
       cam.sample(0);
     }
     // The cracks of a pane this shot holed.
@@ -560,15 +574,21 @@ export class BulletDirector {
   private showWall(live: NonNullable<BulletDirector['live']>): void {
     const { cam, shot: { wall, pose }, seconds } = live;
     if (!wall) return;
-    const stage = seconds >= cam.burst ? 2 : seconds >= cam.enter ? 1 : 0;
+    const stage = seconds >= cam.burst + FLASH ? 3 : seconds >= cam.burst ? 2 : seconds >= cam.enter ? 1 : 0;
     if (stage === live.stage) return;
+    const { lights } = this.ctx.render;
+    // The world's clock is stopped, so a flash has to be put out by hand.
+    if (wall.blast && stage === 2) lights.flash(this.offset.copy(wall.exit).addScaledVector(wall.exitNormal, 0.35), 0xffb066, 5 * wall.blast, 7, 0.2);
+    if (wall.blast && stage === 3) lights.quench?.(wall.exit, 0.8);
+    const shown = live.stage;
     live.stage = stage;
+    if (shown >= 2) return;
     this.wallParts.length = 0;
-    this.ctx.render.decals?.replayMarks?.(stage === 2 ? pose.marks : wall.between);
+    this.ctx.render.decals?.replayMarks?.(stage >= 2 ? pose.marks : wall.between);
     // The loose pieces hang still until the world moves again, so they wait for the strike.
     const objects = this.ctx.world?.objects;
     objects?.showWear?.(wall.near, false, false);
-    if (stage === 2) objects?.showWear?.(wall.far, false, false);
+    if (stage >= 2) objects?.showWear?.(wall.far, false, false);
   }
 
   /** Hold the resolved frame during the flyby. On impact, run the real player and
@@ -592,7 +612,7 @@ export class BulletDirector {
     }
     if (live.seconds >= live.cam.duration) { this.cancel(); return false; }
     if (flying) live.seconds = Math.min(live.seconds, live.cam.contact);
-    this.sound.advance(live.seconds, live.cam.cut, live.cam.contact, live.shot.impact, live.shot.mixedPlate, live.shot.wall && live.cam, live.shot.wall?.surface);
+    this.sound.advance(live.seconds, live.cam.cut, live.cam.contact, live.shot.impact, live.shot.mixedPlate, live.shot.wall && live.cam, live.shot.wall?.surface, live.shot.wall?.blast);
     if (live.seconds < live.cam.contact) {
       this.showWall(live);
       c.input.consumeLook();

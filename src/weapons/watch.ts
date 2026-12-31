@@ -36,7 +36,7 @@ import { backblast, fillShot } from './shot';
 import { ventFlame } from './quiverEndings';
 import { flashBurst, slugWave } from './mattockFire';
 import { AUGER } from './auger';
-import { AUGER_WATCHED, augerWave } from './augerFire';
+import { AUGER_WATCHED, augerWave, sweepMen } from './augerFire';
 import { THROWBACK } from './throwback';
 import { RoundPacer } from './trommelSound';
 import { spinupOffset } from '../audio/minigun';
@@ -370,8 +370,19 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   mattockLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
   augerScope: { look: 'none', sees: SIGHT }, gaffScope: { look: 'none', sees: SIGHT },
   augerBipod: { look: 'rate', sees: 'the faster rate while they stand still' },
-  augerTungsten: { look: 'round', sees: 'the blue-white tracer, further through cover, fewer fragments at each exit' },
-  augerScab: { look: 'round', sees: 'the round stopping on cover and the wide fragment spray off the far face' },
+  augerTungsten: { look: 'round', sees: 'the blue-white tracer, further through cover, fewer fragments at each exit, and no blast' },
+  augerScab: { look: 'round', sees: 'the round stopping on cover, its blast on the face and the wide fragment spray off the far one' },
+  augerDirector: { look: 'none', sees: SIGHT },
+  augerHeavy: { look: 'round', sees: 'the round stopping in the first thing it meets and the bigger blast there' },
+  augerNear: { look: 'round', sees: 'the round going off in the air beside a man it would have missed' },
+  augerFire: { look: 'round', sees: 'the blast, the shower of white sparks and the burning metal it leaves' },
+  augerLate: { look: 'round', sees: 'the round, then a second later the bigger blast wherever the man it struck has got to' },
+  augerBrake: { look: 'rate', sees: 'the faster rate, and the men near the muzzle put on the floor' },
+  augerLong: { look: 'rate', sees: 'the slower rate; the shot is deeper through cover' },
+  augerShort: { look: 'none', sees: 'a lighter, handier gun: nothing a watcher sees but the leap it gives its shooter' },
+  augerTray: { look: 'none', sees: MAG },
+  augerMotor: { look: 'rate', sees: 'full auto' },
+  augerShield: { look: 'none', sees: 'a plate for the shooter: nothing a watcher sees' },
   augerCrank: { look: 'none', sees: 'a geared crank: the reload gesture is shorter' },
 };
 
@@ -658,6 +669,7 @@ export class Watcher {
           if (def.spall && this.ctx.coop?.hosting) {
             WATCHED.augerWaves++;
             augerWave(this.ctx, origin, res.end, this.found);
+            if (def.sweep) sweepMen(this.ctx, origin, d, def.sweep, this.found);
           }
         }
         WATCHED.rays++;

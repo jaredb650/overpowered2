@@ -107,13 +107,56 @@ export function shell(m: Mesher): void {
   m.lathe([[0.0095, -0.0375, 0], [0.0102, -0.0379], [0.0102, -0.0425], [0.0095, -0.0429, 0]], 12, { chamfer: 0.0002 });
 }
 
-export const LOADS = ['Tungsten', 'Scab'] as const;
-/** What a special load wears over the plain shot: the tungsten core's bright needle nose and blue band, the scab's blunt lead cap and yellow one. */
-export function nose(m: Mesher, load: (typeof LOADS)[number]): void {
-  const hard = load === 'Tungsten';
-  m.use(hard ? BLUE : YELLOW);
-  m.lathe([[0.0094, -0.0460, 0], [0.0101, -0.0463], [0.0101, -0.0545], [0.0094, -0.0549, 0]], 12, { chamfer: 0.0002 });
-  m.use(hard ? PALE : LEAD);
-  if (hard) m.lathe([[0.0094, -0.0590, 0], [0.0102, -0.0600], [0.0088, -0.0770], [0.0056, -0.0910], [0, -0.1010, 0]], 12, { chamfer: 0.0002, smooth: 50 });
-  else m.lathe([[0.0094, -0.0590, 0], [0.0104, -0.0610], [0.0104, -0.0850], [0.0086, -0.0930], [0, -0.0955, 0]], 12, { chamfer: 0.0008, smooth: 50 });
+const OLIVE: Finish = { color: 0x4b5030, rough: 0.55, metal: 0.05, wear: 0 };
+const RED: Finish = { color: 0x9c2a1c, rough: 0.45, metal: 0.05, wear: 0 };
+const CREAM: Finish = { color: 0xb8ad92, rough: 0.5, metal: 0.02, wear: 0 };
+const ALLOY: Finish = { color: 0xa9adae, rough: 0.34, metal: 0.8, wear: 0 };
+
+export const LOADS = ['Tungsten', 'Scab', 'Heavy', 'Near', 'Fire', 'Late'] as const;
+export type Load = (typeof LOADS)[number];
+/**
+ * What a special load wears over the plain shot, told apart at arm's length: the tungsten core's bright needle and blue band; the scab's
+ * blunt lead cap, yellow; the heavy charge's fat olive body and red tip; the proximity fuze's slotted brass cone on a cream collar; the
+ * thermite's bare alloy with two red bands; the overdue shell's clockwork cap with its ticks and a red button.
+ */
+export function nose(m: Mesher, load: Load): void {
+  const band = (f: Finish, z = -0.0460, w = 0.0088): void => { m.use(f); m.lathe([[0.0094, z, 0], [0.0102, z - 0.0003], [0.0102, z - w], [0.0094, z - w - 0.0003, 0]], 12, { chamfer: 0 }); };
+  switch (load) {
+    case 'Tungsten':
+      band(BLUE);
+      m.use(PALE);
+      m.lathe([[0.0094, -0.0590, 0], [0.0102, -0.0600], [0.0088, -0.0770], [0.0056, -0.0910], [0, -0.1010, 0]], 12, { chamfer: 0.0002, smooth: 50 });
+      return;
+    case 'Scab':
+      band(YELLOW);
+      m.use(LEAD);
+      m.lathe([[0.0094, -0.0590, 0], [0.0104, -0.0610], [0.0104, -0.0850], [0.0086, -0.0930], [0, -0.0955, 0]], 12, { chamfer: 0.0008, smooth: 50 });
+      return;
+    case 'Heavy':
+      m.use(OLIVE);
+      m.lathe([[0.0098, -0.0440, 0], [0.0118, -0.0470], [0.0118, -0.0760], [0.0096, -0.0860], [0.0052, -0.0930, 0]], 12, { chamfer: 0.0006, smooth: 50 });
+      m.use(RED);
+      m.lathe([[0.0054, -0.0920, 0], [0.0054, -0.0960], [0.0030, -0.1000], [0, -0.1005, 0]], 10, { chamfer: 0.0004 });
+      return;
+    case 'Near':
+      band(CREAM, -0.0460, 0.0130);
+      m.use(BRASS);
+      m.lathe([[0.0094, -0.0620, 0], [0.0106, -0.0632], [0.0106, -0.0690], [0.0092, -0.0700], [0.0092, -0.0760], [0.0060, -0.0900], [0.0030, -0.0985], [0, -0.0990, 0]], 12, { chamfer: 0.0005 });
+      m.use(BLACK);
+      m.lathe([[0.0090, -0.0702, 0], [0.0096, -0.0706, 0], [0.0096, -0.0722, 0], [0.0090, -0.0726, 0]], 12, { chamfer: 0 });
+      return;
+    case 'Fire':
+      m.use(ALLOY);
+      m.lathe([[0.0096, -0.0440, 0], [0.0104, -0.0450], [0.0104, -0.0640], [0.0088, -0.0780], [0.0052, -0.0910], [0, -0.0975, 0]], 12, { chamfer: 0.0003, smooth: 50 });
+      m.use(RED);
+      for (const z of [-0.0500, -0.0580]) m.lathe([[0.0103, z, 0], [0.0108, z - 0.0002], [0.0108, z - 0.0044], [0.0103, z - 0.0046, 0]], 12, { chamfer: 0 });
+      return;
+    case 'Late':
+      m.use(BRASS_OLD);
+      m.lathe([[0.0094, -0.0560, 0], [0.0114, -0.0575], [0.0114, -0.0700], [0.0100, -0.0715], [0.0100, -0.0800], [0.0070, -0.0850], [0, -0.0855, 0]], 14, { chamfer: 0.0006 });
+      m.use(BLACK);
+      for (let i = 0; i < 7; i++) { const a = (i / 7) * Math.PI * 2; m.at([Math.cos(a) * 0.0114, Math.sin(a) * 0.0114, -0.0640], [0, 0, a], () => m.box(0.0006, 0.0010, i % 2 ? 0.0050 : 0.0090, 0)); }
+      m.use(RED);
+      m.at([0, 0, -0.0870], null, () => m.cyl(0.0040, 0.0050, 10, 0.0008));
+  }
 }
