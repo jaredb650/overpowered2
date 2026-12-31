@@ -209,7 +209,17 @@ use the same assembly at rest.
 
 **The Deuce** (`models/deuce.ts`, key 2) is a side-by-side double: a blued boxlock with bronze-edged side plates and fences round each breech, two 3.3 cm barrels to 0.46 m on a monoblock with a bright flat rib between them and a bead, a walnut beavertail, and a lower-combed walnut stock (`walnut` in `shotgunParts.ts`). Two muzzle sockets, `muzzle` (right barrel) and `muzzle1` (left); `Weapons` asks for the loaded one, and for both on a right click. It breaks open on a hinge pin under the front of the action: the barrels are one part (`barrels`, pivot at the pin) that drops 0.6 rad, with the top lever (`lever`) thumbed over first. Inside the barrels' frame are the two chambered shells (`shell0`, `shell1`) and the one in the hand (`shellIn`), so a shell lands in its chamber however far the barrels hang. Reload: lever and drop by 0.15, the ejectors throw both empties up and back over 0.16 to 0.26, a shell from the belt into the right chamber at 0.42 and the left at 0.58 on the two `reload_shell_in` cues, the stock lifted to shut it at 0.68 to 0.76 and a thud on `revolver_close`. Both barrels at once (`a.strength` over 1.5) adds a rock of the whole gun to the spring's kick. A hand-held shell's path is written in the hanging barrels' frame, so "down" there is down and back in the view: the first cut brought the shell and the left forearm into the camera. *Its mods* (2026-11-16): the quad barrels are part `quad` inside `barrels` (the upper pair on its own monoblock, a dark core and bright side ribs where the rows meet, the rib and bead moved up, a band round all four, chambered `shell2` and `shell3`), with `quadTop` on the action (a standing breech as tall as the upper pair, rounded over the shoulders, fenced, and a fairing down to the wrist, carrying its own lever `leverQ`) shown beside it through `ModLook.also`; the plain gun's tang, safety and lever are part `top`, hidden while the quad is fitted (`hides`). The speed loader shows as a leather cuff with two pairs of shells in webbing on the left (`carrier`); in the reload the hand brings one clip (`clipIn`, hand socket `clipHold`, its shells `clipShells`) onto a pair of chambers, both shells go home together and the bare plate pulls away. The clip times itself in seconds from `BREAK` in `weapons/data.ts`, the same numbers as the row's reload and cues: open by 0.39 s, a hand in every 0.24 s, closing from 0.15 s after the last. Upper pair firing sockets `muzzle2` and `muzzle3`.
 
-**The Ultramag** (`models/ultramag.ts`, key 6) is a long-slide pistol: a stainless slide 27 cm long, flat on top with faceted shoulders, a vented rib its whole length carrying the sights, a raked nose, three angled windows showing the barrel and serrations at both ends; a black frame whose dust cover runs out to an under-lug, a squared hooked guard and the Rivet's grip a shade wider; an exposed spur hammer; a thin cyan line (glow `accent`) down each flank that flares for 0.2 s on a shot. The slide (`slide`) runs 5 cm: back in 35 ms, held to 50 ms, home by 0.15 s, so it is seen to move inside the 0.36 s refire, and it locks open on an empty magazine until the reload drops it at 0.8. The hammer falls and is ridden back by it. ADS sits the fibre post in the rib's notch at `relief` 0.48: the sights are 23 cm apart, so at the Rivet's 0.3 the rear blade filled the view. Stills: `tools/out/newguns/`.
+**The Ultramag** (key 6; rebuilt 2026-12-30 from side photographs of the Czech long-range pistol it is based on: the owner found it low-poly and its animations janky). The stations, the sight line and the hand sockets are the old ones, so every mod and both pistol executions fit; the dust cover is 6 mm deeper. Files: `models/ultramag.ts` (build, shading, clip, definition), `ultramagParts.ts` (stations, finishes, `frameRing`, `flute`), `ultramagFrame.ts` (frame, guard, grip, levers, hammer, trigger), `ultramagSlide.ts` (both slides, barrels), `ultramagMag.ts`, `ultramagMuzzle.ts` (can, stock compensator, laser), `ultramagHyper.ts` (the Twin Tail). Authored a tenth large and scaled by `S` = 0.9.
+
+- *The frame* is one loft from muzzle to beavertail. `flute()` is how deep the channel down each flank is at (z, y), `scallop()` how far the flank is thumbed out over the trigger. The guard is a `sweep` that leaves the belly wide and runs into the front strap, with a spur at its foot. The counterweight rod (`weight`) rides in the flute; the red line behind it (glow `accent`) is nearly dark at rest and lit by the shot.
+- *The grip:* `gripAt(t, a, out)` is any point of it (`t` down it, `a` round it, `out` off its skin; past `t` = 1 the lines run straight on for base pads, the extended magazine and the magwell). Oxblood panels wrap to the back strap, a flat-shaded lozenge on every crossing of the chequering, spaced by length round the grip (`around`), or they stretch.
+- *The slide:* a matt core with polished flats let on to the flanks (1.2 mm proud), grooves milled between them, a rolled nose, a swept hump behind the port (it is low there so the eye sees the next round), a long extractor on the right, a black ladder plate on the tail.
+- *Finishes:* `Kind.satin` for every metal face. The kit's plain and `worn` metals read as leather or cracked plaster on faces this big and this close. `wear` 0 throughout.
+- *Shading* is `bakeModAo` in passes. The kit's one bake counted the hidden mods too and turned the bare frame black.
+- *The shot:* back by 36 ms, hangs to 125 (the next round climbs), then the spring takes it home faster and faster and it stops dead at 215 with a small dip of the muzzle. The hammer drops and is ridden back. The kick has a round top (`(1 + x)e^-x`), not a spike.
+- *Reloads:* `EMPTY` and `TACTICAL` in `ultramag.ts` are the beats, as shares of the reload, tied to the owner's recordings. The gun comes up high and toward the middle so the well is on the screen (`presentWell`; it used to happen under the bottom edge), the old magazine falls free, the new one swings in from the belt with its rounds showing and is driven home (`swapMagazine`). From empty the left hand goes back to its grip and its thumb trips the slide stop (`slideReleaseHold` is a `pistolSupport`, a little high).
+
+About 51,000 triangles as issued. Stills: `gun-views.mjs`; films: `tools/clip.mjs`.
 
 **The Ultramag's mods on the gun** (`models/ultramag.ts`; the numbers are in docs/notes/weapons.md). Each is a part of the model,
 hidden until its mod is fitted (`ViewDef.mods`), and the shop's studio and a dropped gun show the same parts (`rest.ts`
@@ -244,6 +254,17 @@ hidden until its mod is fitted (`ViewDef.mods`), and the shop's studio and a dro
   - *Finishes:* `HYPER_STEEL` (brushed stainless, a bright silver against the stock slide's grey nitride), `HYPER_DARK`
     (sights, barrel, hood, cradle) and `HYPER_PLATE`, the same gunmetal a shade paler (the inlaid plates). The stainless is the kit's `Kind.satin`, added for it: brushed along the barrel with next
     to none of the cast pitting and scratches the other finishes carry, which on a bright flat face read as plaster.
+  - **Its surfaces were redone 2026-12-30** ("pimp out the Hyper Mag upgrade as well"); the silhouette above is untouched. The
+    jaw is a black core with steel plates bolted over it, a dark channel between each and the next, a bevelled frame round the
+    window and a solid nose with a barred grille in its face. Bolts on every plate. Every chamfer is `HYPER_EDGE`, a shade
+    brighter than the faces (`Solid.build` takes the edges' finish as its last argument); brighter than that it looked drawn on.
+    The steel is darker than it was (`HYPER_STEEL`), because the old silver went chalky in daylight.
+  - *Heat* (glow `vent`): the floors of the rib's slots, the slab's raked ports, the slide's four cuts, the jaw's grille, the
+    compensator's chambers and a well behind each name plate are black at rest, go orange with the shot and cool in half a
+    second; held fire keeps them lit. A louvred **shutter** hinged over each well (`flapR`, `flapL`) is kicked open by the shot
+    and falls shut by 0.33 s.
+  - The raked back the player aims over holds a matt black tray with the firing pin's stop and a ladder of ribs: bare, it flared
+    white under the sights.
   - The kick is straight up and back: no roll, no twist. The frame, grip, trigger, hammer and both hand sockets are the stock gun's.
 - *Its compensator* (`compHyper` in place of `compStd`, both inside `comp` on the one barrel stub: shown when the Hyper Mag and
   `ultramagComp` are both fitted). The block's stacked slabs carried on. An upper block the middle slab's section (55 mm wide,
@@ -258,15 +279,15 @@ hidden until its mod is fitted (`ViewDef.mods`), and the shop's studio and a dro
   (`rmrHyper`, inside `rmr`, shown with the Hyper Mag) that sits across both crests just ahead of the fins, an ear clamped
   down each roof slope, the trench running on under it as a tunnel. The dot is 3 mm over the fins' tips; aimed, the fins
   stand either side of the sight's body and the rear sight's ears fall under the window's bottom edge, so the glass is clear.
-  The **laser** hangs under the jaw (12.6 mm lower than on the stock gun), its beam's socket on its own part so the beam goes
+  The **laser** hangs under the jaw (7 mm lower than on the stock gun), its beam's socket on its own part so the beam goes
   with it. The **light** clamps to the jaw's left flank under the window. `ultramag.test.ts` holds each of these.
 
-What the Twin Tail is built from and what a later change has to keep, all in `models/ultramag.ts` unless said (authored
+What the Twin Tail is built from and what a later change has to keep, in `models/ultramagHyper.ts` and `models/ultramagParts.ts` unless said (authored
 metres; the built gun is `S` = 0.9 of them):
 
 - *Faceted solids* (`kit/solid.ts`, new with this build). A prism cannot make a crest that climbs into a fin or a roof that
   fades into a block, so the slide, the middle slab and the rib are each a `Solid`: a closed shell of flat faces given as
-  loops of points (`face`, with a rough outward direction that sets the winding; `both()` in `ultramag.ts` adds a face and
+  loops of points (`face`, with a rough outward direction that sets the winding; `both()` in `ultramagHyper.ts` adds a face and
   its mirror image), welded where points fall together. `build(m, finish, chamfer)` moves every edge between two faces more
   than 3 degrees apart in by `chamfer` (`HC`, 0.8 mm) and lays a flat strip along it and a small flat at each corner: hard
   chamfers, never arcs. A face may carry `Pocket`s: flat-floored cuts with a chamfered rim and a floor in another finish or
@@ -297,13 +318,13 @@ metres; the built gun is `S` = 0.9 of them):
   raise or shift another mod's optic and the eye still comes up behind the dot. `openReflex` takes `extra`, built inside
   the sight's part, for a mount another mod shows (the cradle). The irons are the Hyper Mag's own `sight`, `rear` and
   `relief`: the bars are on `HYPER_SIGHT_Y` 0.0835, 11 mm over the stock line.
-- *The rail mods:* the laser `lam` moves down by `(JAW_BOT + 0.028) * S`; the light moves out by `(JAW_W - FW) * S` and down 16 mm.
+- *The rail mods:* the laser `lam` moves down by `(JAW_BOT - YB) * S`; the light moves out by `(JAW_W - FW) * S` and down 16 mm.
 - *The frame is the stock gun's and is not swapped:* frame, trigger guard, grip, hammer and trigger are built straight into
   the root or their moving part. The jaw is cut back under the slide stop so the lever shows.
 - *The tests that hold this look:* in `ultramag.test.ts`, "swaps the upper", "raises two fins" (the fins, the open sight
   line down the trench, the four cuts), "wears its own compensator", "cuts the Twin Tail's window, bore, ports and slots"
   (positions written out), "seats the compensator ... and the suppressor", and "carries the reflex sight on the Twin Tail"
-  (the dot where the rig aims, the window clear, the fins outside it); the budget is 50 draws and 70,000 triangles.
+  (the dot where the rig aims, the window clear, the fins outside it); the budget is 58 draws and 125,000 triangles with every mod's parts, 52,000 as issued.
 
 Stills and close-ups: `tools/scripts/ultramag-hyper-shots.mjs` (first person at the hip and aimed, the close cameras round
 the upper and the tail, the slide locked back, and the shop's studio from the side, from behind and three-quarter, for the

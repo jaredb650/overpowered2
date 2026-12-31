@@ -140,8 +140,11 @@ export class Solid {
     return this;
   }
 
-  /** Emits the solid in `finish`, each edge between two faces more than a few degrees apart cut `chamfer` wide. */
-  build(m: Mesher, finish: Finish, chamfer: number): void {
+  /**
+   * Emits the solid in `finish`, each edge between two faces more than a few degrees apart cut `chamfer` wide. `edge` is the chamfers'
+   * own finish, and the pocket rims': a polished cut on a dull face.
+   */
+  build(m: Mesher, finish: Finish, chamfer: number, edge: Finish = finish): void {
     const faces = this.faces;
     const pts = this.points;
     // Each directed edge to the face it runs round and its place in that face's loop.
@@ -158,7 +161,8 @@ export class Solid {
       });
     });
     m.use(finish);
-    faces.forEach((f, index) => this.emitFace(m, finish, f, corners[index]!));
+    faces.forEach((f, index) => this.emitFace(m, finish, edge, f, corners[index]!));
+    m.use(edge);
     // A strip along every edge, its normal halfway between its two faces'.
     faces.forEach((f, index) => {
       const count = f.loop.length;
@@ -206,7 +210,7 @@ export class Solid {
     }));
   }
 
-  private emitFace(m: Mesher, finish: Finish, f: Face, loop: V3[]): void {
+  private emitFace(m: Mesher, finish: Finish, edge: Finish, f: Face, loop: V3[]): void {
     const n = f.n;
     const origin = loop[0]!;
     const u = unit(sub(loop[1]!, origin));
@@ -226,7 +230,9 @@ export class Solid {
       for (let i = 0; i < count; i++) {
         const j = (i + 1) % count;
         const inward = cross(n, unit(sub(cut[j]!, cut[i]!)));
+        m.use(edge);
         m.tris([mouth[i]!, mouth[j]!, lip[j]!, mouth[i]!, lip[j]!, lip[i]!], unit(add(n, inward)), 1);
+        m.use(finish);
         m.tris([lip[i]!, lip[j]!, floor[j]!, lip[i]!, floor[j]!, floor[i]!], inward);
       }
       const fill = () => {

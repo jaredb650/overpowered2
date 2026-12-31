@@ -60,9 +60,9 @@ export const GRIP = { contact: [0.0216, -0.063, 0.0693], side: [0, -0.96, 0.27],
 export const MUZZLE: V3 = [0, 0.04275, -0.3051];
 /** The slide's travel, and the fire cycle's times after the shot (the gun's own clip): back, hang, home. */
 const SLIDE_TRAVEL = 0.074 * 0.9;
-const BACK_END = 0.04;
-const HOME_START = 0.13;
-const HOME_END = 0.245;
+const BACK_END = 0.036;
+const HOME_START = 0.125;
+const HOME_END = 0.215;
 
 /** The grip socket's frame in the gun (as `Model.hand` builds it): the wrist's turn, and where the wrist sits. */
 const gripQ = (() => {
@@ -254,7 +254,7 @@ function frame(api: SceneApi, t: number): void {
   // The slide runs back, hangs and goes home; the hammer and the counterweight with it; the trigger held.
   const parts = partsOf(api);
   if (!parts) return;
-  const back = s > 0 ? outQuad(seg(s, 0.004, BACK_END)) * (1 - inOut(seg(s, HOME_START, HOME_END))) : 0;
+  const back = s > 0 ? outQuad(seg(s, 0.004, BACK_END)) * (1 - seg(s, HOME_START, HOME_END) ** 1.8) : 0;
   if (parts.slide) parts.slide.position.z = rest.slide + back * SLIDE_TRAVEL;
   if (parts.weight) parts.weight.position.z = rest.weight - back * 0.026 * 0.9;
   if (parts.hammer) parts.hammer.rotation.x = rest.hammer + back * 0.42;
