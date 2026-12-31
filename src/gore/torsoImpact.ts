@@ -89,7 +89,8 @@ export function takesTorsoOpen(char: CharacterInstance, d: DamageInfo, region: G
     }
     trauma.energy = energy;
     trauma.at = now;
-    trauma.load = clamp(energy / OPEN_ENERGY - 1, 0, 1);
+    // Only for the opening this hit makes: one asked for by name later (an execution's) is made at its full size.
+    trauma.load = energy >= OPEN_ENERGY ? clamp(energy / OPEN_ENERGY - 1, 0, 1) : undefined;
   }
   return energy >= OPEN_ENERGY;
 }

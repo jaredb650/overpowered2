@@ -184,12 +184,15 @@ describe('trunk openings', () => {
       manager.applyDamage(same, round('harrow', 'chest', at((i % 2) * 0.02, 0)));
       expect(same.char.torsoTrauma!.opened).toBe(i === 3);
     }
+    expect(same.char.torsoTrauma!.load).toBeGreaterThan(0);
     // Eight rounds, a hand's width and more apart: eight holes.
     for (let i = 0; i < 8; i++) manager.applyDamage(spread, round('harrow', 'chest', at((i % 4) * 0.13 - 0.2, i < 4 ? 0 : 0.14)));
     expect(spread.char.torsoTrauma!.opened).toBe(false);
     // Four of a pistol's blew him open before.
     for (let i = 0; i < 6; i++) manager.applyDamage(pistol, round('sprig'));
     expect(pistol.char.torsoTrauma!.opened).toBe(false);
+    // Nothing left behind to shrink an execution's opening.
+    expect(pistol.char.torsoTrauma!.load).toBeUndefined();
   });
 });
 
