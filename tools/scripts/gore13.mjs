@@ -20,6 +20,11 @@ export const CASES = {
   rifle: { bone: CHEST, dist: 4, immortal: true, hold: 45, shots: [['harrow', CHEST, [0.03, 0.08, 0], 0]], ticks: [20, 60, 120] },
   belly: { bone: 1, dist: 3, immortal: true, shots: [['shotgun', 1, [0, 0.02, 0], 0]], ticks: [4, 40, 100] },
   judge: { bone: CHEST, dist: 4, immortal: true, shots: [['judge', CHEST, [0.06, 0.1, 0], 0], ['judge', CHEST, [-0.03, 0.05, 0], 50]], ticks: [20, 70, 120] },
+  pool: { bone: CHEST, dist: 3, shots: [['shotgun', CHEST, [0.05, 0.1, 0], 0]], ticks: [60, 120] },
+  // A rocket at his feet: the whole body goes.
+  boom: { bone: CHEST, dist: 7, shots: [['rocket', 0, [0, -0.35, 0], 0]], ticks: [14, 24, 40, 80] },
+  gib: { bone: CHEST, dist: 9, shots: [['rocket', CHEST, [0, 0, 0], 0]], ticks: [20, 30, 40, 60] },
+  blade: { bone: CHEST, dist: 1.7, shots: [['sword', CHEST, [0, 0.05, 0], 0]], ticks: [10, 20, 40, 60] },
   slug: { bone: CHEST, dist: 4, shots: [['mattock', CHEST, [0.05, 0.1, 0], 0]], ticks: [4, 40, 150] },
   sabot: { bone: CHEST, dist: 5, shots: [['sabot', CHEST, [0.05, 0.1, 0], 0]], ticks: [4, 40, 150] },
   face: { bone: HEAD, dist: 4, immortal: true, hold: 10, shots: [['smg', HEAD, [0.03, 0.06, 0], 0]], ticks: [10, 40, 100], bare: true },
@@ -51,7 +56,7 @@ Object.assign(CASES, {
 /** yaw and pitch round the bone, metres off, and how far up the bone to look. */
 export const VIEWS = {
   front: [0, 0.05, 0.95], left: [1.0, 0.1, 0.95], right: [-1.0, 0.1, 0.95], graze: [1.42, 0.0, 0.9], above: [0.25, 0.75, 0.9], back: [Math.PI, 0.05, 0.95],
-  close: [0.25, 0.08, 0.5], limb: [0.55, 0.1, 0.62], limb2: [-0.6, 0.2, 0.62], under: [0.3, -0.5, 0.7], m1: [0.35, 0.1, 1], m3: [0.35, 0.1, 3], m6: [0.35, 0.1, 6], m10: [0.35, 0.1, 10],
+  close: [0.25, 0.08, 0.5], limb: [0.55, 0.1, 0.62], limb2: [-0.6, 0.2, 0.62], under: [0.3, -0.5, 0.7], top: [0, 1.2, 3], w3: [0.5, 0.12, 3.2], w5: [0.7, 0.2, 5], ws: [1.45, 0.1, 3.6], s3: [1.25, 0.12, 3.4], m1: [0.35, 0.1, 1], m3: [0.35, 0.1, 3], m6: [0.35, 0.1, 6], m10: [0.35, 0.1, 10],
 };
 
 export async function before(page) {
@@ -66,7 +71,7 @@ export default async function run(page, h) {
   const c = { ...CASES[process.env.CASE ?? 'chest'] };
   const env = process.env;
   const o = { ...c, arch: env.ARCH ?? c.arch ?? 'trooper', light: env.LIGHT ?? 'neutral', dry: !!env.DRY, seed: +(env.SEED ?? 27), shake: +(env.SHAKE ?? 0),
-    ticks: env.TICKS ? env.TICKS.split(',').map(Number) : c.ticks, views: (env.VIEWS ?? 'front,left,graze').split(','), film: env.FILM ?? '', orbit: +(env.ORBIT ?? 0), fixed: +(env.FIXED ?? 0), noao: !!env.NOAO, hide: env.HIDE ?? '', bake: env.BAKE ? env.BAKE.split(',').map(Number) : [], tilt: +(env.TILT ?? 0.08), spin: env.SPIN ? env.SPIN.split(',').map(Number) : [],
+    ticks: env.TICKS ? env.TICKS.split(',').map(Number) : c.ticks, views: (env.VIEWS ?? 'front,left,graze').split(','), film: env.FILM ?? '', orbit: +(env.ORBIT ?? 0), fixed: +(env.FIXED ?? 0), world: !!env.WORLD, noao: !!env.NOAO, hide: env.HIDE ?? '', bake: env.BAKE ? env.BAKE.split(',').map(Number) : [], tilt: +(env.TILT ?? 0.08), spin: env.SPIN ? env.SPIN.split(',').map(Number) : [],
     from: +(env.FROM ?? 0), until: +(env.UNTIL ?? 0), fov: +(env.FOV ?? 40), up: +(env.UP ?? (c.bone === HEAD ? 0.08 : 0.12)), table: VIEWS, mode: env.MODE ?? '' };
   await page.waitForFunction(() => window.__op2?.game.state === 'playing' && !!window.__lab, null, { timeout: 125000 });
   const { shots, frames, ...report } = await page.evaluate(async o => {
@@ -118,6 +123,8 @@ export default async function run(page, h) {
       at.set(0, o.up, 0).applyMatrix4(b.matrixWorld);
       // FIXED=1: the camera stays where it stood before the first shot, and he turns and falls in front of it.
       if (o.fixed) { held ??= [q.clone(), at.clone()]; q.copy(held[0]); if (o.fixed > 1) at.lerp(held[1], 0.0); else at.copy(held[1]); }
+      // WORLD=1: level cameras round where he stood, or round where he is now with WORLD=1 and no FIXED.
+      if (o.world) q.identity();
       dir.set(Math.sin(ay) * Math.cos(ap), Math.sin(ap), Math.cos(ay) * Math.cos(ap)).applyQuaternion(q);
       up.set(0, 1, 0).applyQuaternion(q);
       return d;

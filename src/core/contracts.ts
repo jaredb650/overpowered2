@@ -1306,6 +1306,35 @@ export interface EmitterHandle {
 }
 
 export type BloodPuffKind = 'bullet' | 'headshot' | 'headburst' | 'shotgun' | 'limb' | 'blowout' | 'gib';
+
+/** What `fx.globBurst` throws. Metres, seconds, metres a second. */
+export interface GlobBurst {
+  count: number;
+  /** Of the small fast ones; the big ones leave at `slow` of it (0.4). */
+  speed: number;
+  slow?: number;
+  /** Radius of a usual glob. */
+  size: number;
+  /** Half angle of the cone, radians. */
+  spread?: number;
+  /** Added upward speed. */
+  up?: number;
+  /** Over how long they leave, and from how wide a place. */
+  seconds?: number;
+  width?: number;
+  /** 0..1: how much slower the back of a rope leaves than its front. Long ropes near 1. */
+  stretch?: number;
+  leave?: number;
+  lobes?: number;
+  /** 0 dark venous .. 1 arterial. */
+  tone?: number;
+  /** How flat and ragged they start. */
+  torn?: number;
+  /** Of the stains, against a drop's own. */
+  stain?: number;
+  /** What the wound itself is moving at. */
+  carry?: THREE.Vector3;
+}
 export type SliceFxKind = 'blood' | 'vaporize' | 'machine' | 'sooted';
 
 /** A live socket for residual smoke. The point returned must be in world space. */
@@ -1413,6 +1442,12 @@ export interface FxSystem extends GameSystem {
    * audio/reactions): a light round mists, a heavy one splashes; `radial` is a blast's burst. See docs/notes/fx.md.
    */
   bloodSpray?(position: THREE.Vector3, dir: THREE.Vector3, weight: number, radial?: boolean, random?: () => number): void;
+  /** Heavy liquid globs out of a wound, real shapes that break up in the air and slap where they land (gore 14). */
+  globBurst?(position: THREE.Vector3, dir: THREE.Vector3, burst: GlobBurst): void;
+  /** The glob that flies to a stain already found and lays it on landing. False: nothing flew, lay the stain yourself. */
+  globTo?(from: THREE.Vector3, point: THREE.Vector3, normal: THREE.Vector3, size: number): boolean;
+  /** Draws a drop whose flight and stain are the caller's. */
+  globDrop?(position: THREE.Vector3, velocity: THREE.Vector3, size: number, gravity: number): void;
   /** One drop falling from a wound or gib, leaving a small spot where it lands. `size` 1 is a plain drop. */
   bloodDrip?(position: THREE.Vector3, velocity?: THREE.Vector3, size?: number, released?: boolean, random?: () => number): void;
   /**
