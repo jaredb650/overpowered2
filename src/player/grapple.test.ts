@@ -30,7 +30,7 @@ function rig(game: HeadlessGame, fps: number) {
     for (let i = 0; i < Math.round(seconds * fps); i++) {
       game.frame(dt);
       states.add(p.state);
-      hook.update(dt, input.isDown('aim'), false, p.eye, p.eye, p.forward);
+      hook.update(dt, input.isDown('fire'), false, p.eye, p.eye, p.forward);
     }
   }
   p.teleport(new V(0, 0.05, 0), 0);
@@ -55,7 +55,7 @@ describe('Gaff cable on the real movement controller', () => {
     p.teleport(snap.position);
     p.launch(snap.direction.multiplyScalar(ZIPLINE_DEFAULTS.maxSpeed).setY(ZIPLINE_DEFAULTS.snapUpwardLift));
     run(0.12);
-    input.simulate('aim', true);
+    input.simulate('fire', true);
     fire(new V(...crane.pos));
     run(0.2);
     expect(hook.state).toBe('anchored_wall');
@@ -86,7 +86,7 @@ describe('Gaff cable on the real movement controller', () => {
     expect(p.position.x).toBeGreaterThan(2);
     expect(hook.grapple!.length).toBe(length);
     expect(p.eye.distanceTo(hull)).toBeLessThan(length + 0.25);
-    input.simulate('aim', true);
+    input.simulate('fire', true);
     run(0.7);
     expect(boarded).toBe(7);
     expect(hook.ropeOut).toBe(false);
@@ -94,7 +94,7 @@ describe('Gaff cable on the real movement controller', () => {
 
   it.each([30, 60, 144])('zips into a roof mantle at %i fps with no movement key', async fps => {
     const { p, input, run, fire, states, hook } = await course(fps);
-    input.simulate('aim', true);
+    input.simulate('fire', true);
     fire(new V(0, TOP - 0.12, FACE));
     run(0.55);
     expect(p.velocity.length()).toBeGreaterThan(50);
@@ -107,7 +107,7 @@ describe('Gaff cable on the real movement controller', () => {
 
   it('climbs from a lower anchor and continues into the mantle', async () => {
     const { p, input, run, fire, states } = await course(60);
-    input.simulate('aim', true);
+    input.simulate('fire', true);
     fire(new V(0, TOP - 2, FACE));
     run(1.5);
     expect(states).toContain('climb');
@@ -117,7 +117,7 @@ describe('Gaff cable on the real movement controller', () => {
 
   it('honors a no-climb face below mantle reach', async () => {
     const { input, run, fire, states, hook } = await course(60, true);
-    input.simulate('aim', true);
+    input.simulate('fire', true);
     fire(new V(0, TOP - 3, FACE));
     run(1.3);
     expect(states).not.toContain('climb');
@@ -154,13 +154,13 @@ describe('Gaff cable on the real movement controller', () => {
       physics.addStaticBox(new V(0, 10, -28), new V(10, 0.6, 0.6), null, 'metal');
     });
     const { p, input, run, fire, hook } = rig(game, fps);
-    input.simulate('aim', true);
+    input.simulate('fire', true);
     fire(new V(0, 10, -28));
     run(0.6);
     const launch = p.velocity.clone();
     expect(launch.z).toBeLessThan(-50);
     const before = hook.grapple!.length;
-    input.simulate('aim', false);
+    input.simulate('fire', false);
     run(0.1);
     const length = hook.grapple!.length;
     expect(p.velocity.z).toBeCloseTo(launch.z, 3);
@@ -180,10 +180,10 @@ describe('Gaff cable on the real movement controller', () => {
 
   it.each([30, 120])('holds a shortened line, pumps sideways and cuts at speed at %i fps', async fps => {
     const { p, input, run, fire, hook } = await course(fps);
-    input.simulate('aim', true);
+    input.simulate('fire', true);
     fire(new V(0, 31.5, 0));
     run(0.6);
-    input.simulate('aim', false);
+    input.simulate('fire', false);
     run(0.1);
     const length = hook.grapple!.length;
     expect(length).toBeGreaterThan(8);

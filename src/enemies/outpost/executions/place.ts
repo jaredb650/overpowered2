@@ -107,6 +107,29 @@ function blocked(world: PlaceWorld, feet: THREE.Vector3, radius: number, height:
   return world.overlapCapsule(_c, radius, half, MASK);
 }
 
+/** Bearings off the way he came tried for a man reeled in (radians): straight ahead of the player, else round to a side. */
+const HAUL_ANGLES: readonly number[] = [0, 25, -25, 50, -50, 85, -85, 130, -130, 180].map(d => (d * Math.PI) / 180);
+
+/**
+ * Where a man on the Gaff's hook ends up: `dist` in front of the player, who stays put, on the side he is coming from.
+ * The player needs a floor close under them; he does not (hauled up to a ledge he hangs over the edge). False if neither fits.
+ */
+export function findHaulSpot(world: PlaceWorld, man: THREE.Vector3, player: THREE.Vector3, dist: number, out: Placement): boolean {
+  const y = floorAt(world, player.x, player.y, player.z);
+  if (!Number.isFinite(y) || player.y - y > 0.6) return false;
+  out.spot.set(player.x, Math.max(y, player.y - 0.6), player.z);
+  if (blocked(world, out.spot, PLAYER_RADIUS - 0.06, PLAYER_HEIGHT)) return false;
+  const way = Math.atan2(man.x - player.x, man.z - player.z);
+  for (const a of HAUL_ANGLES) {
+    const b = way + a;
+    out.victim.set(out.spot.x + Math.sin(b) * dist, out.spot.y, out.spot.z + Math.cos(b) * dist);
+    if (blocked(world, out.victim, MAN_RADIUS - 0.1, MAN_HEIGHT)) continue;
+    out.yaw = wrapAngle(b + Math.PI);
+    return true;
+  }
+  return false;
+}
+
 /** A clear straight line between two points (a ray), or there is something in the way. */
 function clear(world: PlaceWorld, a: THREE.Vector3, b: THREE.Vector3): boolean {
   _d.subVectors(b, a);

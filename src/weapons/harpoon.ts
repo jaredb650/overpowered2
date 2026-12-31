@@ -6,19 +6,22 @@
  * - Multi-body skewer: deals 550 damage (no explosion), pierces up to 6 killed bodies along the shaft,
  *   and pins every skewered corpse onto the wall behind when the harpoon nails into a surface.
  * - Living heavy/boss enemy survival lodges the harpoon into them (`anchored_enemy`).
- * - Tap secondary to latch a fixed-length line. Hold to winch, release to swing.
- *   Player solves the wall/hull cable on its fixed clock. Living enemies retain their tow.
+ * - The spear (default) flies free. The grapple hook (hold R, `Weapons.gaffHook`) goes out on its cable: hold fire to winch,
+ *   release to swing. Player solves the wall/hull cable on its fixed clock.
+ * - The hook in a body is enemies/hook.ts's to judge: a man is reeled in to an execution, a shield or a plate is torn off
+ *   and the hook comes home with nothing spent. What it leaves alone (co-op, machines) takes the harpoon's hit and tow.
  * - Tap-to-cut (`cutTapped` / `cut()`): severs the steel rope cleanly, leaves the embedded harpoon in the wall,
  *   preserves all player momentum, and starts the next harpoon reload.
  */
 import * as THREE from 'three';
 import { CG, type CorpseHit, type Ctx, type DamageInfo } from '../core/contracts';
-import { toldKill, type EnemyInstance } from '../core/gameplay';
+import { toldKill, type EnemyInstance, type HookBite, type HookSystem } from '../core/gameplay';
 import type { GoreRegion } from '../characters/rig';
 import { GrappleLine } from '../player/grapple';
 import { clamp } from '../core/math';
 import { canHijackVehicles } from '../vehicles/drive/types';
 import { bodyTypeOf } from '../enemies/outpost/elite/plan';
+import { HOOK_TAIL, hookGeometry, hookMaterial } from './hookModel';
 
 export type HarpoonState = 'ready' | 'flying' | 'anchored_wall' | 'anchored_enemy' | 'anchored_vehicle';
 
@@ -87,10 +90,17 @@ export const HARPOON = {
   visualBlendSeconds: 0.08,
   /** Interval in seconds between cable/winch reel audio ticks. */
   reelTickInterval: 0.14,
+  /** The hook in a man too heavy to haul and with no armour left to lose: what it does to him before the tug of war. */
+  towDamage: 170,
+  /** The hook coming home on its cable: metres a second, and the most seconds of it. */
+  homeSpeed: 85,
+  homeMost: 0.4,
   /** Total visual length of the world-space harpoon spear in meters. */
   spearLength: 1.08,
 } as const;
 
+/** How far short of the surface the hook's root sits: its points go in, the flukes and the shackle stay out. */
+const HOOK_SINK = -0.05;
 const MAX_SWEEP_SLOTS = 16;
 const MAX_FREE_SPEARS = 4;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -122,6 +132,7 @@ interface EmbeddedHarpoon {
   position: THREE.Vector3;
   rotation: THREE.Quaternion;
   until: number;
+  hook: boolean;
 }
 
 /** An untethered harpoon in free flight (LMB fire, or a tethered shot cut mid-flight). */
@@ -140,6 +151,8 @@ interface FreeSpear {
   skewered: SkeweredSlot[];
   hitEnemyUids: Set<number>;
   mesh: THREE.Mesh | null;
+  /** A hook let go of in flight, not a spear. */
+  hook: boolean;
 }
 
 function makeSkeweredPool(): SkeweredSlot[] {
@@ -321,6 +334,17 @@ export class Harpoon {
   private ropeTension = 0;
   private latchTime = 0;
   private readonly line = new GrappleLine();
+  /** What the hook has hold of, by enemies/hook.ts; null: a wall, a hull, or the harpoon's own tow. */
+  private bitten: HookBite | null = null;
+  private hooks: HookSystem & { posed?: (() => void) | null } | null = null;
+  /** The hook system is taking its turn: an execution starting in it holsters the gun, which must not cut him loose. */
+  private stepping = false;
+  /** The hook came home with this detach: the round is not spent (Weapons.updateHarpoon). */
+  recovered = false;
+  private homeT = -1;
+  private homeFor = 0;
+  private readonly homeFrom = new THREE.Vector3();
+  private readonly lastMuzzle = new THREE.Vector3();
 
   get grapple(): GrappleLine | null {
     return !this.cosmetic && (this._state === 'anchored_wall' || this._state === 'anchored_vehicle')
@@ -366,6 +390,7 @@ export class Harpoon {
   private spearMesh: THREE.Mesh | null = null;
   private ropeMesh: THREE.Mesh | null = null;
   private embeddedMesh: THREE.InstancedMesh | null = null;
+  private embeddedHooks: THREE.InstancedMesh | null = null;
   private spearGeo: THREE.BufferGeometry | null = null;
   private ropeGeo: THREE.BufferGeometry | null = null;
   private spearMat: THREE.MeshStandardMaterial | null = null;
@@ -401,6 +426,7 @@ export class Harpoon {
         skewered: makeSkeweredPool(),
         hitEnemyUids: new Set<number>(),
         mesh: null,
+        hook: false,
       });
     }
     for (let i = 0; i < HARPOON.maxEmbedded; i++) {
@@ -409,6 +435,7 @@ export class Harpoon {
         position: new THREE.Vector3(),
         rotation: new THREE.Quaternion(),
         until: 0,
+        hook: false,
       });
     }
     this.cosTable = new Float32Array(HARPOON.ropeRadialSides);
@@ -506,6 +533,8 @@ export class Harpoon {
     this.flightElapsed = 0;
     this.reelTickTimer = 0;
     this.latchTime = 0;
+    this.recovered = false;
+    this.homeT = -1;
 
     this.originPos.copy(origin);
     this.pos.copy(origin);
@@ -539,6 +568,7 @@ export class Harpoon {
   ): HarpoonUpdateResult {
     this.outResult.velocityDelta = null;
     this._reeling = false;
+    this.lastMuzzle.copy(muzzle);
 
     if (dt <= 0) {
       this.outResult.reloading = this.reloadRemaining > 0;
@@ -546,6 +576,7 @@ export class Harpoon {
     }
 
     this.clock += dt;
+    if (this.homeT >= 0 && (this.homeT += dt) >= this.homeFor) this.homeT = -1;
 
     if (this.reloadRemaining > 0) {
       this.reloadRemaining = Math.max(0, this.reloadRemaining - dt);
@@ -592,11 +623,11 @@ export class Harpoon {
    * Starts the next harpoon reload.
    */
   cut(): void {
-    if (this._state === 'ready') return;
+    if (this._state === 'ready' || this.stepping) return;
     if (this._state === 'flying') {
       this.handoffTetheredToFree();
     } else if (this._state === 'anchored_wall') {
-      this.leaveEmbedded(this.anchorPos, this.embedDir);
+      this.leaveEmbedded(this.anchorPos, this.embedDir, true);
     }
     if (!this.cosmetic) {
       this.ctx.audio?.play('reload_bolt', { position: this.ctx.player?.eye, volume: 0.75, pitch: 1.15 });
@@ -626,6 +657,9 @@ export class Harpoon {
       this.embeddedMesh.count = 0;
       this.embeddedMesh.visible = false;
     }
+    if (this.embeddedHooks) this.embeddedHooks.count = 0;
+    this.homeT = -1;
+    this.recovered = false;
   }
 
   /** Dispose Three.js resources if tearing down the controller. */
@@ -636,6 +670,7 @@ export class Harpoon {
       if (this.spearMesh) scene.remove(this.spearMesh);
       if (this.ropeMesh) scene.remove(this.ropeMesh);
       if (this.embeddedMesh) scene.remove(this.embeddedMesh);
+      if (this.embeddedHooks) scene.remove(this.embeddedHooks);
       for (let i = 0; i < this.freeSpears.length; i++) {
         const m = this.freeSpears[i]!.mesh;
         if (m) scene.remove(m);
@@ -651,6 +686,7 @@ export class Harpoon {
     this.spearMesh = null;
     this.ropeMesh = null;
     this.embeddedMesh = null;
+    this.embeddedHooks = null;
     this.spearGeo = null;
     this.ropeGeo = null;
     this.spearMat = null;
@@ -715,6 +751,7 @@ export class Harpoon {
     this.flown += stepDist;
 
     if (this.flown >= HARPOON.maxRange || this.flightElapsed >= HARPOON.flightLife) {
+      this.comeHome();
       this.detach(true);
     }
   }
@@ -757,8 +794,30 @@ export class Harpoon {
 
       this.hitEnemyUids.add(enemy.uid);
 
+      const hooks = enemies.hooks ?? null;
+      const bite = hooks?.bite(enemy, h.point, dir, h.region, h.bone) ?? null;
+      if (hooks && bite && bite !== 'tow') {
+        this.bitten = bite;
+        this.hooks = hooks;
+        this.hooks.posed = this.redraw;
+        this.pos.copy(h.point);
+        this.anchorPos.copy(h.point);
+        this.anchoredEnemy = enemy;
+        this._state = 'anchored_enemy';
+        this.ropeTension = 0.8;
+        if (bite === 'haul') {
+          this.ctx.audio?.play('stake_hit_flesh', { position: h.point, volume: 1.0, pitch: 1.08 });
+          this.ctx.fx?.bloodHit?.(h.point, dir, 1.1);
+        } else {
+          this.ctx.audio?.play('metal_clang', { position: h.point, volume: 1.0, pitch: 1.05 });
+          this.ctx.fx?.sparks?.(h.point, h.normal, 16, 0xffd9a0);
+        }
+        this.ctx.audio?.play('stake_twang', { position: h.point, volume: 0.8, pitch: 1.2 });
+        return true;
+      }
+
       const dmg = this.damageScratch;
-      dmg.amount = HARPOON.damage;
+      dmg.amount = bite === 'tow' ? HARPOON.towDamage : HARPOON.damage;
       dmg.type = 'bullet';
       dmg.point.copy(h.point);
       dmg.dir.copy(dir);
@@ -898,6 +957,24 @@ export class Harpoon {
 
   private stepEnemyGrapple(dt: number, reelHeld: boolean, eye: THREE.Vector3): void {
     const enemy = this.anchoredEnemy;
+    if (this.bitten && this.hooks) {
+      this.stepping = true;
+      const step = this.hooks.step(dt, reelHeld, eye, this.anchorPos, this.embedDir);
+      this.stepping = false;
+      this.pos.copy(this.anchorPos);
+      if (step === 'on') {
+        this._reeling = reelHeld;
+        this.ropeTension = reelHeld ? 1 : Math.max(0.55, this.ropeTension - dt * 3);
+        if (reelHeld) this.tickReelSound(dt, eye);
+        return;
+      }
+      this.bitten = null;
+      this.recovered = true;
+      // Taken by an execution it is still in him; anything else, it comes back along the cable.
+      if (step !== 'executed') this.comeHome();
+      this.detach(true);
+      return;
+    }
     if (!enemy || !enemy.alive) {
       this.detach(true);
       return;
@@ -1009,7 +1086,27 @@ export class Harpoon {
     }
   }
 
+  /** The hook flies back along its cable to the gun. Only drawn: the line is already loose. */
+  private comeHome(): void {
+    this.recovered = true;
+    this.homeFrom.copy(this.pos);
+    this.homeFor = clamp(this.pos.distanceTo(this.lastMuzzle) / HARPOON.homeSpeed, 0.09, HARPOON.homeMost);
+    this.homeT = 0;
+  }
+
+  /** The body the hook is in has just been posed for this frame: the hook and the cable's end go with it. */
+  private readonly redraw = (): void => {
+    if (!this.bitten || !this.hooks) return;
+    (this.hooks as HookSystem & { where?(at: THREE.Vector3, along: THREE.Vector3): boolean }).where?.(this.anchorPos, this.embedDir);
+    this.pos.copy(this.anchorPos);
+    this.syncVisuals(this.lastMuzzle);
+  };
+
   private detach(startReload: boolean): void {
+    if (this.bitten) {
+      this.bitten = null;
+      this.hooks?.drop();
+    }
     this._state = 'ready';
     this._reeling = false;
     this.anchoredEnemy = null;
@@ -1077,6 +1174,7 @@ export class Harpoon {
     this.deactivateFree(s);
     s.active = true;
     s.source = source;
+    s.hook = false;
     s.cosmetic = cosmetic;
     s.originPos.copy(origin);
     s.pos.copy(origin);
@@ -1095,6 +1193,7 @@ export class Harpoon {
     this.deactivateFree(s);
     s.active = true;
     s.source = this.source;
+    s.hook = true;
     s.cosmetic = this.cosmetic;
     s.pos.copy(this.pos);
     s.vel.copy(this.vel);
@@ -1154,7 +1253,7 @@ export class Harpoon {
           this.ctx.audio?.play('stake_twang', { position: wall.point, volume: 1.0, pitch: 0.88 });
           this.ctx.audio?.play('impact_metal', { position: wall.point, volume: 0.9, pitch: 0.85 });
         }
-        this.leaveEmbedded(wall.point, s.embedDir);
+        this.leaveEmbedded(wall.point, s.embedDir, s.hook);
         this.deactivateFree(s);
         continue;
       }
@@ -1288,7 +1387,9 @@ export class Harpoon {
     });
     this.ctx.render?.materials?.patch?.(this.spearMat);
 
-    this.spearMesh = new THREE.Mesh(this.spearGeo, this.spearMat);
+    // The one on the cable is always the hook.
+    this.spearMesh = new THREE.Mesh(hookGeometry(), hookMaterial());
+    this.ctx.render?.materials?.patch?.(hookMaterial());
     this.spearMesh.frustumCulled = false;
     this.spearMesh.visible = false;
     scene.add(this.spearMesh);
@@ -1307,6 +1408,11 @@ export class Harpoon {
     this.embeddedMesh.count = 0;
     this.embeddedMesh.visible = false;
     scene.add(this.embeddedMesh);
+    this.embeddedHooks = new THREE.InstancedMesh(hookGeometry(), hookMaterial(), HARPOON.maxEmbedded);
+    this.embeddedHooks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.embeddedHooks.frustumCulled = false;
+    this.embeddedHooks.count = 0;
+    scene.add(this.embeddedHooks);
 
     this.ropeGeo = buildRopeGeometry(HARPOON.ropeSegments, HARPOON.ropeRadialSides);
     this.ropeMat = new THREE.MeshStandardMaterial({
@@ -1325,12 +1431,13 @@ export class Harpoon {
     this.visualsReady = true;
   }
 
-  private leaveEmbedded(point: THREE.Vector3, dir: THREE.Vector3): void {
+  private leaveEmbedded(point: THREE.Vector3, dir: THREE.Vector3, hook: boolean): void {
     const slot = this.embedded[this.embeddedHead]!;
     this.embeddedHead = (this.embeddedHead + 1) % HARPOON.maxEmbedded;
     slot.active = true;
     // Sink the broadhead tip slightly into the wall while keeping shaft & barbs protruding cleanly.
-    slot.position.copy(point).addScaledVector(dir, -0.14);
+    slot.position.copy(point).addScaledVector(dir, hook ? HOOK_SINK : -0.14);
+    slot.hook = hook;
     this.orientFromDir(dir, slot.rotation);
     slot.until = this.clock + HARPOON.stuckSeconds;
     this.uploadEmbeddedInstances();
@@ -1351,13 +1458,18 @@ export class Harpoon {
   private uploadEmbeddedInstances(): void {
     const mesh = this.embeddedMesh;
     if (!mesh) return;
-    let count = 0;
+    const hooks = this.embeddedHooks!;
+    let count = 0, held = 0;
     for (let i = 0; i < this.embedded.length; i++) {
       const slot = this.embedded[i]!;
       if (!slot.active) continue;
       this.tmpMat.compose(slot.position, slot.rotation, this.tmpScale);
-      mesh.setMatrixAt(count++, this.tmpMat);
+      if (slot.hook) hooks.setMatrixAt(held++, this.tmpMat);
+      else mesh.setMatrixAt(count++, this.tmpMat);
     }
+    hooks.count = held;
+    hooks.visible = held > 0;
+    if (held > 0) hooks.instanceMatrix.needsUpdate = true;
     mesh.count = count;
     mesh.visible = count > 0;
     if (count > 0) mesh.instanceMatrix.needsUpdate = true;
@@ -1374,8 +1486,17 @@ export class Harpoon {
   private syncVisuals(muzzle: THREE.Vector3): void {
     if (!this.visualsReady || !this.spearMesh || !this.ropeMesh) return;
     if (this._state === 'ready') {
-      this.spearMesh.visible = false;
-      this.ropeMesh.visible = false;
+      const home = this.homeT >= 0 && this.homeFor > 0;
+      this.spearMesh.visible = this.ropeMesh.visible = home;
+      if (!home) return;
+      // Tail first, along the cable, faster as it nears.
+      this.visualPos.lerpVectors(this.homeFrom, muzzle, (this.homeT / this.homeFor) ** 1.3);
+      this.tmpD.subVectors(this.homeFrom, muzzle).normalize();
+      this.orientFromDir(this.tmpD, this.tmpQuat);
+      this.spearMesh.position.copy(this.visualPos);
+      this.spearMesh.quaternion.copy(this.tmpQuat);
+      this.tailPos.copy(this.visualPos).addScaledVector(this.tmpD, -HOOK_TAIL);
+      this.updateRopeGeometry(muzzle, this.tailPos);
       return;
     }
 
@@ -1385,7 +1506,7 @@ export class Harpoon {
       this.tmpA.subVectors(this.visualStart, this.originPos).multiplyScalar(1 - alpha);
       this.visualPos.copy(this.pos).add(this.tmpA);
     } else if (this._state === 'anchored_wall') {
-      this.visualPos.copy(this.anchorPos).addScaledVector(this.embedDir, -0.14);
+      this.visualPos.copy(this.anchorPos).addScaledVector(this.embedDir, HOOK_SINK);
     } else {
       this.visualPos.copy(this.pos);
     }
@@ -1396,7 +1517,7 @@ export class Harpoon {
     this.spearMesh.visible = true;
 
     // Steel rope connects player muzzle to the harpoon tail shackle ring.
-    this.tailPos.copy(this.visualPos).addScaledVector(this.embedDir, -0.82);
+    this.tailPos.copy(this.visualPos).addScaledVector(this.embedDir, -HOOK_TAIL);
     this.updateRopeGeometry(muzzle, this.tailPos);
     this.ropeMesh.visible = true;
   }
@@ -1418,6 +1539,7 @@ export class Harpoon {
       } else {
         this.visualPos.copy(s.pos);
       }
+      m.geometry = s.hook ? hookGeometry() : this.spearGeo!;
       this.orientFromDir(s.embedDir, this.tmpQuat);
       m.position.copy(this.visualPos);
       m.quaternion.copy(this.tmpQuat);
@@ -1445,7 +1567,7 @@ export class Harpoon {
     // A helix pays out from the muzzle. On impact a wave of tension runs from the
     // shackle back to the gun, with the last turn gone in a tenth of a second.
     const flying = this._state === 'flying';
-    const coil = flying || this.latchTime < 0.11;
+    const coil = flying || (this._state !== 'ready' && this.latchTime < 0.11);
     const turns = Math.min(7, dist / 3.6);
     const slack = flying ? 0 : clamp(1 - this.ropeTension, 0, 1);
     const sag = Math.min(HARPOON.ropeSagMax, dist * 0.045) * slack;

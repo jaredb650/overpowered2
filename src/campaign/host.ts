@@ -984,6 +984,8 @@ export class GameHost implements MissionHost {
     } else {
       weapons.setLoadout(loadout.weapons, loadout.grenades);
     }
+    // A mission hands out the Gaff to climb with: it starts on the hook (hold R for the spear).
+    if (loadout.weapons.includes('gaff')) weapons.setGaffHook?.(true);
     if (loadout.chip) this.call('chip', loadout.chip);
   }
 

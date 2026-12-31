@@ -543,6 +543,8 @@ interface Flying {
   sy: number;
   sz: number;
   life: number;
+  /** A plate or shield pulled off whole lands here instead of falling through (`pull`). */
+  floor?: number;
 }
 
 export const DEFAULT_SHATTER_CHANCE = 0.45;
@@ -646,6 +648,59 @@ export class PlateDebris {
         flight.life = 2.75;
       }
     }
+  }
+
+  /**
+   * A plate pulled off him whole and sent flying at `v` m/s (the Gaff's hook), to clatter on the floor at `floor`.
+   * The caller has spent its pool.
+   */
+  pull(plate: Plate, v: THREE.Vector3, floor: number): void {
+    const { mesh } = plate;
+    mesh.updateWorldMatrix(true, false);
+    mesh.matrixWorld.decompose(this.pos, this.quat, this.scale);
+    this.finish?.loosen(mesh);
+    mesh.parent?.remove(mesh);
+    mesh.position.copy(this.pos);
+    mesh.quaternion.copy(this.quat);
+    mesh.scale.copy(this.scale);
+    mesh.visible = true;
+    const f = this.spawnFlying(mesh, false, this.scale.x || 1, this.scale.y || 1, this.scale.z || 1, v.x, v.y, v.z, rand(5, 9), rand(-3, 3), rand(-5, 5), 3.2);
+    f.floor = floor + 0.04;
+  }
+
+  /** His riot shield out of his hand in one piece, sent flying at `v` m/s. Writes where it left him into `at`. */
+  pullShield(char: CharacterInstance, militia: boolean, v: THREE.Vector3, floor: number, at: THREE.Vector3): void {
+    const prop = hideShieldProp(char);
+    if (prop) {
+      prop.updateWorldMatrix(true, false);
+      prop.matrixWorld.decompose(this.pos, this.quat, this.scale);
+    } else {
+      this.pos.copy(at);
+      this.quat.identity();
+      this.scale.set(1, 1, 1);
+    }
+    at.copy(this.pos);
+    if (!this.ctx.render?.scene) return;
+    // An empty mesh to fly, the shield's own copy inside it: the shield may be a group, and stays his for his next life.
+    const holder = new THREE.Mesh(new THREE.BufferGeometry(), plateMaterial(this.ctx));
+    if (prop) {
+      const copy = prop.clone(true);
+      copy.position.set(0, 0, 0);
+      copy.quaternion.identity();
+      copy.scale.set(1, 1, 1);
+      copy.traverse(o => {
+        o.visible = true;
+        o.layers.set(0);
+        if (o.userData?.autoBatch) delete o.userData.autoBatch;
+      });
+      holder.add(copy);
+    } else holder.add(new THREE.Mesh(plateGeometry(militia ? MILITIA_SHIELD_SPEC : RIOT_SHIELD_SPEC), plateMaterial(this.ctx)));
+    holder.frustumCulled = false;
+    holder.position.copy(this.pos);
+    holder.quaternion.copy(this.quat);
+    holder.scale.copy(this.scale);
+    const f = this.spawnFlying(holder, false, this.scale.x || 1, this.scale.y || 1, this.scale.z || 1, v.x, v.y, v.z, rand(3, 5), rand(-2, 2), rand(-6, 6), 4.5);
+    f.floor = floor + 0.07;
   }
 
   disturb(wearer: Enemy, hit: DamageInfo): void {
@@ -882,6 +937,7 @@ export class PlateDebris {
         f.mesh.rotation.x += f.sx * dt;
         f.mesh.rotation.y += f.sy * dt;
         f.mesh.rotation.z += f.sz * dt;
+        if (f.floor !== undefined && f.mesh.position.y < f.floor && f.vy < 0) this.land(f);
       }
       if (f.life < 0.3) {
         const k = Math.max(f.life / 0.3, 0.01);
@@ -908,7 +964,27 @@ export class PlateDebris {
     this.active.length = 0;
   }
 
+  /** A pulled plate or shield meets the floor: it clangs, skips, and lies down flat. */
+  private land(f: Flying): void {
+    f.mesh.position.y = f.floor!;
+    const hard = -f.vy;
+    if (hard > 2.2) {
+      this.ctx.audio?.play('metal_clang', { position: f.mesh.position, volume: Math.min(0.8, hard * 0.08), pitch: 1.2, pitchJitter: 0.12 });
+      this.ctx.fx?.sparks?.(f.mesh.position, _UP, 5, 0xffd9a0);
+      f.vy = hard * 0.28;
+      f.vx *= 0.55;
+      f.vz *= 0.55;
+      f.sx *= 0.6;
+      f.sz *= 0.6;
+      return;
+    }
+    f.vx = f.vy = f.vz = f.sx = f.sy = f.sz = 0;
+    // Flat on its back, whichever way it was turned.
+    f.mesh.rotation.set(-Math.PI / 2, 0, f.mesh.rotation.y);
+  }
+
   private retire(f: Flying): void {
+    f.floor = undefined;
     if (f.tether) {
       f.tether = undefined;
       this.tetherCount--;

@@ -61,7 +61,7 @@ type State = FlipTable['state'];
 const STANDING = 0, DOWN = 1, BROKEN = 2;
 const WHOLE = groups(CG.World, 0xffff);
 /** What stops a body: the world, without the slight things that stop only rounds. */
-const SOLID = groups(0xffff & ~CG.Sturdy, CG.World);
+const SOLID = groups(0xffff & ~(CG.Sturdy | CG.Hung), CG.World);
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), DOWNWARD = new THREE.Vector3(0, -1, 0);
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _h = new THREE.Vector3(), _at = new THREE.Vector3(), _shift = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _turn = new THREE.Quaternion();

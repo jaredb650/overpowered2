@@ -1258,6 +1258,8 @@ export class Rig implements ViewmodelRig {
     this.readAmmo(def);
     a.alt = this.ctx.weapons.launcherUp === true;
     a.altMag = a.alt ? this.ctx.weapons.ammo().mag : -1;
+    const hook = def.id === 'gaff' && this.ctx.weapons.gaffHook === true ? 1 : 0;
+    a.hook = a.draw < 1 ? hook : a.hook + clamp(hook - a.hook, -dt * 4.2, dt * 4.2);
     if (def.id === 'furrow') {
       const up = this.ctx.weapons.bayonetUp;
       if (up || a.bayonet > 0) {

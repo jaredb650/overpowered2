@@ -2860,3 +2860,20 @@ Third draft, from the owner's notes on the second:
 - Elites are heavier: `RigDef.heft` 2 (light ones 1.5, Brute and Bulwark 2.3), `EnemyDef.mass` 0.45 or 0.2, reaction profile
   `PLATED`; one in good order takes the first plain kick on his feet.
 - Look at them: `/?sandbox=executions&type=elite_trooper&exec=eliteSmash&state=downed`; sheets: `tools/scripts/elite-ground-sheet.sh`.
+
+## The Gaff's four (2026-12-31)
+
+`scenes/gaff.ts`, scenes with `haul: true`: a man reeled in on the grapple hook (`enemies/hook.ts`). Never offered on F: `allowedScenes` gives `haul` scenes only to `PickFacts.hauled`, and nothing else to him. Alone only.
+
+| Scene | Length | What |
+|---|---|---|
+| `gaffHaymaker` | 1.22 s | A right hand as he arrives (0.25): his head goes on without him, his boots swing through |
+| `gaffPiledriver` | 1.85 s | Throat and belt, thrown over backwards, down on the top of his head (0.95). Not Brutes; needs legs |
+| `gaffRipcord` | 2.08 s | Held off by the collar, one pull that does not do it (0.62), one that has the hook out with his heart on it (0.96), a palm in the face (1.52). Only with the hook in his chest or belly |
+| `gaffLeash` | 1.95 s | Spun round by the shoulder, the cable over his head, hung from it, and pulled through (1.30). Not Brutes |
+
+- **Start:** `Executions.beginHaul` from the reel, `state` `hurt`, body `stand`. The player stays put (`findHaulSpot`: a floor within 0.6 m under them, his side first, then round); he covers the last 2.3 m in the glide with an ease out, so the reel's speed carries in. The gun is down and the hands are out by 0.09 s.
+- **His body** is `manBody.ts`: hips, whole-body turn, back, head and eight limb directions in his own axes, keyed and drawn through one smooth curve each, written over his animation in the new `hooks.pose` (late, before the hands are placed, so an `on` key grips him as drawn). `jolt` is how hard he thrashes. A flip is `pitch` running to -pi.
+- The ragdoll starts from the scene's own `fling.spin` after `handOver` with zeros (`hooks.killed`): never from the animator standing under the pose.
+- Swarm creatures: `creatures.ts` `HAULED`, in every swarm mode. Watched on: trooper, sniper (from behind), Brute, Elite Rifleman, husk, leaper. The others share the rigs and have not been watched.
+- Sounds are existing catalog ones.

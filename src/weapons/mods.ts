@@ -1032,6 +1032,8 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   mattockLight: light('mattock'), mattockLam: laserSight('mattock'),
   // The AUGER's (docs/proposals/auger.md section 3; the numbers are weapons/auger.ts). One sight, one fore-end, one kind of
   // round, one loader.
+  // The Gaff's one: glass for the spear, and for picking whom the hook brings back.
+  gaffScope: { id: 'gaffScope', weapon: 'gaff', name: 'Line-of-sight scope', slot: 'sight', patch: { ads: ACOG } },
   augerScope: { id: 'augerScope', weapon: 'auger', name: 'Telescopic sight', slot: 'sight', patch: { ads: undefined, scope: true, scopeFov: 2 * Math.atan(1 / 6) * 180 / Math.PI } },
   // Stand still 0.25 s and the legs come down: 0.5 s between shots, half the kick and shake, no shove (Weapons.ts `updateBrace`).
   augerBipod: { id: 'augerBipod', weapon: 'auger', name: 'Bipod spades', slot: 'forend', patch: { brace: AUGER_BRACE } },
@@ -1283,7 +1285,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'billhookDot', 'billhookTube', 'billhookSlug',
   'mattockDot', 'mattockSlug', 'mattockRubber', 'mattockFlash', 'mattockSawn', 'mattockLong', 'mattockTube', 'mattockBrake', 'mattockDuckbill', 'mattockPound',
   'mattockGrease', 'mattockWalnut', 'mattockRibbed', 'mattockSlick',
-  'augerScope', 'augerBipod', 'augerTungsten', 'augerScab', 'augerCrank',
+  'augerScope', 'augerBipod', 'augerTungsten', 'augerScab', 'augerCrank', 'gaffScope',
   'judgeHammer', 'judgeGrip', 'judgeLong', 'judgeComp',
   'rocketTube', 'rocketWp', 'rocketThermo', 'rocketTandem', 'rocketAirburst', 'rocketTwin', 'rocketBunker', 'rocketBooster', 'rocketTripwire', 'rocketSiege', 'mglLong', 'mglTrigger', 'howitzerCluster',
   'flailDot', 'flailHolo', 'flailAcog', 'flailBox', 'flailAp', 'flailHp', 'flailPlusP', 'flailHeavy', 'flailBolt', 'flailStock',

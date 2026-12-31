@@ -291,6 +291,8 @@ export class Anim {
   mods: ReadonlySet<ModId> | null = null;
   /** The gun's second barrel is in use: the Gimlet's launcher is up. */
   alt = false;
+  /** The Gaff: 0 its spear loaded to 1 its grapple hook, eased by the rig as the mode changes. */
+  hook = 0;
   /** Rounds in that second barrel's own magazine while it is up (`mag` stays the gun's own), -1 while it is not. */
   altMag = -1;
   /** The SPRIG's Auto Sear: 0 to 1 as full auto's cone opens (weapons.searLevel), for the full-auto spasm. 0 on every other gun. */

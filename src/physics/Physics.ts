@@ -13,9 +13,9 @@ import { DevFlags } from '../core/devflags';
 export const groups = (membership: number, filter: number): number => ((membership & 0xffff) << 16) | (filter & 0xffff);
 /**
  * Filter word for a query that should hit everything in `mask`. With CG.Air in it, the invisible containment is not met. With CG.Sturdy,
- * or CG.Barrier (the player's own movement), slight things that stop only rounds are not.
+ * or CG.Barrier (the player's own movement), slight things that stop only rounds are not, nor what hangs across a window (CG.Hung).
  */
-const queryGroups = (mask: number): number => groups(mask & CG.Air ? CG.Air : mask & (CG.Sturdy | CG.Barrier) ? 0xffff & ~CG.Sturdy : 0xffff, mask);
+const queryGroups = (mask: number): number => groups(mask & CG.Air ? CG.Air : mask & (CG.Sturdy | CG.Barrier) ? 0xffff & ~(CG.Sturdy | CG.Hung) : 0xffff, mask);
 
 /** A body with this as its userData is thrown by whoever owns it, from `radialListeners`. radialImpulse skips it. */
 export const OWN_BLAST = { ownBlast: true };

@@ -15,7 +15,7 @@
  */
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import type { PhysicsSystem } from '../core/contracts';
+import { CG, type PhysicsSystem } from '../core/contracts';
 
 export interface SweepHit {
   /** 0..1 along the motion. */
@@ -79,7 +79,8 @@ export class CapsuleWorld {
   constructor(physics: PhysicsSystem, readonly radius: number, mask: number) {
     this.rapier = physics.R;
     this.world = physics.world;
-    this.groups = (0xffff << 16) | (mask & 0xffff);
+    // Not what hangs loose across a window: a blind never holds him up.
+    this.groups = ((0xffff & ~CG.Hung) << 16) | (mask & 0xffff);
     this.ray = new physics.R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
   }
 
