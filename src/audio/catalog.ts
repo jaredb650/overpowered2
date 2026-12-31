@@ -1098,8 +1098,25 @@ const gunShots: SoundDef[] = [
   shot('ultramag_suppressed_shot', 'guns/ultramag_suppressed_shot.mp3', 'gun', 0.25, 0.198, { send: 0.08 }),
   // The Hyper Mag Rebarrel (owner's hyperMag_shotImproved.mp3, 2026-12-02): colossal .50-class hand cannon blast on top of the ladder.
   shot('ultramag_hyper_shot', 'guns/ultramag_hyper_shot.mp3', 'gunHeavy', 0.46, 0.3695, { send: 0.36, duck: [0.28, 0.4] }),
-  // The Sabot (owner, 2026-11-16): anti-materiel rail-slug report standing right beside the autocannon and .50 Awl.
-  shot('sabot_shot', 'guns/sabot_shot.mp3', 'gunHeavy', 0.44, 0.219, { send: 0.32 }),
+  // The Sabot, all new on 2026-12-31 (Astra's Sound takes; docs/notes/audio.md). Its report is three takes of one shot, a whole recorded
+  // crack over a bass drop from 140 to 58 Hz, so held fire is never one sample over and over; the coils' crack is laid over it.
+  {
+    ...MIX.gunHeavy, send: 0.34, duck: [0.2, 0.32], volume: 0.52 / 0.2636, id: 'sabot_shot', kind: 'sample', loop: false, fallback: 'sabot_fire',
+    files: [1, 2, 3].map(i => `guns/sabot_shot_${i}.mp3`),
+  },
+  shot('sabot_quiet', 'guns/sabot_quiet.mp3', 'gun', 0.34, 0.1794, { send: 0.1 }),
+  shot('sabot_coil', 'guns/sabot_coil.mp3', 'gun', 0.5, 0.2448, { send: 0.14 }),
+  shot('sabot_gate_open', 'guns/sabot_gate_open.mp3', 'foley', 0.12, 0.1622),
+  shot('sabot_clip_out', 'guns/sabot_clip_out.mp3', 'foley', 0.12, 0.1533),
+  shot('sabot_clip_in', 'guns/sabot_clip_in.mp3', 'foley', 0.145, 0.24),
+  shot('sabot_gate_close', 'guns/sabot_gate_close.mp3', 'foley', 0.125, 0.1663),
+  shot('sabot_bolt_back', 'guns/sabot_bolt_back.mp3', 'foley', 0.13, 0.2215),
+  shot('sabot_bolt_forward', 'guns/sabot_bolt_forward.mp3', 'foley', 0.175, 0.2889),
+  // Under the last shot: the bolt caught open.
+  shot('sabot_bolt_lock', 'guns/sabot_bolt_lock.mp3', 'foley', 0.16, 0.2242),
+  // The wall reader finding a man a dart would reach, and the three petals coming down.
+  shot('sabot_reader', 'guns/sabot_reader.mp3', 'ui', 0.05, 0.04),
+  shot('sabot_petal', 'guns/sabot_petal.mp3', 'foley', 0.05, 0.0259, { pitchJitter: 0.08, near: 3, far: 26 }),
   // The AUGER, the 20 mm anti-tank rifle (owner + ElevenLabs, mono 44.1 kHz 160 kbit/s MP3s):
   // Shot (`auger_shot`, 2026-12-11, 2.65 s — Awl .50 at 73% speed with a 76 ms full-speed attack layer), followed by the
   // heavy industrial steel bolt ka-chunk (`auger_action`, 170 ms, dur 0.352 s, loud 0.3244) and the ringing 20 mm hollow brass

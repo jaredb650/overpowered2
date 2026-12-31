@@ -147,7 +147,10 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   // The Furrow's mods (docs/proposals/furrow-rifle.md section 3): bayonet, trench scope, cut-down, long barrel, rounds.
   | 'furrowBayonet' | 'furrowScope' | 'furrowSawn' | 'furrowLong' | 'furrowAp' | 'furrowHp' | 'furrowPlusP'
   // The AUGER's mods (docs/proposals/auger.md section 3): telescope, bipod spades, tungsten core, scab rounds, geared crank.
-  | 'augerScope' | 'augerBipod' | 'augerTungsten' | 'augerScab' | 'augerCrank';
+  | 'augerScope' | 'augerBipod' | 'augerTungsten' | 'augerScab' | 'augerCrank'
+  // The Sabot's (weapons/sabot.ts): three sights, two loads beside the Raufoss, the accelerator, a suppressor, the nine-dart clip,
+  // the two-way trigger, the bipod.
+  | 'sabotHolo' | 'sabotLong' | 'sabotReader' | 'sabotPyro' | 'sabotFins' | 'sabotCoil' | 'sabotCan' | 'sabotMag' | 'sabotBinary' | 'sabotBipod';
 
 export type Team = 'player' | 'enemy';
 
@@ -763,6 +766,8 @@ export interface ShotSpec {
   armorPiercing?: boolean;
   /** Mod/fire-mode tag for riot shield resolution, carried onto every hit's DamageInfo.shieldMode. */
   shieldMode?: import('../enemies/shieldRules').ShieldMode;
+  /** Past the first man it goes through, the round turns for the next (the Sabot's steering fins, weapons/sabot.ts). */
+  fins?: import('../weapons/sabot').FinsSpec;
   /** The gun's ammo mod, carried onto every body it strikes (DamageInfo.load). */
   load?: AmmoLoad;
   /** The modded row's armour class, carried onto every body it strikes (DamageInfo.armour). */

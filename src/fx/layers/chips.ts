@@ -117,7 +117,7 @@ void main() {
 }
 `;
 
-export type ChipShape = 'gem' | 'cube' | 'shard' | 'plate' | 'rod' | 'casing';
+export type ChipShape = 'gem' | 'cube' | 'shard' | 'plate' | 'rod' | 'casing' | 'petal';
 
 /** Sum with the other particle classes must stay at or below the 30k budget. */
 const CAPS: Record<ChipShape, number> = {
@@ -127,6 +127,7 @@ const CAPS: Record<ChipShape, number> = {
   plate: 800,
   rod: 200,
   casing: 500,
+  petal: 90,
 };
 
 export class ChipLayer {
@@ -190,6 +191,7 @@ export class ChipLayer {
       plate: make('plate', shapes.plate()),
       rod: make('rod', shapes.rod()),
       casing: make('casing', shapes.casing()),
+      petal: make('petal', shapes.petal()),
     };
   }
 
@@ -270,6 +272,7 @@ export class ChipLayer {
     r.plate.sync(now);
     r.rod.sync(now);
     r.casing.sync(now);
+    r.petal.sync(now);
   }
 
   clear(): void {

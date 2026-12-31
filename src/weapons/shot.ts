@@ -16,7 +16,7 @@ function impactCaliber(def: WeaponDef): ShotSpec['impactCaliber'] {
   if (def.pellets > 1) return 'buck';
   // The 7.62 mm rotary uses cannon brass even before the 12 mm conversion.
   if (def.id === 'buzzsaw') return def.burst ? 'rifle' : 'heavy';
-  if (def.casing === 'cannon' || def.casing === 'shotgun' || def.id === 'furrow') return 'heavy';
+  if (def.casing === 'cannon' || def.casing === 'necked' || def.casing === 'shotgun' || def.id === 'furrow') return 'heavy';
   if (def.casing === 'pistol' && def.id !== 'ultramag') return 'light';
   return 'rifle';
 }
@@ -60,6 +60,7 @@ export function fillShot(s: ShotSpec, def: WeaponDef, damage: number, m: WeaponM
   s.penetrateWalls = undefined;
   s.armorPiercing = m.deadeyePierce || (def.armorPiercing ?? false);
   s.shieldMode = def.chamber ? (def.chamber === '9mm' ? 'cal9mm' : 'cal556') : undefined;
+  s.fins = def.fins;
   s.load = def.load;
   s.armour = def.armour;
   s.falloff = REACH_ON ? def.falloff : undefined;

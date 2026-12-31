@@ -625,7 +625,7 @@ export const dartBleed = (d: Pick<DamageInfo, 'load' | 'source'>, amount: number
 export const drainDarts = (pool: number, dt: number): number => Math.min(pool, Math.max(pool / AMMO.flechette.bleedSeconds, 1) * dt);
 /** Whether a round that reached flesh sets the man alight, for a roll in 0..1: API or Dragon's breath. */
 export const ignites = (load: AmmoLoad | undefined, roll: number): boolean =>
-  (load === 'api' && roll < AMMO.api.ignite) || (load === 'dragon' && roll < AMMO.dragon.ignite);
+  (load === 'api' && roll < AMMO.api.ignite) || (load === 'dragon' && roll < AMMO.dragon.ignite) || load === 'pyro';
 export const STRAY_TANK_RADIUS = 0.8;
 /** Share of a shot tank's blast that reaches the player who shot it. Too close is a mistake, not a death sentence. */
 const TANK_SELF_DAMAGE = 0.35;
@@ -1279,8 +1279,9 @@ export class DamageModel {
       e.health -= amount;
       // A dart's hole bleeds on (EnemyManager drains it); an incendiary round sometimes lights him. Not a boss or a machine.
       if (!e.isBoss && !e.def.machine) e.darts += dartBleed(d, amount);
-      if (e.health > 0 && !e.def.fireproof && ignites(d.load, Math.random())) {
-        this.ignite(e, d.load === 'dragon' ? AMMO.dragon.burn : AMMO.api.burn);
+      // A pyrophoric dart lights the man it kills too: he goes down alight and burns on where he lies.
+      if ((e.health > 0 || d.load === 'pyro') && !e.def.fireproof && ignites(d.load, Math.random())) {
+        this.ignite(e, d.load === 'dragon' ? AMMO.dragon.burn : d.load === 'pyro' ? AMMO.pyro.burn : AMMO.api.burn);
       }
     }
     // Fire chars by what it takes as well as by the clock (EnemyManager.burnLook), on every screen: a man the flamethrower
@@ -2987,7 +2988,7 @@ export class DamageModel {
   private burnsOn(e: Enemy, d: DamageInfo): void {
     if (!DevFlags.fire || e.isBoss || d.vaporize) return;
     const byFire = d.type === 'fire';
-    if (!byFire && e.burning <= 0) return;
+    if (!byFire && e.burning <= 0 && d.load !== 'pyro') return;
     if (byFire && !e.def.fireproof) this.char(e, FIRE_DEATH_CHAR);
     this.w.ctx.gore.burnOn?.(e.char, e.def.fireproof);
   }
