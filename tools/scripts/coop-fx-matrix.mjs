@@ -954,6 +954,10 @@ const CASES = [
     } }) },
   { id: 'trommel-gear', weapon: 'buzzsaw', mods: ['trommelGear', 'trommelHolo'], fire: { hold: 2200 }, settle: 900, shotAt: 1900,
     expect: gun({ same: ['burst'], ends: ['burst'], sounds: ['trommel_shot', 'trommel_shot_last'], tol: 0.6 }) },
+  { id: 'trommel-ap', weapon: 'buzzsaw', mods: ['trommelAp'], fire: { hold: 2200 }, settle: 900, shotAt: 1900,
+    expect: gun({ same: ['burst'], ends: ['burst'], sounds: ['trommel_shot', 'trommel_shot_last'], tol: 0.6, more(s, w, ok) {
+      ok(n(w.log.tracers, 'ap') >= 20, 'the rounds have AP\'s cold streak on the watcher', w.log.tracers);
+    } }) },
   // Every fifth round burns on the watcher too, and both clusters flash.
   { id: 'trommel-twin', weapon: 'buzzsaw', mods: ['trommelTwin', 'trommelTracer', 'trommelGear'], fire: { hold: 2200 }, settle: 900, shotAt: 1900,
     expect: gun({ same: ['burst'], ends: ['burst'], sounds: ['trommel_shot', 'trommel_shot_last', 'minigun_spinup', 'minigun_spindown'], tol: 0.6, more(s, w, ok) {

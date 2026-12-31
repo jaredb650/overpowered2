@@ -8,8 +8,8 @@ import { AMMO, WEAPONS, type ArmourClass } from './data';
 import { AMMO_GUNS, MODS, MOD_ORDER, moddedDef } from './mods';
 import { makeRange, type Range } from './testkit';
 
-// Derive coverage from the actual AP/HP mods, independently of AMMO_GUNS.
-const guns = [...new Set(Object.values(MODS).filter(m => m.patch.load === 'ap' || m.patch.load === 'hp').map(m => m.weapon))];
+// Derive coverage from the actual AP/HP mods, independently of AMMO_GUNS. The Trommel has AP alone (owner, 2026-12-31).
+const guns = [...new Set(Object.values(MODS).filter(m => (m.patch.load === 'ap' || m.patch.load === 'hp') && m.id !== 'trommelAp').map(m => m.weapon))];
 const plusP = (gun: WeaponId): ModId => `${gun}PlusP` as ModId;
 
 let r: Range;

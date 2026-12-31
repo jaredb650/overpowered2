@@ -437,7 +437,7 @@ Three stackable mods for the Trommel (`buzzsaw`, key 8), each in its own slot so
 
 ## Trommel mods 2: gear ratio, tracer belt, twin, oversized holo (2026-12-31)
 
-The owner's four. They stack with everything else on the gun; only the two sights exclude each other.
+The owner's five. They stack with everything else on the gun; only the two sights exclude each other.
 
 | Mod | id | What it does | Shop |
 | --- | --- | --- | --- |
@@ -445,9 +445,11 @@ The owner's four. They stack with everything else on the gun; only the two sight
 | **Tracer belt** | `trommelTracer` | Every fifth round is drawn as `trommelTracer` (`WeaponDef.tracerEvery`): a fat red streak at 220 m/s, an afterglow for 0.34 s and six embers where it lands. No number changes. It shows over a perk's tracer | 700, wave 8 / 4 |
 | **Twin Trommel** | `trommelTwin` | A second gun geared to the first. Rate x2 after every other mod (50; 64 with the motor; **80** with both), magazine, reserve and cap x2 (240 / 480 / 720; 960 with the pack). Each round's recoil, kick, shake and FOV punch x0.6, so the whole is 1.2 times one gun's. The clusters fire in turn (`twinCluster`, barrel 0 and 1, sockets `muzzle1` and `muzzle31`), the second heard at 0.94 pitch | 5,500, wave 15 / 8 |
 | **Oversized holo sight** | `trommelHolo` | Slot `sight`. Zoom 0.42 in 0.26 s; right click spins the barrels, as the spiderweb does. Window 80 x 58 mm | 1,100, wave 10 / 5 |
+| **AP rounds** | `trommelAp` | Slot `ammo`, by every gun's AP rules (`AMMO.ap`): damage x0.8, 75% of it through a plate, the plate worn by the whole round, penetration +0.4 m. Worked out from the fitted row, so it stacks with the 12 mm (72 damage, 2.8 m). A 7.62 mm round still bursts on the first thing it strikes. AP's cold streak; the tracer belt's fifth stays red. No HP or +P for this gun | 1,400, wave 11 / 6 |
 
 - Aimed with either sight the flash is drawn at 0.32 of its size (`aimFlash`), with no muzzle smoke, and the brass drops out and down: at full size both filled the picture.
 - Co-op: the burning round goes on the fire event's `tc` (`PERK_TRACERS`, appended); the round's direction is already sent, so the wider cone needs nothing. `limitsOf` reads the 80 a second from the rows. `trommel_shot` has 12 voices and `RoundPacer` keeps 96 arrivals.
+- Filmed (`tools/scripts/trommel-crowd-film.mjs`: twin, both rate mods, one 3 s hip burst into 20 packed men, seven takes each, mean killed): plain rounds 15.4 of armoured men and 17.7 of bare ones, AP 18.0 of either, 12 mm 19.9 of armoured ones.
 - Tests: `src/weapons/trommelMods2.test.ts`. Pictures: `tools/scripts/trommel-mods2-shots.mjs`; live rates and frames: `trommel-mods2-live.mjs`; co-op rows `trommel-gear` and `trommel-twin`.
 
 ## The Bellows: a shockwave and a draw (2026-12-02)

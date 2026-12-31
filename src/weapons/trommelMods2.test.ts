@@ -5,7 +5,8 @@ import { modWares, weaponWares } from '../contracts/shop/data';
 import type { FireNote, ModId } from '../core/gameplay';
 import { limitsOf } from '../net/authority';
 import { PERK_TRACERS } from '../net/world/remoteFire';
-import { TUNING, WEAPONS } from './data';
+import { armourHit, classOf } from '../enemies/damage';
+import { AMMO, TUNING, WEAPONS } from './data';
 import { MOD_ORDER, MODS, TROMMEL_GEAR, TROMMEL_TRACER_EVERY, moddedDef, modsClash } from './mods';
 import { makeRange, type Range } from './testkit';
 import { TWIN_PITCH, TWIN_SPACING } from './trommelSound';
@@ -16,7 +17,7 @@ import { trommelDef } from './viewmodels/models/trommel';
 import { dressModel } from './viewmodels/rest';
 import { REMOTE_MODS } from './watch';
 
-const NEW: readonly ModId[] = ['trommelGear', 'trommelTracer', 'trommelTwin', 'trommelHolo'];
+const NEW: readonly ModId[] = ['trommelGear', 'trommelTracer', 'trommelTwin', 'trommelHolo', 'trommelAp'];
 const def = (...ids: ModId[]) => moddedDef('buzzsaw', new Set(ids));
 const stock = WEAPONS.buzzsaw;
 
@@ -177,6 +178,34 @@ describe('Oversized holo sight', () => {
   });
 });
 
+describe('AP rounds', () => {
+  it('goes by every gun\'s AP rules, on the 7.62 mm and on the 12 mm', () => {
+    const d = def('trommelAp');
+    expect([d.load, d.tracer]).toEqual(['ap', 'ap']);
+    expect(d.damage).toBeCloseTo(stock.damage * AMMO.ap.flesh, 9);
+    expect(d.penetration).toBeCloseTo(AMMO.ap.penetration, 9);
+    expect(d.burst).toBe(stock.burst);
+    expect(1 / d.interval).toBeCloseTo(25, 6);
+    const heavy = def('trommelAp', 'trommel12');
+    expect(heavy.damage).toBeCloseTo(WEAPONS.piledriver.damage * AMMO.ap.flesh, 9);
+    expect(heavy.penetration).toBeCloseTo(WEAPONS.piledriver.penetration + AMMO.ap.penetration, 9);
+    expect(heavy.burst).toBeUndefined();
+  });
+
+  it('puts most of a round through a plate that stops the plain one', () => {
+    const cls = classOf('buzzsaw', stock.damage);
+    const plain = armourHit(cls, 100, stock.damage, stock.damage, 1);
+    const ap = armourHit(cls, 100, stock.damage * AMMO.ap.flesh, stock.damage * AMMO.ap.flesh, 1, 'ap');
+    expect(ap.through).toBeCloseTo(stock.damage * 0.8 * 0.75, 6);
+    expect(ap.through).toBeGreaterThan(plain.through);
+  });
+
+  it('leaves the tracer belt its red fifth round', () => {
+    fit('trommelAp', 'trommelTracer');
+    expect(new Set(burst(1).drawn)).toEqual(new Set(['ap', 'trommelTracer']));
+  });
+});
+
 describe('Stacking, shop, co-op table and parts', () => {
   it('stacks everything but the two sights', () => {
     const mine = MOD_ORDER.filter(m => MODS[m].weapon === 'buzzsaw');
@@ -186,7 +215,7 @@ describe('Stacking, shop, co-op table and parts', () => {
     }
   });
 
-  it('sells all four after the gun and before wave 10 of Endless Humans', () => {
+  it('sells them all after the gun and before wave 10 of Endless Humans', () => {
     const gun = weaponWares('outpost').buzzsaw!.wave;
     const mods = modWares('outpost');
     for (const id of NEW) {
@@ -222,6 +251,8 @@ describe('Stacking, shop, co-op table and parts', () => {
       only(['barrels3', 'barrels3B', 'gearRing', 'gearRingB', 'overdriveB', 'tracerPack', 'tracerPackB', 'packFeedB', 'packDrumB'], ['barrels', 'barrelsB', 'can', 'canB', 'chuteB', 'stockMotorB']);
       dress('trommelTracer');
       only(['tracerBand', 'tracerLinks', 'can'], ['tracerPack', 'twin']);
+      dress('trommelTwin', 'trommelAp');
+      only(['apBand', 'apLinks', 'apBandB', 'apLinksB'], ['tracerLinks', 'tracerLinksB', 'apPack']);
       dress('trommelHolo');
       only(['bigHolo', 'foregrip'], ['handle', 'spiderSight']);
 

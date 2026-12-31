@@ -480,7 +480,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 1100, wave: 10,
     lore: 'A holographic sight the size of a fist, made for guns that are usually bolted to something. The window is larger than some of the Council\'s offices. Right click brings it up and spins the barrels.',
   },
-  // Endless Humans: lockWave(10) = 5, lockWave(8) = 4 and lockWave(15) = 8, all after the Trommel (4) and before wave 10.
+  // Endless Humans: lockWave(10) = 5, lockWave(8) = 4, lockWave(11) = 6 and lockWave(15) = 8, all after the Trommel (4) and before wave 10.
   trommelGear: {
     price: 1600, wave: 10,
     lore: 'A shorter gear train between the Trommel\'s motor and its barrels. A quarter more rounds a second, and the barrels no longer agree on where the middle is. Accuracy has been reclassified as an average.',
@@ -488,6 +488,10 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   trommelTracer: {
     price: 700, wave: 8,
     lore: 'Every fifth round on the belt burns the whole way there, so you can see where the other four went. So can everyone else.',
+  },
+  trommelAp: {
+    price: 1400, wave: 11,
+    lore: 'Armour-piercing rounds for the Trommel, by the belt. A little less to the man, a great deal more to whatever he was hiding behind, and then to whoever was hiding behind him.',
   },
   trommelTwin: {
     price: 5500, wave: 15,

@@ -538,6 +538,12 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     adjust: d => ({ interval: d.interval / TROMMEL_GEAR.rate, spread: d.spread * TROMMEL_GEAR.spread }),
   },
   trommelTracer: { id: 'trommelTracer', weapon: 'buzzsaw', name: 'Tracer belt', patch: { tracerEvery: TROMMEL_TRACER_EVERY } },
+  // Armour-piercing by the rules every gun's AP goes by (AMMO.ap), worked out from the row as the 12 mm rechamber leaves it, so
+  // it stacks with that. A 7.62 mm round still bursts, on the first thing it strikes.
+  trommelAp: {
+    id: 'trommelAp', weapon: 'buzzsaw', name: 'AP rounds', slot: 'ammo', patch: { load: 'ap', tracer: 'ap' },
+    adjust: d => ({ damage: d.damage * AMMO.ap.flesh, penetration: d.penetration + AMMO.ap.penetration }),
+  },
   trommelTwin: {
     id: 'trommelTwin', weapon: 'buzzsaw', name: 'Twin Trommel', patch: { twinCluster: true },
     adjust: d => ({
@@ -1375,7 +1381,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'bodkinAcog', 'bodkinMag', 'bodkinBurst5', 'bodkinAuto', 'bodkinTungsten', 'bodkinOicw',
   'raufoss', 'rivetAp', 'rivetHp', 'rivetPlusP', 'ultramagAp', 'ultramagHp', 'ultramagPlusP', 'judgeAp', 'judgeHp', 'judgePlusP',
   'autorafficaAp', 'autorafficaHp', 'autorafficaPlusP', 'autorafficaMag',
-  'sabotHolo', 'sabotLong', 'sabotReader', 'sabotPyro', 'sabotFins', 'sabotCan', 'sabotBrake', 'sabotCoil', 'sabotMag', 'sabotBinary', 'sabotBipod', 'trommel12', 'trommelPack', 'trommelMotor', 'trommelSight', 'trommelHolo', 'trommelGear', 'trommelTracer', 'trommelTwin', 'autocannonFlak', 'autocannonBarrel', 'piledriverDot', 'piledriverHolo', 'piledriverAcog',
+  'sabotHolo', 'sabotLong', 'sabotReader', 'sabotPyro', 'sabotFins', 'sabotCan', 'sabotBrake', 'sabotCoil', 'sabotMag', 'sabotBinary', 'sabotBipod', 'trommel12', 'trommelPack', 'trommelMotor', 'trommelSight', 'trommelHolo', 'trommelGear', 'trommelTracer', 'trommelAp', 'trommelTwin', 'autocannonFlak', 'autocannonBarrel', 'piledriverDot', 'piledriverHolo', 'piledriverAcog',
   'ultramagHyper', 'ultramagCan', 'ultramagDot', 'ultramagLam', 'ultramagMag', 'ultramagComp', 'ultramagSlide', 'ultramagTrigger',
   'rivetCan', 'rivetDot', 'rivetLam', 'rivetComp',
   'tackerAp', 'tackerHp', 'tackerPlusP', 'tackerNeedle', 'tackerMag', 'tackerCan', 'tackerComp', 'tackerDot', 'tackerLam', 'tackerStock',

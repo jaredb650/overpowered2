@@ -347,7 +347,7 @@ Hyper Mag alone and with each fit).
 
 All in `models/trommel.ts`. **Gear ratio:** a 40-tooth ring round the breech of the cluster and a 12-tooth brass pinion on the left
 shoulder, meshed and turning at the true ratio, behind it a shaft and a ribbed gearbox. **Tracer belt:** red bands on the can, and
-the rounds showing in the chute (or the pack's belt), every fifth one red. **Twin:** the whole gun again, reflected, 0.16 m to the
+the rounds showing in the chute (or the pack's belt), every fifth one red. **AP:** a black band between white lines on the can, and black tips. **Twin:** the whole gun again, reflected, 0.16 m to the
 right (`TWIN_SPACING`), its cluster turning the other way; a block, two yokes, rods and heat pipes join them. The two gear rings mesh
 with each other when both mods are on. The grip, trigger and sight move to the middle (`alsoMoves`), the forward grip and carry handle
 go, and the left hand is off the gun but for the reload. What the second gun wears of the other mods is `dressTwin`. **Oversized

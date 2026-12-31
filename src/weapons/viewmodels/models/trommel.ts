@@ -328,6 +328,14 @@ function canBands(m: Mesher): void {
   for (const y of [0.058, -0.062]) m.at([0, y, 0], null, () => m.box(0.1072, 0.011, 0.2262, 0.0012, 0.002));
 }
 
+/** AP's mark on a can: one wide black band under the lid between two white lines. */
+function canApBand(m: Mesher): void {
+  m.use(F.black);
+  m.at([0, 0.0415, 0], null, () => m.box(0.1068, 0.017, 0.2258, 0.0012, 0.002));
+  m.use(F.white);
+  for (const y of [0.0525, 0.0305]) m.at([0, y, 0], null, () => m.box(0.107, 0.0035, 0.226, 0.0008, 0.001));
+}
+
 /** Runs `fn` in the frame of each link of the short chute, `flip` for the twin's, which comes in from the right. */
 function chuteLinks(m: Mesher, flip: boolean, fn: (i: number) => void): void {
   const f = flip ? -1 : 1;
@@ -355,10 +363,24 @@ function chuteBody(m: Mesher, flip: boolean): void {
 /** The rounds' noses out of the front of the chute, and their case heads out of the back: every fifth one painted red. */
 function chuteRounds(m: Mesher, flip: boolean): void {
   chuteLinks(m, flip, i => {
+    // A red nose is a hair bigger than AP's black one (`chuteAp`), so with both mods on, the fifth is still red.
+    const r = burns(i) ? 0.0052 : 0.0044;
     m.use(burns(i) ? F.red : F.copper);
-    m.at([0, 0.001, -0.037], null, () => m.lathe([[0.0044, 0.002, 0], [0.0044, -0.004], [0.003, -0.012], [0.0008, -0.0185, 0]], 10));
+    m.at([0, 0.001, -0.037], null, () => m.lathe([[r, 0.002, 0], [r, -0.004], [r - 0.0014, -0.012], [0.0008, burns(i) ? -0.0205 : -0.0185, 0]], 10));
     m.use(burns(i) ? F.red : F.brass);
     m.at([0, 0.001, 0.0385], null, () => m.cyl(0.0052, 0.005, 10));
+  });
+}
+
+/** AP in the chute: black tips over a white ring, brass heads behind. */
+function chuteAp(m: Mesher, flip: boolean): void {
+  chuteLinks(m, flip, () => {
+    m.use(F.white);
+    m.at([0, 0.001, -0.037], null, () => m.lathe([[0.0048, 0.002, 0], [0.0048, -0.0045], [0.0046, -0.005, 0]], 10));
+    m.use(F.black);
+    m.at([0, 0.001, -0.037], null, () => m.lathe([[0.0047, -0.005, 0], [0.0036, -0.0125], [0.0008, -0.0195, 0]], 10));
+    m.use(F.brass);
+    m.at([0, 0.001, 0.0382], null, () => m.cyl(0.005, 0.005, 10));
   });
 }
 
@@ -366,11 +388,13 @@ function ammoCan(m: Mesher): void {
   m.part('can', [-(HALF + 0.066), -0.012, -0.01], () => {
     canBody(m, -1);
     m.part('tracerBand', [0, 0, 0], () => canBands(m));
+    m.part('apBand', [0, 0, 0], () => canApBand(m));
   });
   // The chute is one part so a whole run of it can be shaken by the feed. Links as wide as a 20 mm round is long.
   m.part('chute', [-(HALF + 0.016), 0.096, -0.01], () => {
     chuteBody(m, false);
     m.part('tracerLinks', [0, 0, 0], () => chuteRounds(m, false));
+    m.part('apLinks', [0, 0, 0], () => chuteAp(m, false));
   });
 }
 
@@ -490,8 +514,8 @@ function overdriveBody(m: Mesher): void {
  * articulated flexible steel-and-brass ammo belt sweeping back toward the player's back (`packFeed`), plus a studio-only
  * rotary backpack drum pack (`packDrum`, visible in the shop studio and inspect view, hidden in first-person).
  */
-/** `piece`: the belt (`feed`), the red over every fifth round on it (`tracers`), or the pack itself (`drum`). */
-function packPiece(m: Mesher, piece: 'feed' | 'tracers' | 'drum'): void {
+/** `piece`: the belt (`feed`), the red over every fifth round on it (`tracers`), AP's black tips (`ap`), or the pack itself (`drum`). */
+function packPiece(m: Mesher, piece: 'feed' | 'tracers' | 'ap' | 'drum'): void {
   const p0: V3 = [-0.088, 0.084, -0.024];
   const p1: V3 = [-0.148, 0.034, 0.012];
   const p2: V3 = [-0.146, -0.044, 0.155];
@@ -566,6 +590,14 @@ function packPiece(m: Mesher, piece: 'feed' | 'tracers' | 'drum'): void {
         m.use(F.copper);
         m.at([-0.020, 0.0005, 0], [0, Math.PI / 2, 0], () => m.lathe([[0.0044, 0.006, 0], [0.0032, -0.002], [0.0007, -0.008, 0]], 8));
       });
+    }
+  }
+
+  if (piece === 'ap') {
+    m.use(F.black);
+    for (let i = 0; i < PACK_LINKS; i++) {
+      const f = ribbonFrame((i + 0.5) / PACK_LINKS);
+      m.at(f.pt, f.rot, () => m.at([-0.0195, 0.0006, 0], [0, Math.PI / 2, 0], () => m.lathe([[0.005, 0.007, 0], [0.0039, -0.002], [0.001, -0.009, 0]], 10)));
     }
   }
 
@@ -645,6 +677,7 @@ function ammoBackpack(m: Mesher): void {
   m.part('packFeed', [0, 0, 0], () => {
     packPiece(m, 'feed');
     m.part('tracerPack', [0, 0, 0], () => packPiece(m, 'tracers'));
+    m.part('apPack', [0, 0, 0], () => packPiece(m, 'ap'));
   });
   m.part('packDrum', [0, 0, 0], () => packPiece(m, 'drum'));
 }
@@ -807,14 +840,17 @@ function twin(m: Mesher): void {
     m.part('canB', [TWIN + HALF + 0.066, -0.012, -0.01], () => {
       canBody(m, 1);
       m.part('tracerBandB', [0, 0, 0], () => canBands(m));
+      m.part('apBandB', [0, 0, 0], () => canApBand(m));
     });
     m.part('chuteB', [TWIN + HALF + 0.016, 0.096, -0.01], () => {
       chuteBody(m, true);
       m.part('tracerLinksB', [0, 0, 0], () => chuteRounds(m, true));
+      m.part('apLinksB', [0, 0, 0], () => chuteAp(m, true));
     });
     m.part('packFeedB', [0, 0, 0], () => {
       other(() => packPiece(m, 'feed'));
       m.part('tracerPackB', [0, 0, 0], () => other(() => packPiece(m, 'tracers')));
+      m.part('apPackB', [0, 0, 0], () => other(() => packPiece(m, 'ap')));
     });
     m.part('packDrumB', [0, 0, 0], () => other(() => packPiece(m, 'drum')));
   });
@@ -844,6 +880,7 @@ function dressTwin(model: Model): NonNullable<ViewDef['dress']> {
     show('tracerBandB', burn);
     show('tracerLinksB', burn);
     show('tracerPackB', burn);
+    for (const name of ['apBandB', 'apLinksB', 'apPackB']) show(name, mods.has('trommelAp'));
   };
 }
 
@@ -1244,7 +1281,7 @@ export function trommelDef(kit: Kit): ViewDef {
     animate: clip,
     readout,
     dress: dressTwin(model),
-    // Eight mods, all stacking but the two sights. What the twin's second gun wears of the others is `dressTwin`'s.
+    // Nine mods, all stacking but the two sights. What the twin's second gun wears of the others is `dressTwin`'s.
     mods: {
       trommel12: { part: 'rechamber', hides: 'barrels', muzzle: 'muzzle3' },
       trommelPack: { part: 'packFeed', studioOnly: 'packDrum', hides: ['can', 'chute'] },
@@ -1252,6 +1289,7 @@ export function trommelDef(kit: Kit): ViewDef {
       trommelSight: { part: 'spiderSight', sight: [0, SIGHT_Y, FRONT_SIGHT_Z], rear: [0, SIGHT_Y, REAR_SIGHT_Z], relief: 0.57 },
       trommelHolo: { part: 'bigHolo', hides: 'handle', sight: [0, BIG_HOLO_Y, BIG_HOLO_Z], rear: null, relief: 0.4 },
       trommelGear: { part: 'gearTrain', also: ['gearRing', 'gearPinion'], spinScale: 1.25 },
+      trommelAp: { part: 'apBand', also: ['apLinks', 'apPack'] },
       trommelTracer: { part: 'tracerBand', also: ['tracerLinks', 'tracerPack'] },
       // The grip, the trigger and the sight stand between the two guns.
       trommelTwin: {

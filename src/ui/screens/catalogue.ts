@@ -580,6 +580,7 @@ const SPECIAL_EFFECT: Readonly<Record<string, string>> = {
   trommelHolo: 'Fist-sized holographic sight with a huge window and a ring-and-dot reticle; right click raises it and spins the barrels.',
   trommelGear: '25% more rounds a second on top of the motor, but every round scatters in a cone three times as wide.',
   trommelTracer: 'Every fifth round is a bright burning tracer, so you can see where you are shooting. Changes nothing else.',
+  trommelAp: 'Most of each round goes through armour plates and on into a second man. 20% less damage to flesh. Stacks with the 12 mm.',
   trommelTwin: 'A second set of barrels: double the fire rate on top of every other mod, double the magazine and double the reserve.',
   harrow9mm: 'Rebuilds the rifle in 9 mm: faster, almost no kick, 30 rounds (40 extended). Weaker, and fades past 40 m.',
   harrow556: 'Rebuilds the rifle in 5.56: a black polymer receiver, faster and steadier, 30 rounds (40 extended). A lighter hit.',

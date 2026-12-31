@@ -6,6 +6,7 @@
 const SETS = {
   stock: [], gear: ['trommelGear'], tracer: ['trommelTracer'], twin: ['trommelTwin'],
   'twin-gear-tracer': ['trommelTwin', 'trommelGear', 'trommelTracer'],
+  ap: ['trommelAp'], 'twin-ap': ['trommelTwin', 'trommelAp', 'trommelGear'], 'ap-tracer': ['trommelAp', 'trommelTracer'], 'ap-pack': ['trommelAp', 'trommelPack'],
   holo: ['trommelHolo'], 'twin-holo': ['trommelTwin', 'trommelHolo', 'trommelTracer'],
   'twin-12': ['trommelTwin', 'trommel12', 'trommelGear'],
   all: ['trommelTwin', 'trommel12', 'trommelGear', 'trommelTracer', 'trommelPack', 'trommelMotor', 'trommelSight'],

@@ -182,6 +182,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   trommelHolo: { look: 'none', sees: SIGHT },
   trommelGear: { look: 'rate', sees: 'a quarter more rounds a second, scattered as the shooter\'s went (each round\'s own direction is sent)' },
   trommelTracer: { look: 'round', sees: 'the same fifth round burning as on the shooter\'s screen, its afterglow and its embers' },
+  trommelAp: { look: 'round', sees: AP },
   trommelTwin: { look: 'rate', sees: 'the second barrel cluster on the gun, twice the rounds, flashes and tracers out of each cluster in turn' },
   autocannonFlak: { look: 'shell', sees: 'the flak shell\'s air burst: ring, sparks, light and fragment tracers' },
   autocannonBarrel: { look: 'shell', sees: 'the faster 20 mm shell in flight' },
