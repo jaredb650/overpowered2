@@ -308,6 +308,12 @@ export interface WeaponDef {
   carrySpeed?: number;
   /** Feeds straight from the reserve pool with no magazine and no reloading (the Kiln's backpack tank, the Trommel's ammo backpack). */
   packFed?: boolean;
+  /** Every this many rounds is a burning tracer (`trommelTracer`), over whatever the round would have drawn: the Trommel's tracer belt. */
+  tracerEvery?: number;
+  /** Share of its muzzle flash that is drawn while aimed: a gun whose muzzles lie right under its sight picture. Unset: all of it. */
+  aimFlash?: number;
+  /** Two barrel clusters on one gun, firing in turn (the Trommel's twin): the round's barrel is 0 or 1, and socket `muzzle1` is the second's. */
+  twinCluster?: boolean;
   /** Per-gun barrel spin-up / spin-down times and drive-motor pitch multiplier (overrides `TUNING.buzzsaw` for a modded rotary). */
   spin?: { readonly spinUp?: number; readonly spinDown?: number; readonly pitch?: number };
   /** Multiplies impact effects and decals on the world. */

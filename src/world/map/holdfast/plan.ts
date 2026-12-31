@@ -95,8 +95,6 @@ export const CRANE_STREET = rect(-8, 8, 163, 15);
 export const SALT_STREET = rect(82, 26, 163, 32);
 /** The street from Salt Street north to Crane Street and on as the quay road. */
 export const QUAY_STREET = rect(116, 15, 122, 42);
-/** The lane behind the wall, from the firing steps to the first row of houses. */
-export const WALL_LANE = { z0: 42, z1: WALL_Z - 0.3 } as const;
 
 /**
  * Market blocks between lanes 3 to 5 m wide. Each has a terrace of painted houses along one face (`row`), its flat roof a floor
@@ -327,5 +325,4 @@ export const BARRACKS: readonly BarracksDef[] = [
   { tag: 'barracks.cannery', x: 145, z: -35.5, yaw: -Math.PI / 2, spawn: [139, 0, -35.5], label: 'CANNERY GARRISON BARRACKS' },
   { tag: 'barracks.harbour', x: 71, z: -94, yaw: 0, spawn: [71, 0, -88], label: 'HARBOUR GARRISON BARRACKS' },
 ];
-
 

@@ -552,6 +552,21 @@ describe('facial trauma', () => {
     }
   });
 
+  it.each(['rifle', 'heavyRifle', 'slug', 'buck'] as const)('opens a %s hit where it went in and nowhere else', impact => {
+    // Points on the skin of the fitted head: temple, brow, crown and the back of it, each hit straight on and from the front.
+    for (const [x, y, z] of [[0.075, 0.03, 0.03], [0.03, 0.045, 0.125], [0, 0.11, 0.03], [-0.05, 0.05, -0.075]] as const) {
+      const at = new V(x, fit.eyeY + y, z), out = at.clone().sub(new V(0, fit.eyeY + 0.016, 0)).normalize();
+      for (const path of [out.clone().negate(), new V(0, 0, z < 0 ? 1 : -1)]) {
+        const cut = ballisticSection(fit, at, path, impact, true), axis = cut.half.clone().normalize(), to = at.clone().sub(cut.centre);
+        expect(to.clone().addScaledVector(axis, -to.dot(axis)).length()).toBeLessThan(1e-6);
+        expect(sectionDistance(cut, at)).toBeGreaterThan(0.02);
+        // The jaw, and the other side of his head, stay on.
+        expect(sectionDistance(cut, jaw)).toBeLessThan(0);
+        expect(sectionDistance(cut, at.clone().addScaledVector(out, -0.13))).toBeLessThan(0);
+      }
+    }
+  });
+
   it('keeps separate orbital hits and never closes the first when the same point is hit again', () => {
     const shot = (x: number) => ballisticSection(fit, new V(x, fit.eyeY, fit.brow), new V(0, 0, -1), 'rifle');
     const a = shot(-0.009), b = shot(0.009), repeat = shot(-0.009);
@@ -574,7 +589,7 @@ describe('facial trauma', () => {
       const snap = effects.snapshot(c)!;
       const cut = snap.cuts[0]!;
       expect(!!cut.classic).toBe(classic);
-      expect(cut.half.length()).toBeCloseTo(classic ? 0.056 : 0.146);
+      expect(cut.half.length()).toBeCloseTo(classic ? 0.07 : 0.146);
       expect(snap.flaps.length).toBeGreaterThan(0);
       expect(snap.flaps.every(site => !!site.scalp === !classic)).toBe(true);
       effects.restore(c, snap);
@@ -586,8 +601,8 @@ describe('facial trauma', () => {
   it('unseats an eye on the fractured margin and keeps the other socket outside the break', () => {
     const { c, effects, head, step, find } = setup();
     const dir = new V(0, 0, -1).transformDirection(head.matrixWorld);
-    const point = new V(0.037, fit.eyeY + 0.036, 0.11).applyMatrix4(head.matrixWorld);
-    const surface = { part: -1, point: new V(0.037, 1.728, 0.11), normal: new V(0, 0, 1), mask: WoundRegion.cranial };
+    const point = new V(0.052, fit.eyeY + 0.004, 0.112).applyMatrix4(head.matrixWorld);
+    const surface = { part: -1, point: new V(0.052, 1.696, 0.112), normal: new V(0, 0, 1), mask: WoundRegion.cranial };
     effects.breakOnKill(c, { point, dir, surface, type: 'bullet', source: 'harrow', force: 0, amount: 70, bone: B.head }, 'rifle', false);
     step();
     expect(find('eye')).toBeDefined();

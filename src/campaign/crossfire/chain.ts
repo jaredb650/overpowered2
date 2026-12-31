@@ -25,8 +25,6 @@ export const CROSSFIRE_PART_CONTRACTS = {
   4: 'crossfire_return',
 } as const;
 
-export type CrossfireContractId = (typeof CROSSFIRE_PART_CONTRACTS)[CrossfirePart];
-
 export interface CrossfireChainState {
   active: boolean;
   part: CrossfirePart;
@@ -78,8 +76,6 @@ export const CROSSFIRE_CALL_DOCS = {
   'cf.straitCarrierUmbrella': 'Activate CVN-91 and escort frigate CIWS/SAM umbrella as the Lancer approaches `STRAIT_CARRIER_RECOVERY_Z`; signals `cf:lancer_recovered`.',
   'cf.crossfireDebrief': 'Run carrier flyby debrief camera, record full 4-part Crossfire completion, and clear `sessionStorage` chain state.',
 } as const;
-
-export type CrossfireCallName = keyof typeof CROSSFIRE_CALL_DOCS;
 
 /** Set of all documented `cf.*` director call names for runtime binding & test verification. */
 export const CROSSFIRE_CALLS: ReadonlySet<string> = new Set<string>(Object.keys(CROSSFIRE_CALL_DOCS));

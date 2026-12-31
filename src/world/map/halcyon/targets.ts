@@ -972,11 +972,3 @@ export function getHalcyonTarget(id: string): HalcyonTargetDef | undefined {
   return HALCYON_TARGETS.find(t => t.id === id);
 }
 
-export function getHalcyonTargetsByCategory(category: HalcyonTargetCategory): readonly HalcyonTargetDef[] {
-  return HALCYON_TARGETS.filter(t => t.category === category);
-}
-
-/** Reverse index from `StructuralClusterSpec.id` to its parent `HalcyonTargetDef.id`. */
-export const HALCYON_CLUSTER_TO_TARGET: Readonly<Record<string, string>> = Object.fromEntries(
-  HALCYON_TARGETS.flatMap(t => t.clusterIds.map(cid => [cid, t.id] as const)),
-);

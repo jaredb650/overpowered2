@@ -195,10 +195,6 @@ export function getPvpMapLayout(mapId: string): PvpMapLayout | null {
   return PVP_MAP_LAYOUTS[mapId] ?? null;
 }
 
-export function getPvpVehicleLayout(mapId: string): PvpVehicleMapLayout | null {
-  return PVP_VEHICLE_LAYOUTS[mapId] ?? null;
-}
-
 export const PVP_MAP_IDS: readonly string[] = [
   'sandglass',
   'abattoir',

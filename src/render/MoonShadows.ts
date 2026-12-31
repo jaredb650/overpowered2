@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { shareAcrossMeshes } from './drawList';
 import type { EngineUniforms } from './engine';
 
 /** Drawn into the static shadow map and nowhere else. */
@@ -36,7 +37,8 @@ export class MoonShadows {
   private dynamicMap: THREE.WebGLRenderTarget | null = null;
   private readonly staticCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, LIGHT_DEPTH);
   private readonly dynamicCamera = new THREE.OrthographicCamera(-DYNAMIC_HALF, DYNAMIC_HALF, DYNAMIC_HALF, -DYNAMIC_HALF, 1, LIGHT_DEPTH);
-  private readonly depthMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 2 });
+  /** What every caster is drawn with. The renderer puts it on them as it filters them (`Renderer.filterList`). */
+  readonly depthMaterial = shareAcrossMeshes(new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 2 }));
   private bounds = new THREE.Box3(new THREE.Vector3(-170, -10, -170), new THREE.Vector3(170, 60, 170));
   private staticDirty = false;
 
@@ -101,9 +103,7 @@ export class MoonShadows {
       renderer.setRenderTarget(this.staticMap);
       if (canInvalidate) gl.invalidateFramebuffer(gl.FRAMEBUFFER, INVALIDATE_COLOR);
       renderer.clear(false, true, false);
-      scene.overrideMaterial = this.depthMaterial;
       draw('static', cam);
-      scene.overrideMaterial = null;
       if (canInvalidate) gl.invalidateFramebuffer(gl.FRAMEBUFFER, INVALIDATE_COLOR);
       this.engine.opShadowMatS.value.copy(_bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
       const texel = (half * 2) / this.staticMap.width;
@@ -138,9 +138,7 @@ export class MoonShadows {
       renderer.setRenderTarget(this.dynamicMap);
       if (canInvalidate) gl.invalidateFramebuffer(gl.FRAMEBUFFER, INVALIDATE_COLOR);
       renderer.clear(false, true, false);
-      scene.overrideMaterial = this.depthMaterial;
       draw('dynamic', cam);
-      scene.overrideMaterial = null;
       if (canInvalidate) gl.invalidateFramebuffer(gl.FRAMEBUFFER, INVALIDATE_COLOR);
       this.engine.opShadowMatD.value.copy(_bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
       this.engine.opShadowInfo.value.y = 1 / this.dynamicMap.width;

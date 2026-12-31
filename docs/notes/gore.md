@@ -1928,6 +1928,23 @@ one wave per seed, so each of these percentages represents only a few bodies.
 | Harrow | 0/15 (0%) → 9/15 (60%) | 0/13 (0%) → 8/11 (73%) |
 | SMG | 0/27 (0%) → 1/14 (7%) | 0/17 (0%) → 1/6 (17%) |
 
+**Since 2026-12-31 a trunk opens by the place, not by the total** (`torsoImpact.ts`; the figures above are the rule before). The owner: "too many torso
+explosions", "you never get to see bullet holes dynamically peel away". On the old rule two Harrow rounds or four of a pistol's, anywhere on the trunk, put
+one fixed crater over whatever they had done. Now each hit is booked where it landed (9.5 cm a place, 16 for a shell's pellets, six places a body, no
+decay) and a place gives way at 240 of damage plus 0.8 of force (a pellet counts one and a half). How far past that it went sizes the opening: 6 to 10 cm, and
+ribs and an organ leave him only when most of it has gone. Everything else is the rounds' own holes, which already tear, join and hang.
+
+| Trooper, 30 kills a gun at 5 m (`tools/scripts/gore-audit.mjs`) | Before | Now |
+|---|---:|---:|
+| Harrow, Gimlet, SPRIG chests blown open | 18, 12, 7 | 0, 0, 0 |
+| Shotgun, first pass of the new rule at 5 m | 27 | 6 |
+| Shotgun, final rule at 2.5, 4, 6 and 9 m (20 kills each) | not taken | 16, 11, 11, 0 |
+| Ultramag (now a fist-sized hole, nothing flies out) | 28 | 27 |
+
+**Skulls break where the round went in** (`ballisticSection`, `cranial.ts`). A break was worked out from the middle of the skull and moved part of the way toward
+the hit: 5 to 10 cm off as a rule, up to 12. Its axis now goes through the entry, a closed crater square on and a furrow along the round at a graze.
+No bullet or pellet puts on one of the five ready-made stumps any more where the head has a fitted skull (`breakShape`); blasts, blows and heads without one still do.
+
 **The kit.** A trunk is never cut in a fight. `Gore.warm`, called by `Game` after the characters load, borrows one instance
 of each flesh humanoid archetype, hides its head and limbs (their caps close the holes), bakes it in bind pose
 (`bakePose(true)`), and cuts it with five fixed planes into every way it breaks (`buildKit`: about 6 to 28 ms an archetype,

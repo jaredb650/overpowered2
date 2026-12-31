@@ -128,12 +128,6 @@ export const TURNED_BAILIFF_ANIM_STYLE: MoveStyle = {
   twitch: 0.3,
 };
 
-/** Combined lookup including variant styles for runtime animator registration. */
-export const ALL_SUMP_STYLES: Readonly<Record<string, MoveStyle>> = {
-  ...SUMP_ANIM_STYLES,
-  [SUMP_VARIANTS.turnedBailiff]: TURNED_BAILIFF_ANIM_STYLE,
-};
-
 /** Rig pose guardrails specified in `docs/notes/sump-models.md` §3. */
 export const SUMP_RIG_LIMITS = {
   /** Spitter: neck pitch back limited to 0.5 rad so skull never enters dorsal sac. */

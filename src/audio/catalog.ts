@@ -854,8 +854,6 @@ const destructionSamples: SoundDef[] = [
   },
 ];
 
-
-
 /**
  * A gun shot set by how loud it lands rather than by its file's level: `level` is its place on the gun ladder and `loud`
  * is the file's own loudness (analyze.ts `loudness`, the loudest 50 ms), measured when it was added. Remeasure if a file
@@ -1200,8 +1198,9 @@ const gunShots: SoundDef[] = [
   // is faded out from 90 to 130 ms after its onset (half cosine) and cut there. 0.26 on the ladder, the Tacker's: a barrage
   // measures 0.39 at 25 rounds a second (3.6 dB over one round), level with the Piledriver's single shot (0.39), over the
   // Flail's (0.34) and the old barrage loop (0.345), and 6.4 dB over reload foley (0.125). The wet round plays at the dry
-  // one's gain, as recorded. Nine voices, oldest out: at 66 a second nine rounds ring at once. The jitter is the caller's.
-  { ...shot('trommel_shot', 'guns/trommel_shot.mp3', 'gun', TROMMEL.level, TROMMEL.loud, { send: 0.2, maxVoices: 9, perFrame: 8, pitchJitter: 0 }), fallback: 'minigun_fire' },
+  // one's gain, as recorded. Twelve voices, oldest out: at 80 a second (the twin with both rate mods)
+  // eleven rounds ring at once. The jitter is the caller's.
+  { ...shot('trommel_shot', 'guns/trommel_shot.mp3', 'gun', TROMMEL.level, TROMMEL.loud, { send: 0.2, maxVoices: 12, perFrame: 8, pitchJitter: 0 }), fallback: 'minigun_fire' },
   { ...shot('trommel_shot_last', 'guns/trommel_shot_last.mp3', 'gun', TROMMEL.level, 0.3121, { send: 0.12, maxVoices: 2, pitchJitter: 0 }), fallback: 'minigun_fire' },
   // The Bastion fires a single spatial round per muzzle flash, with room for the previous tails.
   shot('bastion_rotary_close', 'guns/trommel_shot.mp3', 'enemyGun', 0.29, TROMMEL.loud, {
@@ -2114,10 +2113,6 @@ export function renderRank(def: SoundDef, variant: number): number {
   let tier = RENDER_TIERS.findIndex(pattern => pattern.test(def.id));
   if (tier < 0) tier = RENDER_TIERS.length;
   return tier * 2 + (variant > 0 ? 1 : 0);
-}
-
-export function synthCount(): number {
-  return [...CATALOG.values()].reduce((n, d) => n + (d.kind === 'synth' ? 1 : 0), 0);
 }
 
 /** `sump`: this page is a Sump map, whose creatures are in its opening fight. */

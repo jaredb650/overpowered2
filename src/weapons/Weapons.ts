@@ -39,7 +39,7 @@ import { CHARGES, CHARGE_LABEL } from './chargeData';
 import { FLAK } from './flak';
 import { Painter, angleOff, type PaintCandidate } from './swarm';
 import { isMelee } from './melee/data';
-import { TrommelRounds } from './trommelSound';
+import { TrommelRounds, TWIN_PITCH } from './trommelSound';
 import { spindownOffset, spinupOffset } from '../audio/minigun';
 import { Kick } from './melee/Kick';
 import { KneeFlurry } from './melee/kneeFlurry';
@@ -325,6 +325,8 @@ export class Weapons implements WeaponSystem, Guard {
   };
   /** Alternates twin-tube rocket barrels when bottomlessMag keeps mag constant. */
   private twinBarrel = 0;
+  /** Rounds since the tracer belt's last burning one (`WeaponDef.tracerEvery`). */
+  private beltAt = 0;
   /** What each `select` gun's selector is on (hold R), unset for its first mode. Kept across a switch, cleared by a reset. */
   private readonly selector = new Map<WeaponId, FireSelect>();
   /** What each `rateSelect` gun's electronic RPM index is on (hold R), default 0. Kept across switches, cleared by reset. */
@@ -620,6 +622,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.oicwLocked = null;
     this.resetRocketAirburst();
     this.twinBarrel = 0;
+    this.beltAt = 0;
     this.resetHyper();
     ROCKET_LASER.sight = ROCKET_LASER.on = false;
     this.drawLeft = 0;
@@ -3056,7 +3059,7 @@ export class Weapons implements WeaponSystem, Guard {
       this.trommel.frame(this.ctx.audio, dt, !this.rattled);
       this.rattled = true;
       while (s.cooldown <= 0 && this.canShoot(s)) {
-        this.trommel.round(this.ctx.audio, s.cooldown, s.def.loopPitch ?? 1);
+        this.trommel.round(this.ctx.audio, s.cooldown, (s.def.loopPitch ?? 1) * (s.def.twinCluster && (this.twinBarrel & 1) ? TWIN_PITCH : 1));
         this.shootGun(s, false);
         s.cooldown += interval;
       }
@@ -3319,7 +3322,7 @@ export class Weapons implements WeaponSystem, Guard {
   private flashAtMuzzle(def: WeaponDef, at: THREE.Vector3, left: boolean, barrel: number, kind = def.muzzle): void {
     const { fx, render, viewmodel } = this.ctx;
     const dir = this.flashDir.set(0, 0, -1).applyQuaternion(render.camera.quaternion);
-    fx.muzzleFlash(this.flashPoint(at), dir, kind, { pattern: def.muzzlePattern, source: viewmodel, left, barrel, sight: this.scopeShown && (def.id === 'sabot' || def.id === 'auger') });
+    fx.muzzleFlash(this.flashPoint(at), dir, kind, { pattern: def.muzzlePattern, source: viewmodel, left, barrel, sight: this.scopeShown && (def.id === 'sabot' || def.id === 'auger'), size: def.aimFlash === undefined ? undefined : lerp(1, def.aimFlash, this.aim) });
   }
 
   /** The shared frame-of-the-shot beats: flash, light, sound, recoil, shake, brass, event. */
@@ -3387,6 +3390,7 @@ export class Weapons implements WeaponSystem, Guard {
     c.events.emit('weapon:fired', e);
     note.rays = note.cone = note.seed = 0;
     note.alt = note.aimed = false;
+    note.tracer = null;
   }
 
   /** Emits `weapon:impact` when a hitscan ray strikes world geometry (non-enemy), using pooled scratch structs. */
@@ -3449,7 +3453,10 @@ export class Weapons implements WeaponSystem, Guard {
     // The handheld 105 animates its own brass through the open door. Keep
     // the landing sound on that side without spawning another case.
     const sideEject = def.id === 'howitzer';
-    const out = this.w.copy(player.velocity).addScaledVector(this.right, sideEject ? -5 : 2.6).addScaledVector(UP, sideEject ? 1.3 : 2.4);
+    // A rotary gun up at the eye drops its brass out and down: thrown up, twenty-five a second go through the sight picture.
+    const low = def.mode === 'spin' ? this.aim : 0;
+    const out = this.w.copy(player.velocity).addScaledVector(this.right, sideEject ? -5 : 2.6).addScaledVector(UP, sideEject ? 1.3 : lerp(2.4, -1.2, low));
+    if (low > 0) port.addScaledVector(this.right, (def.twinCluster ? 0.22 : 0.1) * low).addScaledVector(UP, -0.1 * low);
     c.fx.shellCasing(port, out, def.casing!, sideEject);
   }
 
@@ -3485,6 +3492,8 @@ export class Weapons implements WeaponSystem, Guard {
       ? Math.max(0, def.magSize - s.ammo.mag)
       : def.twinTube
         ? (this.modifiers.bottomlessMag ? (this.twinBarrel++ & 1) : Math.max(0, def.magSize - s.ammo.mag))
+        : def.twinCluster
+          ? (this.twinBarrel++ & 1)
         : this.isLauncherSlot(s)
           ? 1
           : def.rateSelect && def.round !== 'grenade'
@@ -3522,6 +3531,10 @@ export class Weapons implements WeaponSystem, Guard {
         spallSeed = note.seed;
       }
     } else note.alt = grapple || this.altLoaded.has(def.id);
+    // The tracer belt's fifth round burns, over a perk's tracer too: seeing it is what it is for. The others are told which.
+    const burning = def.tracerEvery !== undefined && ++this.beltAt >= def.tracerEvery;
+    if (burning) this.beltAt = 0;
+    note.tracer = burning ? 'trommelTracer' : null;
     this.shotFeedback(def, left, two ? 1 + (two.kick - 1) * (barrels - 1) : 1, barrel);
     if (def.slow !== undefined) this.handling.shot();
     if (def.climb && CLIMB_ON && !noClimb) this.climb(def.climb, lerp(1, TUNING.ads.climb, this.aim));
@@ -3542,6 +3555,7 @@ export class Weapons implements WeaponSystem, Guard {
     const fwd = c.player.forward;
     const shot = this.fillShot(def, def.damage * this.shotDamageMult());
     if (def.id === 'deuce' && barrels >= 4) shot.shieldMode = 'quadBlast';
+    if (burning) shot.tracer = 'trommelTracer';
     shot.spallSeed = spallSeed;
     // The Mattock bleeds the player's momentum at the shot and plans each pellet's distance (mattockFire.ts).
     const mattock = def.fling || def.bleed ? (this.mattockFire ??= new MattockFire(c)) : null;

@@ -226,4 +226,3 @@ export const LANCE_MODS = {
 
 /** Wire code for Lance ball mods on co-op `ProjEvent` (`lm`): 0 plain/sticky (sticky uses `st`), 1 arc, 2 implosion. */
 export const LANCE_BALL_WIRE = { none: 0, arc: 1, implosion: 2 } as const;
-export type LanceBallWire = 0 | 1 | 2;

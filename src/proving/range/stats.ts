@@ -29,7 +29,6 @@ export function zoneOf(region: GoreRegion | undefined, armour: ArmourOutcome | u
 
 /** Hits kept for the damage-per-second windows. More than this many in 5 s (a minigun's pellets) only drops the oldest. */
 export const HIT_RING = 512;
-export const DPS_WINDOWS = [1, 5] as const;
 /** Targets followed for time and shots to kill at once; the oldest is forgotten past this. */
 const TRACKED_MOST = 96;
 

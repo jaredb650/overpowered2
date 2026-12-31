@@ -84,7 +84,8 @@ export function faceContact(f: FaceFit, point: THREE.Vector3, radius: number): n
 /** Anchor at the back of the socket. The brow can be gone while a deeper
  * attachment still supports the strand. */
 function lostSocket(f: Face, x: number): boolean {
-  world.set(x, f.fit.eyeY, f.fit.eyeZ);
+  // Behind the eye itself, not at the nerve's end 8 cm in.
+  world.set(x, f.fit.eyeY, Math.max(f.fit.eyeZ, f.fit.brow - 0.043 * f.fit.scale));
   return f.cuts.some(c => c.section && sectionDistance(c, world) > 0);
 }
 

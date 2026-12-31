@@ -17,6 +17,10 @@ import type * as THREE from 'three';
 
 export const TROMMEL_ROUND = 'trommel_shot';
 export const TROMMEL_LAST = 'trommel_shot_last';
+/** The twin's second cluster is heard this much lower than the first, so the two read as two guns and not one twice as fast. */
+export const TWIN_PITCH = 0.94;
+/** Metres between the twin's two clusters (the model's, viewmodels/models/trommel.ts). */
+export const TWIN_SPACING = 0.16;
 /** Each round's own pitch (share either way, times the row's `loopPitch`) and level (dB either way). */
 export const ROUND_PITCH_JITTER = 0.03;
 export const ROUND_LEVEL_JITTER_DB = 1.5;
@@ -115,7 +119,8 @@ const BURST_GAP = 0.3;
 const RATE_WINDOW = 0.5;
 const AHEAD = 0.06;
 const MAX_AHEAD = 0.15;
-const ARRIVALS = 48;
+/** Room for the window at 160 a second: the twin, both rate mods and every fire-rate perk. */
+const ARRIVALS = 96;
 
 /** Another player's Trommel: rounds as they arrive (`arrive`), played back evenly at the rate they come in. */
 export class RoundPacer {

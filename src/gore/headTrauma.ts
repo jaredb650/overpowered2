@@ -43,6 +43,17 @@ export function headImpact(d: HeadRound): HeadImpact | undefined {
   }
 }
 
+/**
+ * How a skull that is to break breaks, for any round at all. `headImpact` only names the guns whose odds it changes; the rest (the
+ * magnums, the cannons, the submachine guns) got one of five ready-made broken heads put on in place of his own.
+ */
+export function breakShape(d: HeadRound & Pick<DamageInfo, 'amount'>): HeadImpact | undefined {
+  const named = headImpact(d);
+  if (named || d.vaporize || isDart(d.load) || d.load === 'flash' || d.load === 'rubber') return named;
+  if (d.type === 'pellet') return 'buck';
+  return d.type === 'bullet' ? d.amount >= 90 ? 'heavyRifle' : 'rifle' : undefined;
+}
+
 /** One cosmetic roll, shared by the live kill and the corpse damage path.
  * "hole" keeps the fitted anatomy, including any break made by the exit.
  * A counted volley gets one roll at threshold, never one per pellet. */

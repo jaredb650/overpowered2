@@ -14,8 +14,6 @@ import type { Anim, ViewDef } from '../def';
 import { HANDS } from '../poses';
 import { TORCH, weaponLight } from './light';
 
-export const SMG_BORE_Y = 0.04;
-
 function grip(m: Mesher): void {
   // Finger grooves on the front strap, palm swell at the back: the outline is the part you actually see.
   const front = curve([[0.02, 0.002], [0.0205, -0.02], [0.0255, -0.036], [0.027, -0.05], [0.034, -0.064], [0.036, -0.08], [0.043, -0.094], [0.046, -0.112]], 4);

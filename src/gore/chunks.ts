@@ -9,6 +9,7 @@ import { Gore6 } from '../core/gore6';
 import { Gore11 } from '../core/gore11';
 import { Gore12 } from '../core/gore12';
 import { DevFlags } from '../core/devflags';
+import { placedPieces } from '../render/drawList';
 import type { HeadImpact } from './headTrauma';
 import { OrganDetail } from './organDetail';
 import { Organ } from '../characters/anatomy/organId';
@@ -541,7 +542,7 @@ export class ChunkField {
         own.delete(used);
         if (own.size > 0) return;
         mesh.onAfterRender = () => {};
-        this.drawn.add(kind);
+        this.settleKind(kind, mesh);
         if ((this.kindAlive.get(kind) ?? 0) === 0) {
           mesh.count = 0;
           mesh.visible = false;
@@ -584,7 +585,7 @@ export class ChunkField {
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const progKey = mats.map(m => `${m.type}:${m.customProgramCacheKey?.() ?? ''}:${JSON.stringify((m as THREE.MeshStandardMaterial).defines ?? '')}`).join('|');
     if (this.warmedPrograms.has(progKey)) {
-      this.drawn.add(kind);
+      this.settleKind(kind, mesh);
       mesh.visible = false;
       return;
     }
@@ -606,7 +607,7 @@ export class ChunkField {
       else own.delete(used);
       if (own.size > 0) return;
       mesh.onAfterRender = () => {};
-      this.drawn.add(kind);
+      this.settleKind(kind, mesh);
       if (this.cut.get(kind) === 0) mesh.visible = false;
     };
   }
@@ -622,6 +623,12 @@ export class ChunkField {
     if (Array.isArray(mesh.material)) mesh.material[0] = draw.original;
     draw.skin.dispose();
     draw.skin = undefined;
+  }
+
+  /** A kind's programs are compiled: from now on it is drawn only while one of its pieces can be seen. */
+  private settleKind(kind: ChunkKind, mesh: THREE.InstancedMesh): void {
+    this.drawn.add(kind);
+    placedPieces(mesh);
   }
 
   private readonly drawn = new Set<ChunkKind>();

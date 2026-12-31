@@ -358,4 +358,3 @@ export function authorPressHall(k: Kit, spec: MapSpec): void {
   dies(k, spec);
 }
 
-export const PRESS_HALL_FLOOR_Y = LV.pressFloor;

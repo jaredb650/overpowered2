@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { FullscreenPass, readArea } from '../fullscreen';
+import type { EngineUniforms } from '../engine';
+import { FullscreenPass, readArea, type Uniforms } from '../fullscreen';
 
 /** Half-resolution linear depth from the full-resolution hardware depth. */
 const PREP = /* glsl */ `
@@ -41,6 +42,17 @@ uniform float uViewCut;
 uniform vec2 uScale;
 uniform vec2 uEdge;
 uniform vec2 uLast;
+#ifdef ROOM_SHADOW
+uniform highp sampler3D opVol0;
+uniform highp sampler3D opVol1;
+uniform highp sampler3D opVol2;
+uniform highp sampler3D opVol3;
+uniform vec3 opVolOrigin;
+uniform vec3 opVolInvSize;
+uniform vec2 opVolInfo;
+uniform mat4 opCamToWorld;
+uniform float uRoom;
+#endif
 in vec2 vUv;
 out vec4 outColor;
 
@@ -123,8 +135,45 @@ void main() {
     float cn = cosN, sn = sgnN * sqrt(max(1.0 - cosN * cosN, 0.0));
     vis += projLen * 0.25 * ((cn + 2.0 * a0 * sn - cos(2.0 * a0 - n)) + (cn + 2.0 * a1 * sn - cos(2.0 * a1 - n)));
   }
+  float lit = clamp(vis * invSlices, 0.0, 1.0);
+#ifdef ROOM_SHADOW
+  // The room's own lamps, as the light volume has them: where most of the light here comes from, and how much of it does. What stands
+  // that way on the screen takes that share of it away. The volume is a metre a cell and knows only walls; this is every chair and man.
+  if (z < ROOM_FAR) {
+    mat3 rot = mat3(opCamToWorld);
+    vec3 wn = rot * N, at = (opCamToWorld * vec4(P, 1.0)).xyz;
+    vec3 uvw = (at + wn * opVolInfo.y - opVolOrigin) * opVolInvSize;
+    vec3 c0 = texture(opVol0, uvw).rgb * vec3(0.2126, 0.7152, 0.0722);
+    vec3 toward = (texture(opVol1, uvw).xyz * 2.0078740 - 1.0) * c0.r + (texture(opVol2, uvw).xyz * 2.0078740 - 1.0) * c0.g + (texture(opVol3, uvw).xyz * 2.0078740 - 1.0) * c0.b;
+    float len = length(toward), whole = c0.r + c0.g + c0.b;
+    if (len > 1e-5 && whole > 1e-5) {
+      vec3 L = toward / len;
+      // How much of the light on this face comes from that way.
+      float share = clamp(len / whole * 1.5, 0.0, 0.9) * smoothstep(0.0, 0.35, dot(wn, L));
+      if (share > 0.03) {
+        vec3 dir = transpose(rot) * L;
+        // Off its own surface: more at a glance and far off, where the half-size depth is stepped.
+        vec3 from = P + N * (0.012 + z * 0.0035);
+        float reach = min(ROOM_REACH, z * 0.6 + 0.35), dark = 0.0;
+        for (int j = 0; j < ROOM_STEPS; j++) {
+          float k = (float(j) + 0.25 + shift) / float(ROOM_STEPS);
+          k *= k;
+          vec3 q = from + dir * (reach * k);
+          if (q.z > -0.1) break;
+          vec2 uv = q.xy / (-q.z * twoTanHalf) + 0.5;
+          if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) break;
+          float zs = textureLod(tDepth, min(uv * uScale, uEdge), 0.0).r;
+          float over = -q.z - zs;
+          // In front of the ray but not by much: a thing the light has to pass through, not one that only stands nearer to the eye.
+          if (zs > uViewCut && over > 0.012 + z * 0.002 && over < 0.2 + reach * k * 0.14) { dark = 1.0 - k * 0.85; break; }
+        }
+        lit *= 1.0 - dark * share * uRoom * (1.0 - smoothstep(ROOM_FAR * 0.6, ROOM_FAR, z));
+      }
+    }
+  }
+#endif
   // Depth rides along so the blur reads one texture instead of two.
-  outColor = vec4(clamp(vis * invSlices, 0.0, 1.0), min(z, 30000.0), 0.0, 1.0);
+  outColor = vec4(lit, min(z, 30000.0), 0.0, 1.0);
 }`;
 
 /** Separable 1D 4-tap bilateral blur (-2..+1): H pass keeps depth in .g, V pass writes final R8 AO. */
@@ -153,6 +202,9 @@ void main() {
   outColor = vec4(sum / max(wsum, 1e-4), z, 0.0, 1.0);
 }`;
 
+/** The shadows things throw by the light of the room they are in (`SceneLook.roomShadow`): steps, how far a thing's shadow reaches, how far off. */
+const ROOM = { ROOM_SHADOW: '', ROOM_STEPS: 16, ROOM_REACH: '1.5', ROOM_FAR: '38.0' };
+
 export class Gtao {
   depth!: THREE.WebGLRenderTarget;
   private raw!: THREE.WebGLRenderTarget;
@@ -180,20 +232,40 @@ export class Gtao {
     uScale: { value: this.scale },
     uEdge: { value: this.edge },
     uLast: { value: this.last },
+    uRoom: { value: 0 },
   };
 
   get texture(): THREE.Texture {
     return this.blurred.texture;
   }
 
+  constructor(private readonly engine?: EngineUniforms) {
+    if (engine) for (const k of ['opVol0', 'opVol1', 'opVol2', 'opVol3', 'opVolOrigin', 'opVolInvSize', 'opVolInfo', 'opCamToWorld'] as const) (this.aoUniforms as Uniforms)[k] = engine[k];
+  }
+
+  /** How strong the shadows by the room's own light are, 0 for none. Another program, so set it as the map is loaded. */
+  setRoom(strength: number): void {
+    this.aoUniforms.uRoom.value = strength;
+    if (this.slices) this.configure(this.slices, this.steps);
+  }
+  private slices = 0;
+  private steps = 0;
+
   configure(slices: number, steps: number): void {
-    const key = `${slices}:${steps}`;
+    this.slices = slices;
+    this.steps = steps;
+    this.ao = this.passFor(slices, steps);
+  }
+
+  private passFor(slices: number, steps: number): FullscreenPass {
+    const room = this.engine !== undefined && this.aoUniforms.uRoom.value > 0;
+    const key = `${slices}:${steps}:${room}`;
     let pass = this.aoCache.get(key);
     if (!pass) {
-      pass = new FullscreenPass(AO, this.aoUniforms, { SLICES: slices, STEPS: steps });
+      pass = new FullscreenPass(AO, this.aoUniforms, { SLICES: slices, STEPS: steps, ...(room ? ROOM : {}) });
       this.aoCache.set(key, pass);
     }
-    this.ao = pass;
+    return pass;
   }
 
   resize(fullWidth: number, fullHeight: number): void {
@@ -248,16 +320,7 @@ export class Gtao {
 
   async warm(renderer: THREE.WebGLRenderer): Promise<void> {
     const keep = renderer.getRenderTarget();
-    const getOrMake = (slices: number, steps: number): FullscreenPass => {
-      const key = `${slices}:${steps}`;
-      let p = this.aoCache.get(key);
-      if (!p) {
-        p = new FullscreenPass(AO, this.aoUniforms, { SLICES: slices, STEPS: steps });
-        this.aoCache.set(key, p);
-      }
-      return p;
-    };
-    const variants = new Set<FullscreenPass>([getOrMake(2, 4), getOrMake(3, 5)]);
+    const variants = new Set<FullscreenPass>([this.passFor(2, 4), this.passFor(3, 5)]);
     if (this.ao) variants.add(this.ao);
     const jobs = [
       this.prep.compile(renderer, this.depth),

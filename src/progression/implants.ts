@@ -24,9 +24,6 @@ export type ImplantClass = 'gun' | 'kill' | 'move';
 /** The two implant families held by Loadout (Brain Chips live in ChipRack). */
 export type ImplantFamily = 'streak' | 'hardware';
 
-/** All three v2 augmentation families. */
-export type AugmentFamily = ImplantFamily | 'chip';
-
 /** Where an implant mounts on the contractor body and where the shop studio aims. */
 export type BodyRegion = 'leftArm' | 'head' | 'shins' | 'back' | 'chest';
 
@@ -604,9 +601,6 @@ export const IMPLANTS: Readonly<Record<ImplantId, ImplantDef>> = {
   }),
 };
 
-/** Backwards-compat constant for Jump Jet callers. */
-export const JUMP_JET = { label: IMPLANTS.jumpJet.label, color: IMPLANTS.jumpJet.color } as const;
-
 export const STREAK_ORDER: readonly StreakImplantId[] = [
   'bloodthirst', 'slowmo', 'butcher', 'interrogator', 'skyfall', 'reputation', 'diveBomber', 'repoMan', 'switchback',
   'overdrive', 'demolitions', 'frenzy', 'momentum', 'executioner', 'chainReaction', 'coldFront',
@@ -646,9 +640,6 @@ export const HARDWARE_SLOT_WARES: readonly SlotWare[] = [
   { price: 2200, wave: 8, lore: 'Third chassis hardpoint. Voided warranties now outnumber intact vertebrae.' },
   { price: 3400, wave: 14, lore: 'Fourth and final chassis hardpoint. Any further metalwork requires a forklift licence.' },
 ];
-
-/** Legacy export aliased to STREAK_SLOT_WARES for older callers. */
-export const SLOT_WARES: readonly SlotWare[] = STREAK_SLOT_WARES;
 
 export const CORE_COPY = 'Standard issue, always on: Adrenaline (3 sword kills), Geneva Suggestion (executions). SLOWMO is issued in your locker — fit it if you want it.';
 
@@ -710,8 +701,6 @@ export const CAPS = {
 
 export const isImplant = (id: EffectId | string): id is ImplantId => Object.hasOwn(IMPLANTS, id);
 export const isStreakImplant = (id: string): id is StreakImplantId => isImplant(id) && IMPLANTS[id].family === 'streak';
-export const isHardwareImplant = (id: string): id is HardwareImplantId => isImplant(id) && IMPLANTS[id].family === 'hardware';
-export const isCore = (id: EffectId | string): boolean => (CORE as readonly string[]).includes(id);
 
 /** Migrates any persisted v1 implant id to v2 (all 9 v1 IDs remain valid; Jump Jet maps cleanly into hardware). */
 export const migrateImplantId = (id: string): ImplantId | null => (isImplant(id) ? id : null);

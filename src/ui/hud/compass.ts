@@ -206,6 +206,7 @@ export class Compass {
     this.majorFont = `800 ${majorPx}px ui-monospace, Menlo, monospace`;
     this.minorFont = `700 ${minorPx}px ui-monospace, Menlo, monospace`;
     this.lastDrawW = 0;
+    this.tape = null;
   }
 
   measure(): void {
@@ -308,6 +309,36 @@ export class Compass {
     }
   }
 
+  /** The tape's ticks and letters for the whole round, north at `tapePad`, or null until it is next needed. */
+  private tape: HTMLCanvasElement | null = null;
+  private tapePad = 0;
+
+  private drawTape(pxPerRad: number): HTMLCanvasElement {
+    const { height, dpr } = this, tape = document.createElement('canvas');
+    // Room at both ends for a letter that stands across the seam.
+    const pad = this.tapePad = Math.ceil(24 * dpr);
+    tape.width = Math.ceil(pxPerRad * Math.PI * 2) + pad * 2;
+    tape.height = height;
+    const g = tape.getContext('2d')!;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const baseY = height - 1 * dpr;
+    const labelY = height * 0.27;
+    for (let norm = 0; norm < 360; norm += 15) {
+      const x = pad + (norm * Math.PI / 180) * pxPerRad;
+      const isMajor = norm % 90 === 0;
+      const isInter = norm % 45 === 0;
+      const tickH = (isMajor ? 5 : isInter ? 3.8 : 2.4) * dpr;
+      g.fillStyle = isMajor ? 'rgba(238, 244, 247, 0.72)' : 'rgba(157, 176, 189, 0.34)';
+      g.fillRect(Math.round(x) - 0.5 * dpr, baseY - tickH, 1 * dpr, tickH);
+      if (!isInter) continue;
+      g.font = isMajor ? this.majorFont : this.minorFont;
+      g.fillStyle = norm === 0 ? '#39e0ff' : isMajor ? 'rgba(238, 244, 247, 0.92)' : 'rgba(157, 176, 189, 0.65)';
+      g.fillText(cardinalLabel(norm), x, labelY);
+    }
+    return tape;
+  }
+
   private draw(heading: number, ox: number, oy: number, oz: number): void {
     const { g, width, height, dpr } = this;
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -315,36 +346,13 @@ export class Compass {
 
     const half = width * 0.5;
     const pxPerRad = half / COMPASS_HALF_FOV;
-    const degCenter = (heading * 180) / Math.PI;
-    const startTick = Math.floor((degCenter - 95) / 15) * 15;
-    const endTick = Math.ceil((degCenter + 95) / 15) * 15;
-
-    // 1. Degree ticks along bottom and cardinal/intercardinal labels in upper lane.
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    const baseY = height - 1 * dpr;
-    const labelY = height * 0.27;
-
-    for (let d = startTick; d <= endTick; d += 15) {
-      const rad = (d * Math.PI) / 180;
-      const rel = relativeBearing(rad, heading);
-      const x = half + rel * pxPerRad;
-      if (x < -12 * dpr || x > width + 12 * dpr) continue;
-      const norm = ((d % 360) + 360) % 360;
-      const isMajor = norm % 90 === 0;
-      const isInter = norm % 45 === 0;
-      const tickH = (isMajor ? 5 : isInter ? 3.8 : 2.4) * dpr;
-
-      g.fillStyle = isMajor ? 'rgba(238, 244, 247, 0.72)' : 'rgba(157, 176, 189, 0.34)';
-      g.fillRect(Math.round(x) - 0.5 * dpr, baseY - tickH, 1 * dpr, tickH);
-
-      if (isInter) {
-        const lbl = cardinalLabel(norm);
-        g.font = isMajor ? this.majorFont : this.minorFont;
-        g.fillStyle = norm === 0 ? '#39e0ff' : isMajor ? 'rgba(238, 244, 247, 0.92)' : 'rgba(157, 176, 189, 0.65)';
-        g.fillText(lbl, x, labelY);
-      }
-    }
+    // 1. Degree ticks and cardinal labels: the whole round of them is drawn once and slid under the caret. Text is what a canvas is
+    // slowest at, and every turn of the head used to draw it again.
+    const tape = this.tape ??= this.drawTape(pxPerRad);
+    const round = pxPerRad * Math.PI * 2;
+    let left = half - (heading % (Math.PI * 2)) * pxPerRad - this.tapePad;
+    while (left > -this.tapePad) left -= round;
+    for (; left < width; left += round) g.drawImage(tape, left, 0);
 
     // 2. Minimal waypoint pips from WorldLayer in the dedicated lower-middle lane.
     const markers = this.world.markers;

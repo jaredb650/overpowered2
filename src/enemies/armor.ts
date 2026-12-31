@@ -281,7 +281,21 @@ export function isHelmetPlate(spec: PlateSpec): boolean {
   return spec.regions.includes('head');
 }
 
-const shardCache = new WeakMap<PlateSpec, Map<number, readonly ShardVariant[]>>();
+const shardCache = new Map<string, Map<number, readonly ShardVariant[]>>();
+const shardKeys = new WeakMap<PlateSpec, string>();
+
+/**
+ * What a plate's splinters depend on, as text. Fitting a man in the Elites' or the swordsmen's armour makes a spec of his own, so
+ * remembered by the spec itself every plate he lost built its splinters again, and left the last ones on the graphics card for good.
+ */
+function shardKey(spec: PlateSpec): string {
+  let key = shardKeys.get(spec);
+  if (key === undefined) {
+    const { shape, face, facing, bone, eliteSlot, size, paint } = spec;
+    shardKeys.set(spec, key = JSON.stringify([shape, face, facing, bone, eliteSlot, size.map(v => Math.round(v * 1e4)), paint, isHelmetPlate(spec)]));
+  }
+  return key;
+}
 
 /** Take four panels per fragment from the same cross sections as the live Brute.
  * The two-way split runs between the eyes. With three, the face comes off whole. */
@@ -507,10 +521,11 @@ function buildPlateShards(spec: PlateSpec, count: number): ShardVariant[] {
 export function plateShards(spec: PlateSpec, count: number, lostLens = false): readonly ShardVariant[] {
   const helmet = isHelmetPlate(spec);
   const clamped = helmet ? Math.max(2, Math.min(3, Math.round(count))) : Math.max(2, Math.min(6, Math.round(count)));
-  let byCount = shardCache.get(spec);
+  const look = shardKey(spec);
+  let byCount = shardCache.get(look);
   if (!byCount) {
     byCount = new Map();
-    shardCache.set(spec, byCount);
+    shardCache.set(look, byCount);
   }
   const key = lostLens ? -clamped : clamped;
   let shards = byCount.get(key);

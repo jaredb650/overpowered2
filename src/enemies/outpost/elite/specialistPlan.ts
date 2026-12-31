@@ -70,8 +70,6 @@ export const ELITE_SPECIALISTS: Readonly<Record<EliteSpecialtyId, EliteSpecialty
   },
 };
 
-export const isEliteSpecialtyId = (v: unknown): v is EliteSpecialtyId => typeof v === 'string' && Object.prototype.hasOwnProperty.call(ELITE_SPECIALISTS, v);
-
 /** First round an Elite specialist may come. */
 export const SPECIAL_FROM = 20;
 /** From this round there are two a round, not one. */

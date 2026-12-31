@@ -42,8 +42,6 @@ export const EMP_F = {
 
 /** Thin cold-blue world glow accent for sight reticles, level vials, and status ticks. */
 export const EMP_GLOW_CYAN: readonly [number, number] = [0x39e0ff, 2.2];
-/** Subtle warm amber accent for mechanical ready/sight markers. */
-export const EMP_GLOW_AMBER: readonly [number, number] = [0xffae3a, 1.8];
 
 const kitCache = new WeakMap<object, Kit>();
 

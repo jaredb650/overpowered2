@@ -403,6 +403,7 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
       inView = true;
     }
   }
+  scale *= opts?.size ?? 1;
   // Cap the head-on footprint of large blasts near the sight. Preserve the reach
   // of the lateral jets and the complete silhouette for other players.
   const follow = inView && opts?.source && opts.source === core.ctx.viewmodel && core.ctx.viewmodel.viewMuzzle && !core.ctx.player.parked;
@@ -521,7 +522,7 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
   if (!opts?.externalLight) r.lights.flash(position, f.light, f.lightPower, f.lightRadius, blast ? blast.lightLife : kind === 'hypermag' || kind === 'hypercomp' ? 0.07 : 0.06);
   if (kind === 'sabot' || kind === 'snipe') wakeMuzzle(core, position, dir, kind);
 
-  if (f.wisp > 0) {
+  if (f.wisp > 0 && !(opts?.size && opts.size < 1)) {
     const s = core.smoke;
     s.begin(SMOKE.light, 0.19, core.birth, rand(0.28, 0.46), f.wisp * 0.6, f.wisp * 2.8, 4.5, 1.2, 0.2, inView && core.contacts ? SmokeMode.ViewWisp : SmokeMode.Soot);
     s.add(x + dir.x * 0.1, y + dir.y * 0.1, z + dir.z * 0.1, dir.x * 2.2, dir.y * 2.2 + 0.2, dir.z * 2.2, rand(-1, 1));
@@ -643,9 +644,15 @@ export const TRACERS = {
   // this row is unused. Its fragments stay short dull-orange hot-metal streaks with a faint 0.18 s path.
   auger: { color: hot(0xffd9a0, 3.2), width: 0.045, speed: 9000, length: 60, core: 8, minPx: 2 },
   augerSpall: { color: hot(0xff8a3a, 1.6), width: 0.01, speed: 300, length: 1.2, core: 3, minPx: 0.7 },
+  // The Trommel's tracer belt, one round in five: five times as fat as the plain round's streak, twice as long, red where
+  // that is amber (a low core keeps it from burning out to white), and slower, so there is always one on its way.
+  trommelTracer: { color: hot(0xff1604, 5), width: 0.095, speed: 220, length: 26, core: 2.2, minPx: 4 },
 } satisfies Record<LineTracerKind, TracerFx | PelletWake>;
 
 const SPALL_TRAIL = hot(0xff9a4a, 0.5);
+/** The burning round's afterglow down its path, and the embers it leaves where it lands. */
+const BURN_TRAIL = hot(0xff1a06, 1.5);
+const BURN_EMBER = hot(0xff2a0a, 6);
 
 // Conventional rounds in bullet time leave a short, cold wake. Energy weapons,
 // incendiaries and the Auger's authored vortex keep their distinct effects.
@@ -686,6 +693,19 @@ export function tracer(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, kin
     return;
   }
   core.lines.tracer(from, to, f.color, f.width, core.birth, f.speed, f.length, f.core, f.minPx);
+  if (kind === 'trommelTracer') {
+    core.lines.wake(from, to, BURN_TRAIL, 0.03, core.birth, 0.34, f.speed, 1.2, 1.6);
+    const reach = from.distanceTo(to);
+    // Past this nobody sees a spark; a round into the sky lands nowhere.
+    if (reach < 160) {
+      const s = core.streaks.begin(BURN_EMBER, core.birth + reach / f.speed, 0.6, -14, -1e6, 0.022, 0.6);
+      const back = 1 / Math.max(reach, 0.01);
+      for (let i = 0; i < 6; i++) {
+        const v = rand(1.5, 5);
+        s.add(to.x, to.y, to.z, (from.x - to.x) * back * v + rand(-3, 3), (from.y - to.y) * back * v + rand(0, 4), (from.z - to.z) * back * v + rand(-3, 3), rand(0.014, 0.026));
+      }
+    }
+  }
   if (kind === 'augerSpall') core.lines.beam(from, to, SPALL_TRAIL, 0.005, core.birth, 0.18, 1.5, 0.5);
   if (kind === 'sabot' || kind === 'snipe') wake(core, from, to, kind);
 }

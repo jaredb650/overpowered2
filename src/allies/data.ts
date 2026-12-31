@@ -183,8 +183,6 @@ export const ALLY = {
   treatReach: 1.4,
 } as const;
 
-/** Cold cyan, the friendly colour on the HUD and the minimap (never green: green is the husk's and the Warthog's). The crosshair is green. */
-export const ALLY_COLOR = 0x39e0ff;
 /** The Bureau's red, on the kit: small and lit, never a coat, since red over a body is the crosshair's word for hostile. */
 export const ALLY_MARK = 0xff2a22;
 /** The pack frame's grey. */

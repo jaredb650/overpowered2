@@ -518,10 +518,6 @@ export function setActiveLinkedPairSystem(sys: LinkedPairSystem | null): void {
   activeSystem = sys;
 }
 
-export function getActiveLinkedPairSystem(): LinkedPairSystem | null {
-  return activeSystem;
-}
-
 export class LinkedPairSystem {
   private readonly pairs: LinkedPair[] = [];
   private readonly byUid = new Map<number, { pair: LinkedPair; member: LinkedMember }>();

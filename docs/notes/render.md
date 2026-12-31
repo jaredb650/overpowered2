@@ -29,6 +29,37 @@ Opaque and transparent are split by wrapping `sort()` on three's cached render l
 
 The viewmodel shares the world's depth buffer instead of clearing it. Depth under 0.02 means viewmodel, and AO, fog and SSR skip those pixels. To keep the multisampled colour alive between the two `render()` calls, the target's `samples` is set to 0 for the first call. Both this and the list hook depend on three r187 internals, so re-check them when upgrading three.
 
+## What is not drawn (2026-12-31)
+
+From the owner's telemetry (Office, M5 Max): processor time follows draw calls (correlation 0.94), and a session goes from 180 draws and 2.7 ms
+a frame to 1,000 to 1,700 draws and 15 to 25 ms as the dead pile up.
+
+**Ask the graphics card nothing in play.** Build 34fce9d (live for some hours on 2026-12-31) left out what was hidden behind walls or already in shade, by
+reading small depth pictures back every few frames. A readback waits for all the graphics process has queued, fence or no fence. On the Linux machine
+that was 0.5 to 1 ms; on the owner's Mac his first fight had about 120 frames of 50 ms or more a minute (peaks of 200 to 300 ms), at 960x540 as at 1920, where the older builds
+mostly had 0 to 12. With the graphics process held up on purpose one read stopped the page for 77 ms here. Both checks are gone, and `drawList.test.ts` fails if
+`src/render` asks again. Leaving out hidden bodies is worth having (453 draws for 610 to 640 on a floor of 80 dead), but must be worked out on the processor.
+
+- **Loose pieces** (`placedPieces`, `drawList.ts`) are tested one by one; they were drawn even behind the player. A mesh that opts in must keep each
+  instance inside its geometry's ball.
+- **A body's ball** goes round its joints (`Character`, `REACH_PAST_JOINT`), not 2.1 m round its hips. Machines keep the old one.
+- **One walk of the scene a frame.** `FlatPass` hands three.js the list gathered with the matrices, in place of walking bones and groups for each pass.
+- **`shareAcrossMeshes(material)`**: one material on plain, instanced and skinned meshes made three.js look its program up again some forty times a
+  frame. Each kind now has a view of the material (its prototype is the material, so every property is live). Use it on a built-in material that is
+  on several kinds of mesh, never on one whose `onBeforeCompile` keeps the shader to write to later.
+- **No shader is waited for in play** (`shaderQueue.ts`). A thing whose program is not linked is left out for the few frames that takes in the background. It
+  was a freeze of 40 to 180 ms the first time an eye or a bandage was drawn. Warm what matters at load all the same.
+- **Lamps shot out** (`LightVolume.hire`): three workers keep the world's solid cells from load, so a relight sends only the lamps (20 to 90 ms before).
+
+Measuring: `gpu-waits.mjs` (how long the page waits on the graphics process in a fight; `WAITS_BUSY=4000` holds that process up after hits, as a Mac's new
+programs do), `frame-profile.mjs` (by function, slow frames broken down, programs linked in play), `long-session.mjs` (what piles up), `leak-hunt.mjs`
+(who made the buffers nobody frees). Without the two checks the crowded fight's processor time is the old build's within the runs' own noise (9.1 and 10.4 ms
+against 11.2 and 9.7). **A speed-up measured on the Linux machine alone is not proven for the owner's Mac.**
+
+**Room shadows** (`post/Gtao.ts`, `SceneLook.roomShadow`, High and Ultra, the Office only so far). In the contact shadow pass each pixel asks the light
+volume which way most of its light comes from and looks 1.5 m that way on the screen; what stands there takes that share of the light. No measurable
+cost here (0.06 ms the pass either way). Proof pictures: `tools/scripts/office-look.mjs`.
+
 ## Using it
 
 ```ts

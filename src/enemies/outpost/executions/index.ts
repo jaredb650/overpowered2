@@ -3283,11 +3283,5 @@ function viewToWorld(ctx: SceneApi['ctx'], p: THREE.Vector3, out: THREE.Vector3)
   return out.applyMatrix4(camera.matrixWorld);
 }
 
-/** For tests: a kill event's man, if he was executed. */
-export const executedBy = (k: KillEvent): ExecId | null => {
-  const m = /^execute_(\w+)$/.exec(k.damage.source);
-  return m ? (m[1] as ExecId) : null;
-};
-
 export { soldierOf };
 export type { V3 };

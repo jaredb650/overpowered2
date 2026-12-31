@@ -118,8 +118,8 @@ const TRAILS: readonly ProjectileTrail[] = ['none', 'smoke', 'big', 'hellfire', 
  * each launch and more, so the word that ends a copy is the last thing ever dropped.
  */
 const PER_SECOND = { round: 80, end: 240, loop: 30, mfx: 60, reload: 10 } as const;
-/** The tracers a perk gives a gun's rounds (progression/data.ts TRACER_ORDER), by number on the wire. Add at the end only. */
-export const PERK_TRACERS: readonly TracerKind[] = ['hellfire', 'bloodthirst', 'berserk'];
+/** The tracers a perk gives a gun's rounds (progression/data.ts TRACER_ORDER), and the Trommel's burning fifth round, by number on the wire. Add at the end only. */
+export const PERK_TRACERS: readonly TracerKind[] = ['hellfire', 'bloodthirst', 'berserk', 'trommelTracer'];
 /**
  * A pose and a shot travel on separate lanes, and a dash covers 26 m a second.
  * The same allowance the host gives a hit claim (authority.ts).
@@ -300,7 +300,7 @@ export class RemoteFire implements WorldModule {
     event.dir = [unit(way.x), unit(way.y), unit(way.z)];
     // A perk's tracer (Hellfire, Bloodthirst, Berserk) is this player's to say: the others do not know their perks.
     if (note?.kind !== 'swing') {
-      const perk = (ctx.weapons as { modifiers?: { tracer?: TracerKind | null } }).modifiers?.tracer;
+      const perk = note?.tracer ?? (ctx.weapons as { modifiers?: { tracer?: TracerKind | null } }).modifiers?.tracer;
       const tracer = perk ? PERK_TRACERS.indexOf(perk) + 1 : 0;
       if (tracer > 0) event.tc = tracer;
     }

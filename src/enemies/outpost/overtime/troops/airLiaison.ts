@@ -794,15 +794,6 @@ export function isObserverUp(): boolean {
   return n > 0;
 }
 
-/** Number of currently living, conscious Air Liaisons. */
-export function aliveAirLiaisonCount(): number {
-  let n = 0;
-  for (const [uid, rec] of activeLiaisons) {
-    if (rec.e.alive && rec.e.uid === uid && isLiaisonConscious(rec)) n++;
-  }
-  return n;
-}
-
 /**
  * Pure line-of-sight predicate between an Air Liaison's designator eye and a target's chest.
  * Uses `CG.World` raycast so solid walls, roofs, and crates block optical designation.

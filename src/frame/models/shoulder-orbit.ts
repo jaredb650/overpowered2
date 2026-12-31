@@ -86,4 +86,3 @@ export function buildLaserOrbit(b: ModelBuilder): void {
   b.glow(new THREE.BoxGeometry(0.18, 0.032, 0.028), AMBER, 4.4, { at: [0, 0.32, -0.71] });
 }
 
-export const SHOULDER_LASER_ORBIT: ShoulderModelBuilder = buildLaserOrbit;

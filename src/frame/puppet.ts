@@ -620,5 +620,3 @@ export class FramePuppet implements DroppedFrame {
   }
 }
 
-/** Seconds between a pilot's poses: the caller's own clock for them is the call-ins' (`TELL_EVERY`). */
-export const MECH_EVERY = TELL_EVERY;

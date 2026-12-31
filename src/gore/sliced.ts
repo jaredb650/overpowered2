@@ -21,6 +21,7 @@ import { burnTint, FireTuning, type BurningPiece } from './fire';
 import { cookable } from './cooked';
 import { cutBleedable, SLICE_META_TEXEL, tickCutBleed } from './cutBleed';
 import { ARCHETYPES } from '../characters/archetypes';
+import { placedPieces, shareAcrossMeshes } from '../render/drawList';
 import { DevFlags } from '../core/devflags';
 import { HumanoidBone, type GoreRegion, type RigDef } from '../characters/rig';
 import { Organ } from '../characters/anatomy/build';
@@ -2311,7 +2312,8 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55 * capMeatMask))
 #endif`);
     };
     m.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}:op2-cut-cap`;
-    this.capMaterial = this.ctx.render.materials?.patch ? this.ctx.render.materials.patch(m) ?? m : m;
+    // On rigid pieces and on the ones that still bend.
+    this.capMaterial = shareAcrossMeshes(this.ctx.render.materials?.patch ? this.ctx.render.materials.patch(m) ?? m : m);
     return this.capMaterial;
   }
 
@@ -2522,6 +2524,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
   private meshFor(side: CutSide, skin: THREE.Material, burn: number, bleedCut = true, time = this.ctx.time.elapsed): THREE.Mesh {
     const mats = (side.hasLining || side.hasCavity) ? [skin, this.cap(), this.cavityWall()] : [skin, this.cap()];
     const mesh = new THREE.InstancedMesh(side.geometry, mats, 1);
+    placedPieces(mesh);
     mesh.setMatrixAt(0, IDENTITY);
     mesh.setColorAt(0, burnTint(_tint, burn, 0, time, bleedCut ? 0.25 : 0));
     return mesh;

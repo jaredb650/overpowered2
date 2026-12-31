@@ -606,6 +606,10 @@ export interface TorsoTrauma {
   hb?: number; hx?: number; hy?: number; hz?: number; ex?: number; ey?: number; ez?: number;
   /** How many heavy hits into that opening made it worse, and the frame being added up and its weight so far. */
   worse?: number; wf?: number; we?: number;
+  /** What each place on the trunk has taken (gore/torsoImpact.ts). */
+  spots?: import('../gore/torsoImpact').TorsoSpot[];
+  /** How far past giving way the place that just opened went, 0..1. Unset: an opening asked for by name, at full size. */
+  load?: number;
 }
 
 /** In head-bone space, measured from the same surface that fits the shared skull. */
@@ -871,6 +875,8 @@ export interface CharacterLibrary extends GameSystem {
   spawn(archetype: string, role?: 'player'): CharacterInstance;
   rig(archetype: string): RigDef;
   archetypes(): string[];
+  /** Every model loaded by now, on-request ones too. */
+  loaded?(): string[];
   /** This model is loaded and can be spawned now: any of the cast, or an on-request model (`archetypes.ts`) once named to `load`. */
   has?(archetype: string): boolean;
 }
@@ -1325,7 +1331,9 @@ export type TracerKind = 'dart' | 'dartFast' | 'dartPyro' | 'piledriver' | 'pile
   // The Mattock's own, one a load (fx/recipes/muzzle.ts TRACERS): buckshot, flechettes, the slug, the rubber round, the flash shell and Dragon's breath.
   | 'mattockBuck' | 'mattockDart' | 'mattockSlug' | 'mattockRubber' | 'mattockFlash' | 'mattockDragon'
   // The AUGER's (docs/proposals/auger.md): the fat pale-amber 20 mm shot and its fragments' short dull-orange streaks.
-  | 'auger' | 'augerSpall';
+  | 'auger' | 'augerSpall'
+  // The Trommel's tracer belt: every fifth round, a fat red-orange burn with an afterglow down its path and embers where it lands.
+  | 'trommelTracer';
 /** Metres per second for both the drawn thermobaric front and the band that throws bodies. */
 export const THERMOBARIC_SPEED = 343;
 /** Cause of a blast that is only the wave racing out from one: it breaks glass and props, never a framed building. */
@@ -1396,6 +1404,8 @@ export type MuzzleSource = THREE.Object3D | {
 export type MuzzlePattern = 'piledriver' | 'brake' | 'figure8' | 'comp' | 'sabotStd' | 'sabotBrake' | 'awl50' | 'longBrake' | 'howitzer' | 'trommel12';
 
 export interface MuzzleOptions {
+  /** Times the flash's size: a gun whose muzzles lie right under the sight picture draws a small one while aimed. Unset: 1. */
+  size?: number;
   /** Fired with a full-screen scope up: the light and a glow under the picture, none of the fire, which through the glass would fill it. */
   sight?: boolean;
   /** World-space blast at a Frame's gun, independent of handheld muzzle attachments. */

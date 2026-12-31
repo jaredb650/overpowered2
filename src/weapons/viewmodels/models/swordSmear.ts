@@ -47,12 +47,6 @@ const STEEL_SMEAR_STYLES: Readonly<Record<SteelSmearStyle, Omit<SmearLook, 'brig
  */
 export const STEEL_TRAIL: SmearLook = { ...STEEL_SMEAR_STYLES.light, bright: 0, blood: 0 };
 
-/** Turns the steel blade's smear on during fast cutting strokes and off during load, hold, set and rest. */
-export function setSteelSmear(bright: number, blood = 0): void {
-  STEEL_TRAIL.bright = bright;
-  STEEL_TRAIL.blood = blood;
-}
-
 /** Configures the steel blade's smear style (colour, life, width, speed gate), active brightness, and bloodiness in one zero-alloc call. */
 export function setSteelSmearStyle(style: SteelSmearStyle, bright: number, blood = 0): void {
   const preset = STEEL_SMEAR_STYLES[style];

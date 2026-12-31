@@ -1670,10 +1670,6 @@ export function setActiveItem9System(sys: Item9System | null): void {
   activeItem9System = sys;
 }
 
-export function getActiveItem9System(): Item9System | null {
-  return activeItem9System;
-}
-
 function moveOf(u: LiveItem9): LoanMove {
   const e = u.enemy;
   if (u.overrun > 0) return LoanMove.Recover;

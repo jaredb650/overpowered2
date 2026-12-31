@@ -93,13 +93,6 @@ export const SYNERGIES: Readonly<Record<SynergyId, SynergyDef>> = {
   },
 };
 
-/** Returns the Maker of any Implant or Brain Chip, or null for Off-Label units. */
-export function makerOf(id: ImplantId | ChipId): MakerId | null {
-  if (Object.hasOwn(IMPLANTS, id)) return IMPLANTS[id as ImplantId].maker;
-  if (Object.hasOwn(CHIPS, id)) return CHIPS[id as ChipId].maker;
-  return null;
-}
-
 /**
  * Counts fitted items per Maker across Streaks, Hardware, and Brain Chips.
  * Returns only Makers with >=1 fitted item, sorted highest count first then catalogue order.

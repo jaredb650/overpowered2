@@ -34,7 +34,6 @@ const LANCE_FIRE: FirePalette = { outer: hot(0xd0186c, 1.5), mid: hot(0xff4fb4, 
 
 export type ExplosionRecipeKind = ExplosionKind | 'howitzer' | 'thermobaric';
 export const HOWITZER_EXPLOSION_KIND = 'howitzer' as const;
-export const THERMOBARIC_EXPLOSION_KIND = 'thermobaric' as const;
 
 interface Recipe {
   /** Blast radius the spec's numbers were authored against. */

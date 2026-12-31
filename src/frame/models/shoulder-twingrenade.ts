@@ -140,4 +140,3 @@ export function buildTwinGrenade(b: ModelBuilder): void {
   b.glow(new THREE.BoxGeometry(0.07, 0.036, 0.024), RED, 4.2, { at: [0, 0.32, -0.91] });
 }
 
-export const SHOULDER_TWIN_GRENADE: ShoulderModelBuilder = buildTwinGrenade;

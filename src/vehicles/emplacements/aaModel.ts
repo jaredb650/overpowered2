@@ -24,8 +24,6 @@ import type { EmplacementModelRig } from './types';
 export const AA_PIVOT_Y = 1.18;
 /** Lateral offset of each barrel from centerline. */
 export const AA_BARREL_X = 0.165;
-/** Barrel length forward of the trunnion pivot. */
-export const AA_BARREL_LEN = 1.72;
 /** Ring sight centre above the trunnion: on the gunner's eye line (`MOUNT_VIEW.aa.eye[1]`), so it frames the aim. */
 const AA_SIGHT_Y = 0.25;
 const AA_SIGHT_R = 0.1;

@@ -27,7 +27,7 @@ import { throesOf } from '../gore/throes';
 import { bursts, HEAVY_ROUND } from './wounds/rules';
 import { resolveZone, type ZoneHit } from './wounds/zones';
 import { blowsOut } from '../gore/torso';
-import { isTrunkRound, opensTorsoOnItsOwn, takesTorsoOpen } from '../gore/torsoImpact';
+import { isTrunkRound, mayOpenTorso, opensTorsoOnItsOwn, takesTorsoOpen } from '../gore/torsoImpact';
 import { isLimbRound, limbCut } from '../gore/limbDamage';
 import { STUMP_FITS } from '../gore/stumps';
 import { newCutRoute, routeCut, routesCuts, type CutRoute } from '../gore/cutRoute';
@@ -1449,7 +1449,7 @@ export class DamageModel {
     if (over < Math.max(SURE_MARGIN_MIN, e.maxHealth * SURE_MARGIN)) return undefined;
     // If an unopened trunk depends on earlier blows, only the host knows whether it opens with this death.
     if (DevFlags.torsoRules && DevFlags.gibbing && !e.char.torsoTrauma?.opened && isTrunkRound(d, d.region)
-      && !opensTorsoOnItsOwn(d, amount)) return 'fall';
+      && !opensTorsoOnItsOwn(d, amount) && mayOpenTorso(e.char, d, amount)) return 'fall';
     return !area && amount >= rest * SURE_KILL_TIMES && over >= e.maxHealth * SURE_KILL_OVER ? 'kill' : 'fall';
   }
 

@@ -1,3 +1,4 @@
+import { shareAcrossMeshes } from '../drawList';
 import * as THREE from 'three';
 import type { MaterialLibrary, WorldMaterialName } from '../../core/contracts';
 import type { MaterialPatcher } from './patch';
@@ -249,6 +250,8 @@ export class WorldMaterials implements MaterialLibrary {
     } else {
       this.patcher.apply(m);
     }
+    // One wall paint is on merged walls, instanced props and furniture alike.
+    shareAcrossMeshes(m);
     this.cache.set(name, m);
     return m;
   }

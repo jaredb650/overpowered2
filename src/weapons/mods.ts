@@ -52,6 +52,22 @@ export const COMP = { rate: 1.15, flip: 0.45 } as const;
 export const ULTRAMAG_SLIDE = { rate: 1.28, cycle: 0.56 } as const;
 export const ULTRAMAG_TRIGGER = { rate: 1.25 } as const;
 const hmg = WEAPONS.piledriver;
+/**
+ * The Trommel's improved gear ratio (owner, 2026-12-31): a quarter more rounds a second on whatever the motor gives it, and
+ * the cone three times as wide (0.012 to 0.036 rad, 2.1 degrees: a circle 0.72 m across at 10 m). The owner's own exception
+ * to "bullets go where the crosshair is"; the gun without it keeps its 0.012.
+ */
+export const TROMMEL_GEAR = { rate: 1.25, spread: 3 } as const;
+/** Either Trommel sight's: what is drawn of the flash while aimed, or the barrage fills the sight picture with fire. */
+const TROMMEL_AIM_FLASH = 0.32;
+/** The Trommel's tracer belt: one round in this many burns. */
+export const TROMMEL_TRACER_EVERY = 5;
+/**
+ * The twin Trommel: a second cluster geared to the first, so twice the rounds a second on top of every other mod, and the
+ * second gun's own can (magazine, reserve and cap doubled). `feel`: each round's share of the kick, shake and punch, or
+ * eighty a second would shake the picture to pieces.
+ */
+export const TROMMEL_TWIN = { rate: 2, ammo: 2, feel: 0.6 } as const;
 const awl = WEAPONS.awl;
 /**
  * The Awl's extended barrel: more of the powder burns in the bore, so the round leaves faster. `penetration` m more budget (one
@@ -508,7 +524,27 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     id: 'trommelSight', weapon: 'buzzsaw', name: 'Spiderweb sight', slot: 'sight',
     patch: {
       ads: { zoom: 0.3, time: 0.28 },
+      aimFlash: TROMMEL_AIM_FLASH,
     },
+  },
+  // A holographic sight the size of a fist: the spiderweb's place, twice its view, and the barrels spin up as it does.
+  trommelHolo: {
+    id: 'trommelHolo', weapon: 'buzzsaw', name: 'Oversized holo sight', slot: 'sight',
+    patch: { ads: { zoom: HOLO.zoom, time: 0.26 }, aimFlash: TROMMEL_AIM_FLASH },
+  },
+  // The next three take no slot: they stack with everything else on the gun, the motor's rate included.
+  trommelGear: {
+    id: 'trommelGear', weapon: 'buzzsaw', name: 'Improved gear ratio', patch: {},
+    adjust: d => ({ interval: d.interval / TROMMEL_GEAR.rate, spread: d.spread * TROMMEL_GEAR.spread }),
+  },
+  trommelTracer: { id: 'trommelTracer', weapon: 'buzzsaw', name: 'Tracer belt', patch: { tracerEvery: TROMMEL_TRACER_EVERY } },
+  trommelTwin: {
+    id: 'trommelTwin', weapon: 'buzzsaw', name: 'Twin Trommel', patch: { twinCluster: true },
+    adjust: d => ({
+      interval: d.interval / TROMMEL_TWIN.rate,
+      magSize: d.magSize * TROMMEL_TWIN.ammo, reserve: d.reserve * TROMMEL_TWIN.ammo, maxReserve: d.maxReserve * TROMMEL_TWIN.ammo,
+      recoil: d.recoil * TROMMEL_TWIN.feel, kick: d.kick * TROMMEL_TWIN.feel, shake: d.shake * TROMMEL_TWIN.feel, fovPunch: d.fovPunch * TROMMEL_TWIN.feel,
+    }),
   },
   // Every shell a proximity-fused air burst that throws a cone of shrapnel down its line (flak.ts), in place of the 5 m instakill.
   // The autocannon's one round, so no slot, as the Sabot's Raufoss.
@@ -1339,7 +1375,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'bodkinAcog', 'bodkinMag', 'bodkinBurst5', 'bodkinAuto', 'bodkinTungsten', 'bodkinOicw',
   'raufoss', 'rivetAp', 'rivetHp', 'rivetPlusP', 'ultramagAp', 'ultramagHp', 'ultramagPlusP', 'judgeAp', 'judgeHp', 'judgePlusP',
   'autorafficaAp', 'autorafficaHp', 'autorafficaPlusP', 'autorafficaMag',
-  'sabotHolo', 'sabotLong', 'sabotReader', 'sabotPyro', 'sabotFins', 'sabotCan', 'sabotBrake', 'sabotCoil', 'sabotMag', 'sabotBinary', 'sabotBipod', 'trommel12', 'trommelPack', 'trommelMotor', 'trommelSight', 'autocannonFlak', 'autocannonBarrel', 'piledriverDot', 'piledriverHolo', 'piledriverAcog',
+  'sabotHolo', 'sabotLong', 'sabotReader', 'sabotPyro', 'sabotFins', 'sabotCan', 'sabotBrake', 'sabotCoil', 'sabotMag', 'sabotBinary', 'sabotBipod', 'trommel12', 'trommelPack', 'trommelMotor', 'trommelSight', 'trommelHolo', 'trommelGear', 'trommelTracer', 'trommelTwin', 'autocannonFlak', 'autocannonBarrel', 'piledriverDot', 'piledriverHolo', 'piledriverAcog',
   'ultramagHyper', 'ultramagCan', 'ultramagDot', 'ultramagLam', 'ultramagMag', 'ultramagComp', 'ultramagSlide', 'ultramagTrigger',
   'rivetCan', 'rivetDot', 'rivetLam', 'rivetComp',
   'tackerAp', 'tackerHp', 'tackerPlusP', 'tackerNeedle', 'tackerMag', 'tackerCan', 'tackerComp', 'tackerDot', 'tackerLam', 'tackerStock',

@@ -201,16 +201,6 @@ void main() {
 }
 `;
 
-export interface FlashOpts {
-  points?: number;
-  inner?: number;
-  rotation?: number;
-  endScale?: number;
-  core?: number;
-  coreGain?: number;
-  delay?: number;
-}
-
 export class FlashLayer {
   readonly ring: InstanceRing;
 

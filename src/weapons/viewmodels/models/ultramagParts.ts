@@ -58,8 +58,6 @@ export const SW = 0.0195;
 export const BREECH = 0.012;
 export const PORT = -0.064;
 export const SLIDE_REAR = 0.106;
-/** Length of the low step behind the breech face. */
-export const SCOOP = 0.026;
 /** The sight line: the three dots sit on it. The rear blade's middle and the front post along the slide. */
 export const SIGHT_Y = 0.0725;
 export const REAR_Z = 0.089;

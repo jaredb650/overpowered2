@@ -33,12 +33,8 @@ import {
 } from '../../../campaign/sump/ids';
 import type { SumpSectionId } from '../../../campaign/sump/ids';
 
-export const SUMP_RIM_MAP_ID = SUMP_MAPS.rim;
-
 /** Everything built: the lane, the trench, the East Rim and the pit. */
 export const SUMP_RIM_BOUNDS = { x0: -96, y0: -34, z0: -96, x1: 96, y1: 64, z1: 134 } as const;
-/** Where aircraft may fly: the Packmule's circuit runs outside the built map. */
-export const SUMP_RIM_AIR_BOUNDS = { x0: -130, y0: -34, z0: -150, x1: 130, y1: 90, z1: 180 } as const;
 /** 182 x 48 x 210 at 1.1 m: 166 x 44 x 191 cells, inside the volume's 200 x 48 x 200. */
 export const SUMP_RIM_LIGHT_BOUNDS = { x0: -90, y0: -20, z0: -80, x1: 92, y1: 28, z1: 130 } as const;
 export const SUMP_RIM_LIGHT_CELL = 1.1;

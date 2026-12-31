@@ -476,6 +476,23 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 900, wave: 9,
     lore: 'A wire-ring anti-aircraft sight over the Trommel\'s barrels, with a rear peep to line it up. Right click brings the web to your eye and spins the cluster up at once. Intended for fast-moving aircraft; the Council has no objection to closer work.',
   },
+  trommelHolo: {
+    price: 1100, wave: 10,
+    lore: 'A holographic sight the size of a fist, made for guns that are usually bolted to something. The window is larger than some of the Council\'s offices. Right click brings it up and spins the barrels.',
+  },
+  // Endless Humans: lockWave(10) = 5, lockWave(8) = 4 and lockWave(15) = 8, all after the Trommel (4) and before wave 10.
+  trommelGear: {
+    price: 1600, wave: 10,
+    lore: 'A shorter gear train between the Trommel\'s motor and its barrels. A quarter more rounds a second, and the barrels no longer agree on where the middle is. Accuracy has been reclassified as an average.',
+  },
+  trommelTracer: {
+    price: 700, wave: 8,
+    lore: 'Every fifth round on the belt burns the whole way there, so you can see where the other four went. So can everyone else.',
+  },
+  trommelTwin: {
+    price: 5500, wave: 15,
+    lore: 'A second Trommel, geared to the first and hung off the same grip. Twice the barrels, twice the belt, twice the rounds a second, still one hand. The form asked for a reason. It was left blank and approved.',
+  },
   raufoss: {
     price: 2400, wave: 10,
     lore: 'Every dart now bursts where it lands and sends what is left out of the far side. Cover has been reclassified as a suggestion.',

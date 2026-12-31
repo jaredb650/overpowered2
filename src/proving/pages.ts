@@ -264,5 +264,3 @@ registerTerminalPage<SandboxActions>({
   },
 });
 
-/** Nothing to call: importing the file registers the pages. Exported so a test can name what it expects. */
-export const PHASE2_PAGES = ['teleport', 'shop', 'air_support', 'settings', 'vehicles', 'opposition'] as const;

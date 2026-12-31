@@ -12,6 +12,7 @@ export const officeLook = (day: boolean): SceneLook => day ? {
   sunAir: 0.3,
   surfaceFloor: [1.05, 1.05, 1.08],
   wet: 5,
+  roomShadow: 1,
   rain: 0.35,
 } : {
   sky: { zenith: [0.13, 0.17, 0.24], horizon: [0.25, 0.3, 0.38] },
@@ -19,5 +20,6 @@ export const officeLook = (day: boolean): SceneLook => day ? {
   fog: { density: 0.0045, bakedGain: 0.5, moonGain: 1.8 },
   surfaceFloor: [0.95, 1, 1.02],
   wet: 7,
+  roomShadow: 1,
   rain: 1,
 };

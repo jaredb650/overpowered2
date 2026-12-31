@@ -1,21 +1,3 @@
-/**
- * Pure coordinate & spatial plan for The Open-Sea Strait (`map: 'strait'`, Crossfire Parts 2 & 4).
- * Zero Three.js imports so tests, mission directors, BaseDefenseSystem, and AI flight wings can
- * read every coordinate directly without pulling renderer state.
- *
- * Layout (1,640 m x 1,640 m Open-Ocean Bomber Escort Corridor):
- *   - Ocean plane visually extending to +-2,600 m with sunlit wake streaks & dusk/dawn shimmer.
- *   - South End (z = +540): Friendly Carrier Strike Group (CVN-91 + escort frigate & screen) —
- *     visual recovery umbrella for Part 4 Dusk Return.
- *   - Mid-Strait (z = -180..+180): 8 towering jagged volcanic sea stacks (94–142 m tall) for
- *     high-speed F-22 weaving, plus 2 detailed PBR Southern Missile Destroyers (`destroyer_west`
- *     at [-140, 0, -60] and `destroyer_east` at [+150, 0, -160]) with exported SAM/CIWS mounts.
- *   - North Horizon (z = -680..-820): Fortified enemy coastline cliffs, radar towers, and rising
- *     dark smoke pillars marking Fortress Halcyon ahead.
- *   - High-Altitude Cloud Layer (y = 175..230 m): atmospheric cloud deck & puffs for Mach dogfighting.
- */
-
-export const STRAIT_ATMOSPHERE = 'dawn' as const;
 
 export const STRAIT_CARRIER_DECK_Y = 10;
 
@@ -60,13 +42,6 @@ export const STRAIT_LEVELS: readonly number[] = [0, 10];
 
 /** South End Friendly Carrier Strike Group (z = +540) — Part 4 recovery umbrella. */
 export const STRAIT_CARRIER_CENTER: readonly [number, number, number] = [0, STRAIT_CARRIER_DECK_Y, 540];
-
-export const STRAIT_CARRIER_DECK_RECT = {
-  x0: -23.5,
-  x1: 17.5,
-  z0: 468,
-  z1: 612,
-} as const;
 
 export interface StraitShipPose {
   readonly id: string;

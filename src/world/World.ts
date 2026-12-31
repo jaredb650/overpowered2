@@ -1,4 +1,5 @@
 /** The map as a system: runs the build pipeline for the selected map, then ticks objects and the nav flow field. */
+import { shareAcrossMeshes } from '../render/drawList';
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type {
@@ -108,7 +109,8 @@ export class World implements WorldSystem {
         variant.onBeforeCompile = lib.onBeforeCompile;
         variant.customProgramCacheKey = () => `${key.call(lib)}:baked`;
         if (name === 'glass' && this._def?.look?.rain === 1) rainOnGlass(variant);
-        m = variant;
+        // On merged walls, instanced props and furniture alike.
+        m = shareAcrossMeshes(variant);
       } else {
         const e = FALLBACK_EMISSIVE[name];
         const f = FALLBACK[name] ?? [0x888888];

@@ -327,8 +327,13 @@ describe('partial ballistic breaks on a posed Trooper', () => {
         expect(head.getObjectByName('wound:jaw')).toBeDefined();
       } else {
         expect(sections).toHaveLength(1);
-        const normal = sections[0]!.half.clone().normalize();
-        expect(x ? normal.x * Math.sign(x) : normal.y).toBeGreaterThan(0.55);
+        // The break is centred on the round: its axis goes through the very spot it went in at, and faces the way it came from.
+        const { half, centre } = sections[0]!, axis = half.clone().normalize();
+        const entry = new THREE.Vector3(x, fit.eyeY + y, fit.front).sub(centre);
+        expect(entry.clone().addScaledVector(axis, -entry.dot(axis)).length()).toBeLessThan(0.002);
+        expect(entry.dot(axis)).toBeGreaterThan(0.02);
+        expect(axis.z).toBeGreaterThan(0.5);
+        if (x) expect(axis.x * Math.sign(x)).toBeGreaterThan(0.1);
         expect(head.getObjectByName('wound:section')).toBeDefined();
       }
     } finally {

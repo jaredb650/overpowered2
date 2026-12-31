@@ -87,10 +87,6 @@ export function polar(out: THREE.Vector3, bearing: number, r: number, y: number)
 export const bearingOf = (x: number, z: number): number => Math.atan2(x, -z);
 /** Yaw for a group whose own +Z should point outward along `bearing`. Its +X is then to the right seen from outside. */
 export const yawOut = (bearing: number): number => Math.PI - bearing;
-/** The angle `lathe()` wants for a bearing (its angle 0 is +X, a quarter turn is +Z). */
-export const latheAngle = (bearing: number): number => bearing - Math.PI / 2;
-/** Euler that turns a part built with +X outward (a radial fin) to stand on `bearing`. */
-export const radialRot = (bearing: number): readonly [number, number, number] => [0, Math.PI / 2 - bearing, 0];
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Noise: small, seeded, and able to wrap round the column

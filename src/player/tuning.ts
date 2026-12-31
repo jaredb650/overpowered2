@@ -570,8 +570,6 @@ export const MOVE = {
   strideFromSpeed: 0.13,
 };
 
-export type MoveTuning = typeof MOVE;
-
 /** Everything that shapes the view. Angles are degrees unless the name says radians. */
 export const VIEW = {
   baseFov: 90,

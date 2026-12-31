@@ -1500,4 +1500,3 @@ const slam: ExecScene = {
 
 /** The cues are written beat by beat above; the core wants them in the order they fall. */
 export const eliteGroundScenes: readonly ExecScene[] = [smash, press, rip, slam].map(sc => ({ ...sc, cues: [...sc.cues].sort((a, b) => a.t - b.t) }));
-export const isEliteGround = (id: string): boolean => (ELITE_GROUND_IDS as readonly string[]).includes(id);

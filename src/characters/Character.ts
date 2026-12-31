@@ -861,6 +861,9 @@ function bakeHung(objects: Iterable<THREE.Object3D>, out: FarBuffers, vertex: nu
   return { verts, indices };
 }
 
+/** How far past its last joint a body reaches, as a share of its height: a boot, a hand, a helmet. */
+const REACH_PAST_JOINT = 0.2;
+
 export class Character implements CharacterInstance {
   readonly archetype: string;
   readonly rig: RigDef;
@@ -1000,15 +1003,26 @@ export class Character implements CharacterInstance {
     this.root.add(this.mesh);
     this.root.updateMatrixWorld(true);
     this.mesh.bind(skeleton, new THREE.Matrix4());
-    // Ragdolls carry the bones far from the root, so the culling sphere is read off the hips on demand.
-    const sphere = new THREE.Sphere(new THREE.Vector3(), a.rig.height * 1.15);
-    const hips = this.bones[0]!;
+    // Ragdolls carry the bones far from the root, so the culling sphere is read off them on demand: round every joint, and as much
+    // more as a hand, a foot or the top of a head reaches past the last one. A man lying in the next room is hidden by its wall.
+    const sphere = new THREE.Sphere();
+    // A machine's or a creature's guns, legs and plates reach further than that: they keep the roomy ball round the hips.
+    const past = a.rig.height * REACH_PAST_JOINT, most = a.rig.height * 1.15, man = a.def.rig === 'humanoid';
+    const joints = man ? this.bones : this.bones.slice(0, 1);
     const mesh = this.mesh;
     this.cullSphere = {
       configurable: true,
       get: () => {
-        const h = hips.matrixWorld.elements, w = mesh.matrixWorld.elements;
-        const dx = h[12]! - w[12]!, dy = h[13]! - w[13]!, dz = h[14]! - w[14]!;
+        let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+        for (let i = 0; i < joints.length; i++) {
+          const e = joints[i]!.matrixWorld.elements, x = e[12]!, y = e[13]!, z = e[14]!;
+          if (x < x0) x0 = x; if (x > x1) x1 = x;
+          if (y < y0) y0 = y; if (y > y1) y1 = y;
+          if (z < z0) z0 = z; if (z > z1) z1 = z;
+        }
+        sphere.radius = man ? Math.min(most, Math.hypot(x1 - x0, y1 - y0, z1 - z0) * 0.5 + past) : most;
+        const w = mesh.matrixWorld.elements;
+        const dx = (x0 + x1) * 0.5 - w[12]!, dy = (y0 + y1) * 0.5 - w[13]!, dz = (z0 + z1) * 0.5 - w[14]!;
         // Into mesh space. The root never scales, so the transpose is the inverse.
         sphere.center.set(dx * w[0]! + dy * w[1]! + dz * w[2]!, dx * w[4]! + dy * w[5]! + dz * w[6]!, dx * w[8]! + dy * w[9]! + dz * w[10]!);
         return sphere;
@@ -2880,6 +2894,7 @@ export class Character implements CharacterInstance {
     this.torsoTrauma.energy = this.torsoTrauma.at = 0;
     this.torsoTrauma.opened = false;
     this.torsoTrauma.hb = -1;
+    this.torsoTrauma.spots = this.torsoTrauma.load = undefined;
     this.torsoTrauma.worse = this.torsoTrauma.we = 0;
     this.torsoTrauma.wf = -1;
     this.fullInside = true;
@@ -3009,12 +3024,20 @@ export class SeveredPart implements SeveredLimb {
     this.root.add(this.mesh);
     this.mesh.bind(skeleton, new THREE.Matrix4());
     // Follow the severed chain's active root bone so off-screen limbs are frustum-culled accurately.
-    const sphere = new THREE.Sphere(new THREE.Vector3(), a.rig.height * 0.75);
+    const sphere = new THREE.Sphere();
+    const past = a.rig.height * REACH_PAST_JOINT, most = a.rig.height * 0.75;
     const mesh = this.mesh;
     this.cullSphere = {
       configurable: true,
       get: () => {
         const b = this.bones[this.rootIndex]!.matrixWorld.elements, w = mesh.matrixWorld.elements;
+        let far = 0;
+        for (let i = 0; i < this.bones.length; i++) {
+          if (!this.chain[i]) continue;
+          const e = this.bones[i]!.matrixWorld.elements;
+          far = Math.max(far, Math.hypot(e[12]! - b[12]!, e[13]! - b[13]!, e[14]! - b[14]!));
+        }
+        sphere.radius = Math.min(most, far + past);
         const dx = b[12]! - w[12]!, dy = b[13]! - w[13]!, dz = b[14]! - w[14]!;
         sphere.center.set(dx * w[0]! + dy * w[1]! + dz * w[2]!, dx * w[4]! + dy * w[5]! + dz * w[6]!, dx * w[8]! + dy * w[9]! + dz * w[10]!);
         return sphere;

@@ -73,8 +73,6 @@ export function claimClass(source: string, type: string): ClaimClass {
   return Object.hasOwn(WEAPONS, source) ? 'gun' : 'other';
 }
 
-/** Damage from a call-in, a sentry or a drop pod: what the guest called in hit, not what their gun did. Kept for older callers. */
-export const ASSIST_CLAIM = CALLIN_SOURCE;
 /** The older three-way split, kept for callers that only ask "is this a gun's shot". */
 export const claimKind = (source: string, type: string): 'shot' | 'blast' | 'assist' => {
   const kind = claimClass(source, type);
