@@ -87,7 +87,7 @@ export function trials(): Trial[] {
     ...WEAPON_ORDER.filter(inPlay).map((weapon): Trial => {
       const gun = WEAPONS[weapon];
       const mods = MOD_ORDER.filter(id => MODS[id].weapon === weapon).map(id => MODS[id].name);
-      const action = weapon === 'gaff' ? 'Tap {aim} to latch. Hold to reel, release to swing. {fire} cuts the line or fires a free harpoon.'
+      const action = weapon === 'gaff' ? 'Hold {reload} to change between spear and hook. With the hook, hold {fire} to reel and release to swing. {reload} cuts the line. Reel in a person and see.'
         : weapon === 'sword' ? 'Tap {fire} to draw and cut. Hold for a heavy. Tap {aim} to parry or hold to guard. {reload} cleans and sheathes.'
         : gun.note.replace(/right click/gi, '{aim}').replace(/left click/gi, '{fire}').replace(/\bR\b/g, '{reload}')
           .replace(/\bShift\b/g, '{dash}').replace(/\b(press|tap) (\d)\b/gi, '$1 {weapon$2}');

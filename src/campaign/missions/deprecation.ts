@@ -109,7 +109,7 @@ export const DEPRECATION: Mission = {
           when: { signal: 'dp:zipline_snapped' },
           run: [
             { do: 'say', line: 'mission.deprecation.faultman.zipline.snap', now: true },
-            { do: 'hint', text: 'CABLE SNAPPED! AIM AT THE ORANGE CRANE BEACON & PRESS {aim} TO GAFF GRAPPLE!', seconds: 7 },
+            { do: 'hint', text: 'CABLE SNAPPED! AIM AT THE ORANGE CRANE BEACON & HOLD {fire} TO GRAPPLE!', seconds: 7 },
           ],
         },
         {
@@ -510,7 +510,7 @@ export const DEPRECATION: Mission = {
         { do: 'done', id: 'stage3_conduits' },
         { do: 'frame', act: 'eject', at: 'spire.catwalkW' },
         { do: 'say', line: 'mission.deprecation.faultman.stage3.eject', now: true },
-        { do: 'hint', text: 'USE {aim} GAFF ON SPIRE PILLARS OR ORION-0 SHOULDER · DESTROY THE EXPOSED NEURAL CORE!', seconds: 9 },
+        { do: 'hint', text: 'HOLD {fire} WITH THE GAFF HOOK ON SPIRE PILLARS OR ORION-0 SHOULDER · DESTROY THE EXPOSED NEURAL CORE!', seconds: 9 },
         { do: 'objective', id: 'stage3_core', text: 'Grapple to ORION-0 & Destroy the Exposed Neural Core', at: 'spire.orion' },
         { do: 'until', when: { signal: 'dp:orion_dead' } },
         { do: 'done', id: 'stage3_core' },

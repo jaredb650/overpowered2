@@ -1161,13 +1161,14 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     altAmmo: { label: 'EXPLODING BOLTS' },
   },
   // The harpoon cannon, beside the Stakegun on key 0: shoulder-fired, 550 damage, no explosion, skewers a line of men
-  // onto the wall behind them. LMB fires untethered; click-and-hold RMB launches tethered and reels until released.
+  // onto the wall behind them. Hold R for the grapple hook (`altAmmo`): then fire throws it on its cable and holding reels.
   gaff: {
     ...BASE, id: 'gaff', name: 'GAFF', slot: 0, base: 'stakegun', mode: 'semi', round: 'stake', harpoon: true,
     magSize: 1, reserve: 12, maxReserve: 24, reloadTime: 1.9, drawTime: 0.3,
     interval: 0.5, damage: 550, severMult: 3.2, force: 160, headshotMult: 2,
     penetration: 2.4, bodyCost: 0.3, armorPiercing: true,
     muzzle: 'rifle', tracer: 'heavy',
+    ads: { zoom: 0.3, time: 0.24 }, altAmmo: { label: 'GRAPPLE HOOK', hold: 0.3 },
     sounds: [{ id: 'gaff_shot', pitchJitter: 0.03 }],
     reloadFoley: [[0.14, 'stake_reload'], [0.68, 'stakegun_string'], [0.88, 'reload_bolt']], drawSound: 'weapon_draw_heavy',
     recoil: 1.3, kick: 0.042, shake: 0.04, fovPunch: 2.8, killStop: HEAVY_KILL_STOP,

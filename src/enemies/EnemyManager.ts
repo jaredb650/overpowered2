@@ -22,6 +22,7 @@ import { onLegs, SPOIL } from './reactions';
 import { bucklePlate, deformPlateLocal, isHelmetPlate, piercePlate, plateContact, PlateDebris, plateGeometry, plateMaterial, resetPlateDeform, type Plate, type PlateSpec } from './armor';
 import { isBlunt } from '../weapons/mattock';
 import { shout } from './attacks';
+import { Hooked } from './hook';
 import { finishAttack, thinkAttacks, thinkBehaviours, tickAttack, type Behaviour } from './brain';
 import { fearsFire } from './behaviours';
 import { cooksThrough, PHOS_BURN_THROUGH_SECONDS, PHOS_COLLAPSE_SECONDS, PHOS_STAGGER, searedPosture, searedReacts, wpBurning } from './phosphorus';
@@ -286,6 +287,8 @@ export class EnemyManager implements EnemySystem {
   readonly pairs: SwarmPairs;
   /** F's scenes: the Outpost's own, or with no Outpost the creatures' (outpost/executions/creatures.ts). */
   readonly executions: Executions;
+  /** What the Gaff's grapple hook does to a body. */
+  readonly hooks: Hooked;
   readonly juggernautExecutions: JuggernautExecutions;
   readonly houndExecutions: HoundExecutions;
   /** Overtime Linked Pair controller (runs in Overtime and on the Test Range). */
@@ -376,6 +379,7 @@ export class EnemyManager implements EnemySystem {
       for (const e of this.alive) if (e.alive && e.locksFrame && e.attackPhase === 'windup' && e.attack?.homes) sink.add(e.center, false);
     });
     this.executions = this.outpost?.executions ?? new Executions(this.w, new CreatureHost(this.w, this));
+    this.hooks = new Hooked(this.w, this);
     this.juggernautExecutions = new JuggernautExecutions(this.w);
     this.houndExecutions = new HoundExecutions(this.w);
     this.linkedPairs = new LinkedPairSystem(ctx, this);
@@ -403,6 +407,7 @@ export class EnemyManager implements EnemySystem {
     ctx.events.on('weapon:fired', e => { if (!bladeNotShot(e)) this.onShot(e.origin, e.dir, e.weapon); });
     this.outpost?.init();
     if (!this.outpost && ctx.weapons) this.executions.init();
+    this.hooks.init();
     this.juggernautExecutions.init();
     this.houndExecutions.init();
     this.vehicles?.init();

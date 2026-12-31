@@ -1098,8 +1098,8 @@ export class Player implements PlayerSystem {
 
     const line = this.ctx.weapons?.harpoon?.grapple;
     // The weapon consumes the cut after movement. Let this tick fly free immediately.
-    const tethered = line && !line.arrived && !this.ctx.input.pressed('fire') && !this.ctx.input.pressed('reload');
-    if (line && (!tethered || !this.ctx.input.isDown('aim'))) line.reeling = false;
+    const tethered = line && !line.arrived && !this.ctx.input.pressed('reload');
+    if (line && (!tethered || !this.ctx.input.isDown('fire'))) line.reeling = false;
     if (this.dashT > 0) this.dashForces();
     else if (this.recoverT > 0) this.recoverForces(h);
     else if (this.climbing || this.clinging) this.onWallForces(h);

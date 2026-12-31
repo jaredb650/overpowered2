@@ -264,7 +264,7 @@ const WEAPON_CATALOGUE: Readonly<Partial<Record<WeaponId, Ware>>> = {
   },
   gaff: {
     price: 2600, wave: 13,
-    lore: 'A shoulder-fired harpoon cannon on a steel winch cable. Skewers everyone standing in a line, pins the collection to the far wall, and reels the contractor across the room.',
+    lore: 'A shoulder-fired harpoon cannon. The spear pins everyone standing in a line to the far wall. Hold R for the grapple hook, which is on a winch: hold fire to reel the contractor to a wall, or a person to the contractor. Shields and armour plate come away separately and are not refundable.',
   },
 };
 
@@ -1277,6 +1277,10 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     lore: 'A rail laser sight for the Mattock, projecting a steady red point and bringing the gun to the eye thirty percent faster. The point is mostly a courtesy at this calibre.',
   },
   // The AUGER's (docs/proposals/auger.md section 3). Every lock lands by wave 6 in Endless Humans (`lockWave`), the gun's at 4.
+  gaffScope: {
+    price: 700, wave: 13,
+    lore: 'Four-power glass for a cannon that throws anchors. The contractor may now read the name tape on an employee before requesting a meeting.',
+  },
   augerScope: {
     price: 700, wave: 8,
     lore: 'The original telescope, on its original bracket, slightly to the left of where you would like it. Four times closer to a decision you have already made.',

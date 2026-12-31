@@ -631,6 +631,8 @@ export const STRAY_TANK_RADIUS = 0.8;
 const TANK_SELF_DAMAGE = 0.35;
 const _v = new THREE.Vector3();
 const _n = new THREE.Vector3();
+/** Which plate a hook meets: `plateFor` only asks a hit for its way. */
+const _hookHit: DamageInfo = { amount: 0, type: 'melee', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0, source: 'gaff' };
 const _dying = new THREE.Vector3();
 const _check = new THREE.Vector3();
 const _checkTopple = new THREE.Vector3();
@@ -2217,6 +2219,61 @@ export class DamageModel {
     if (!e.def.tank || e.tankBlown) return false;
     this.blowTank(e, d);
     return true;
+  }
+
+  /** The plate a hook in `region` along `dir` would get hold of: the one covering the place, else the nearest left on him. */
+  hookPlate(e: Enemy, region: GoreRegion, dir: THREE.Vector3, point: THREE.Vector3): Plate | null {
+    _hookHit.dir.copy(dir);
+    const own = this.plateFor(e, region, _hookHit);
+    if (own) return own;
+    let best: Plate | null = null, near = Infinity;
+    for (const p of e.plates) {
+      if (p.hp <= 0 || !p.mesh.visible) continue;
+      const d = p.mesh.getWorldPosition(_v).distanceToSquared(point);
+      if (d < near) near = d, best = p;
+    }
+    return best;
+  }
+
+  /** The Gaff's hook tears a plate off him whole and it flies at `v` m/s. He is dragged after it a step (`yank`). */
+  pullPlate(e: Enemy, plate: Plate, v: THREE.Vector3): void {
+    const { ctx } = this.w;
+    e.armor = Math.max(0, e.armor - plate.hp);
+    plate.hp = 0;
+    plate.mesh.getWorldPosition(_v);
+    _n.copy(v).normalize();
+    ctx.fx.sparks(_v, _n, 26, 0xffe0a0);
+    ctx.fx.ring(_v, _n, 0xffd0a0, 1.2);
+    ctx.audio.play('armor_plate_off', { position: _v, pitchJitter: 0.05 });
+    ctx.audio.play('exec_elite_buckle', { position: _v, volume: 0.8, pitch: 1.15 });
+    this.m.debris.pull(plate, v, e.position.y);
+    e.boss?.onPlateLost?.(e, this.w);
+  }
+
+  /** The hook has his riot shield: out of his hand and away at `v` m/s. */
+  pullShield(e: Enemy, v: THREE.Vector3): void {
+    const { ctx } = this.w;
+    const at = _v.copy(e.center);
+    this.m.debris.pullShield(e.char, e.def.id === 'riot' && !this.m.outpost, v, e.position.y, at);
+    e.shield = false;
+    e.face = 'move';
+    e.shieldBroken = e.shieldStrain = e.shieldFlailCount = 0;
+    e.shieldSwordT0 = e.shieldSwordT1 = -99;
+    e.thinkAt = e.behaviourUntil = 0;
+    e.char.anim.breakShield?.(1.1);
+    _n.copy(v).normalize();
+    ctx.fx.sparks(at, _n, 20, 0xffe4a8);
+    ctx.audio.play('riot_shield_hit', { position: at, volume: 1.2, pitch: 0.8 });
+    ctx.audio.play('exec_elite_haul', { position: at, volume: 0.9, pitch: 1.1 });
+    ctx.events.emit('enemy:shieldBroken', { enemy: e, dir: _n.clone(), point: at.clone() });
+  }
+
+  /** Pulled off balance along `dir` for `seconds`. */
+  yank(e: Enemy, dir: THREE.Vector3, seconds: number, reel: number): void {
+    if (e.isBoss) return;
+    _kickDir.set(dir.x, 0, dir.z).normalize();
+    this.stagger(e, seconds, _kickDir, 1, B.chest, reel);
+    this.cryOut(e);
   }
 
   /** A plate broken off him. `shatter` the chance it bursts (else from the round), `dir` the way it goes (else back up the round). */
