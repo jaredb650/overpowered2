@@ -140,7 +140,7 @@ export default async function film(page, h) {
         stand.held.root.rotation.set(p.pitch, p.yaw, 0, 'YXZ');
         stand.held.root.updateMatrixWorld(true);
         stand.muzzle.copy(stand.held.muzzle);
-        if (crowd.count.fired % 2) stand.muzzle.x += 0.16;
+        if (o.mods.includes('trommelTwin') && crowd.count.fired % 2) stand.muzzle.x += 0.16;
         stand.muzzle.applyMatrix4(stand.held.root.matrixWorld);
       }
       if (!o.cam) return plain(...args);
