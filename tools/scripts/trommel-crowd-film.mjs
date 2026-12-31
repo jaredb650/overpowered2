@@ -2,6 +2,8 @@
 //   ANGLE=side node tools/shot.mjs --port <yours> --url "/?map=range&contract=outpost" --w 1920 --h 1080 --wait 0 --timeout 900 \
 //     --script tools/scripts/trommel-crowd-film.mjs --out <folder>/x.png        (writes f0000.jpg on beside --out, 60 a second)
 // MODS=a,b fits mods, COUNT men, HOLD seconds on the trigger (the spin-up is in it), FROM/UNTIL seconds filmed (0: the trigger),
+// TROOPS=conscript fills the crowd with unarmoured men (else troopers and gunners as issued).
+// ADS=1 aims down the fitted sight (with ANGLE=fp; the barrels are then up to speed before the trigger).
 // SLOW=4 films at a quarter speed, STILLS=0.5,1 writes only those moments. SOUND=1: no pictures, the burst in real time (tools/clip.mjs).
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,7 +22,7 @@ const ANGLES = {
 const env = process.env;
 const list = (k, d) => (env[k] ?? d).split(',').filter(Boolean);
 const CFG = {
-  mods: list('MODS', 'trommelTwin,trommelGear,trommelMotor'), count: +(env.COUNT ?? 20), hold: +(env.HOLD ?? 3.1),
+  ads: !!env.ADS, troops: env.TROOPS ?? '', mods: list('MODS', 'trommelTwin,trommelGear,trommelMotor'), count: +(env.COUNT ?? 20), hold: +(env.HOLD ?? 3.1),
   from: +(env.FROM ?? 0), until: +(env.UNTIL ?? 6), slow: +(env.SLOW ?? 1), stills: list('STILLS', '').map(Number), cam: ANGLES[env.ANGLE ?? 'side'],
 };
 
@@ -49,7 +51,7 @@ const setup = async o => {
   for (const m of [...w.fitted]) if (m.startsWith('trommel')) w.fitMod(m, false);
   for (const m of o.mods) { w.grantMod(m); w.fitMod(m, true); }
   const a = w.ammo('buzzsaw');
-  a.mag = a.magSize; a.reserve = a.maxReserve;
+  a.mag = w.packFed ? 0 : a.magSize; a.reserve = a.maxReserve;
   let moon;
   ctx.render.scene.traverse(x => { if (x.isDirectionalLight) moon ??= x; });
   for (const [at, power, rgb] of [[[4, 7, 6], 2.6, [1, 0.96, 0.9]], [[-6, 4, 2], 1.3, [0.8, 0.88, 1]], [[1, 3, -7], 1.1, [0.85, 0.9, 1]]]) {
@@ -65,7 +67,9 @@ const setup = async o => {
     const rank = Math.floor(i / 5), file = i % 5;
     const at = new V(C.x + (file - 2) * 0.68 + (rank % 2 ? 0.17 : -0.17), 0, C.z + 1.2 - rank * 0.8);
     let e = null;
-    try { e = lab.spawner.place(kinds[(i * 3 + rank) % 5], at, 'off'); } catch { /* not a kind here */ }
+    // TROOPS=conscript: the Outpost's own men short of plate, in a field cap or bareheaded, without a plate on them.
+    if (o.troops === 'conscript') e = lab.spawner.variant('rifleman', 'off', at, 'conscript');
+    else try { e = lab.spawner.place(kinds[(i * 3 + rank) % 5], at, 'off'); } catch { /* not a kind here */ }
     e ??= lab.spawner.place('trooper', at, 'off');
     if (e) men.push(e);
   }
@@ -84,7 +88,7 @@ const setup = async o => {
       p.pitch = Math.atan2(dy, Math.hypot(dx, dz));
     },
   };
-  return { stood: men.length, mag: a.mag };
+  return { stood: men.length, mag: a.mag, reserve: a.reserve, armoured: men.filter(e => e.plates.length).length, plates: men.reduce((n, e) => n + e.plates.length, 0), health: men[0]?.maxHealth };
 };
 
 const ready = page => page.waitForFunction(() => window.__op2?.game.state === 'playing' && !!window.__lab, null, { timeout: 200000 });
@@ -108,7 +112,9 @@ export default async function film(page, h) {
     const { ctx } = window.__op2, r = ctx.render, crowd = window.__crowd, p = ctx.player, V = p.eye.constructor;
     const camera = r.camera, plain = r.render.bind(r), canvas = r.renderer.domElement;
     crowd.clock(-2);
-    for (let i = 0; i < 90; i++) { crowd.aim(); window.__step(1 / 60); if (i % 15 === 0) await new Promise(f => setTimeout(f, 30)); }
+    ctx.weapons.aimHold = true;
+    if (o.ads) ctx.input.simulate('aim', true);
+    for (let i = 0; i < 90; i++) { crowd.aim(); for (const e of crowd.men) e.yaw = Math.atan2(p.position.x - e.position.x, p.position.z - e.position.z); window.__step(1 / 60); if (i % 15 === 0) await new Promise(f => setTimeout(f, 30)); }
     let stand = null;
     if (o.cam) {
       // The player has no body of his own out here: a man behind his eye holds the gun, for the picture only.
