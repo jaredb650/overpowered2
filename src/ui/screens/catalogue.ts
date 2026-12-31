@@ -11,7 +11,7 @@ import { standing } from './order';
 /** Canonical display order for known mod slots. Unknown future slots sort alphabetically after these; Always on is last. */
 const SLOT_ORDER: readonly string[] = [
   'sight', 'handle', 'chamber', 'ammo', 'barrel', 'length', 'muzzle', 'mag', 'loader',
-  'trigger', 'choke', 'hammer', 'grip', 'stock', 'furniture', 'forend', 'motor', 'bus', 'helix', 'capacitor', 'ball',
+  'trigger', 'choke', 'hammer', 'grip', 'stock', 'furniture', 'forend', 'shield', 'motor', 'bus', 'helix', 'capacitor', 'ball',
 ];
 
 const SLOT_TITLES: Readonly<Record<string, string>> = {
@@ -31,6 +31,7 @@ const SLOT_TITLES: Readonly<Record<string, string>> = {
   stock: 'Stock',
   furniture: 'Furniture',
   forend: 'Forend',
+  shield: 'Shield',
   motor: 'Motor',
   bus: 'Bus',
   helix: 'Helix',
@@ -495,6 +496,19 @@ export function describeModEffect(mod: ModId, before: WeaponDef, after: WeaponDe
 const SPECIAL_EFFECT: Readonly<Record<string, string>> = {
   sabotHolo: 'Swaps the scope for a holographic ring you aim down the gun with. Quick, close, both eyes open.',
   augerScope: '6x scope with a range dial that turns to whatever you point at, and your rounds in the glass.',
+  augerDirector: '4x scope that lights everyone the next shell\'s blast would take, and counts them.',
+  augerTungsten: 'No explosion. 1,000 damage, 1,600 to bosses and vehicles, through 2.4 m of wall and six men.',
+  augerScab: 'Bursts on the wall and blows the far side off it into whoever is behind.',
+  augerHeavy: 'Goes through nothing. The blast is half as wide again and much stronger.',
+  augerNear: 'A miss within 2 m still goes off beside him, in the open or behind cover.',
+  augerFire: 'The blast sets men alight and leaves burning metal where it landed.',
+  augerLate: 'The shell sticks in the man without killing him. A second later it goes off, big, wherever he has got to.',
+  augerBrake: 'Every shot knocks down men within 5 m in front of you and to the sides. Fires 25% faster.',
+  augerLong: '35% more damage and 0.8 m more wall. Fires slower and is slower to draw.',
+  augerShort: 'Twice as quick to draw and aim, and each shot throws you back: aim down to jump. 20% less damage.',
+  augerTray: '20 shells. The reload takes a third longer.',
+  augerMotor: 'Full auto.',
+  augerShield: 'Shots and blasts from the front do 60% less while the Auger is in your hands. You walk a little slower.',
   sabotLong: '12x, 24x and 40x on the wheel. Reads who is in the glass, his health, the darts he takes, and everyone in line behind him. Marks weak points on vehicles.',
   sabotReader: 'Scope that lights every man in it, through walls too. Amber: a dart gets to him. Blue: too much wall.',
   sabotPyro: 'Sets everyone the dart goes through on fire, and the far side of the wall too. 50% more against vehicles.',
@@ -593,6 +607,7 @@ const SLOT_ANGLES: Readonly<Record<string, GunPose>> = {
   motor: { yaw: 0.30, pitch: 0.22 },
   bus: { yaw: 0.30, pitch: 0.22 },
   helix: { yaw: 0.30, pitch: 0.22 },
+  shield: { yaw: -0.30, pitch: 0.16 },
   free: { yaw: 0.28, pitch: 0.16 },
 };
 

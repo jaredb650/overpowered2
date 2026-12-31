@@ -314,3 +314,39 @@ export function bolt(m: Mesher): void {
   });
   void F;
 }
+
+/** The motor drive (mod `augerMotor`): a finned electric motor strapped along the left of the receiver, its gearbox behind it, a cable forward. */
+export function motor(m: Mesher): void {
+  m.part('motor', [-HALF - 0.0230, 0.0470, 0], () => {
+    m.at([0, 0, 0.1720], null, () => {
+      m.use(OXIDE);
+      m.cyl(0.0170, 0.0860, 26, 0.0020);
+      m.use(OXIDE_DEEP);
+      for (let i = 0; i < 9; i++) m.at([0, 0, -0.0320 + i * 0.0080], null, () => m.cyl(0.0196, 0.0030, 26, 0.0006));
+      m.use(BRASS);
+      m.at([0, 0, -0.0450], null, () => m.cyl(0.0120, 0.0060, 22, 0.0014));
+      m.use(STEEL_RAW);
+      for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + (i * Math.PI) / 2; m.at([Math.cos(a) * 0.0135, Math.sin(a) * 0.0135, -0.0440], null, () => m.cyl(0.0022, 0.0040, 6, 0.0005)); }
+    });
+    for (const z of [0.1420, 0.2020]) {
+      m.use(STEEL_RAW);
+      m.at([0, 0, z], null, () => m.pipe(0.0206, 0.0170, 0.0060, 26));
+      m.at([0.0150, 0, z], null, () => m.box(0.0180, 0.0120, 0.0070, 0.0010));
+    }
+    m.use(COAT);
+    m.at([0.0010, -0.0010, 0.2400], null, () => m.side(poly([[-0.0230, -0.0190, 0.005], [-0.0230, 0.0190, 0.005], [0.0200, 0.0220, 0.006], [0.0260, -0.0040, 0.008], [0.0140, -0.0220, 0.006]], 0.003, 4), 0.0320, { bevel: 0.0026 }));
+    m.use(STEEL_RAW);
+    for (const [y, z] of [[0.0130, 0.2240], [0.0130, 0.2540], [-0.0130, 0.2240]] as const) m.at([-0.0152, y, z], AX_LEFT, () => m.cyl(0.0028, 0.0030, 6, 0.0007));
+    m.use(F.rubber);
+    m.tube([[-0.0010, -0.0100, 0.1260], [-0.0060, -0.0180, 0.1080], [0.0020, -0.0300, 0.0960], [0.0140, -0.0360, 0.0880]], 0.0040, { seg: 8 });
+    // The drive wheel on the outside of the box: it turns with the action.
+    m.part('motorGear', [-0.0180, 0.0000, 0.2400], () => {
+      const teeth: V2[] = [];
+      for (let i = 0; i < 14; i++) for (const [k, q] of [[-0.6, 0.0092], [-0.25, 0.0118], [0.25, 0.0118], [0.6, 0.0092]] as const) { const a = ((i + k * 0.5) / 14) * Math.PI * 2; teeth.push([Math.cos(a) * q, Math.sin(a) * q]); }
+      m.use(BRASS);
+      m.at([0, 0, 0], AX_LEFT, () => m.prism(teeth, 0.0050, { bevel: 0.0005, holes: [0, 1, 2].map(i => circle(Math.cos(i * 2.1) * 0.0056, Math.sin(i * 2.1) * 0.0056, 0.0018, 8)) }));
+      m.use(STEEL_RAW);
+      m.at([-0.0030, 0, 0], AX_LEFT, () => m.cyl(0.0030, 0.0040, 6, 0.0007));
+    });
+  });
+}

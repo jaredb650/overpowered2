@@ -4822,6 +4822,7 @@ export class Player implements PlayerSystem {
       if (met === 'parry' || met === 'block') return;
       if (met === 'broken') share = GUARD.through;
     } else if (closeHit && damage.from && this.ctx.weapons?.parryMelee?.(damage.from)) return;
+    share *= this.ctx.weapons?.guardShare?.(damage) ?? 1;
     const amount = damage.amount * share * this.modifiers.damageTaken;
     if (amount <= 0) return;
     this.lastDamageT = 0;

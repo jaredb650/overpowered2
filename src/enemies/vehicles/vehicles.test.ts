@@ -132,18 +132,18 @@ describe('armour', () => {
       expect(bulletDamage(CHOPPER, p, AUGER, 'auger')).toBeGreaterThan(0);
       expect(bulletDamage(CHOPPER, p, 30, 'auger_spall')).toBe(0);
     }
-    // Tank (1000 HP): 8 base / 7 Tungsten on hull, 5 / 4 on engine, 2 on a track.
-    expect(shots(TANK, 'hull')).toBe(8);
-    expect(shots(TANK, 'hull', TUNGSTEN)).toBe(7);
-    expect(shots(TANK, 'engine')).toBe(5);
-    expect(shots(TANK, 'engine', TUNGSTEN)).toBe(4);
+    // Tank (1000 HP): 5 base / 4 Tungsten on hull, 3 / 2 on engine, 2 on a track.
+    expect(shots(TANK, 'hull')).toBe(5);
+    expect(shots(TANK, 'hull', TUNGSTEN)).toBe(4);
+    expect(shots(TANK, 'engine')).toBe(3);
+    expect(shots(TANK, 'engine', TUNGSTEN)).toBe(2);
     expect(Math.ceil(part(TANK, 'trackLeft').pool / bulletDamage(TANK, part(TANK, 'trackLeft'), AUGER, 'auger'))).toBe(2);
-    // Attack helicopter (620 HP): 5 base / 4 Tungsten on body, 3 on cockpit, 2 on tail, 4 on rotor.
-    expect(shots(CHOPPER, 'body')).toBe(5);
-    expect(shots(CHOPPER, 'body', TUNGSTEN)).toBe(4);
-    expect(shots(CHOPPER, 'cockpit')).toBe(3);
-    expect(Math.ceil(part(CHOPPER, 'tail').pool / bulletDamage(CHOPPER, part(CHOPPER, 'tail'), AUGER, 'auger'))).toBe(2);
-    expect(Math.ceil(part(CHOPPER, 'rotor').pool / bulletDamage(CHOPPER, part(CHOPPER, 'rotor'), AUGER, 'auger'))).toBe(4);
+    // Attack helicopter (620 HP): 4 base / 2 Tungsten on body, 2 on cockpit, 1 on tail, 3 on rotor.
+    expect(shots(CHOPPER, 'body')).toBe(4);
+    expect(shots(CHOPPER, 'body', TUNGSTEN)).toBe(2);
+    expect(shots(CHOPPER, 'cockpit')).toBe(2);
+    expect(Math.ceil(part(CHOPPER, 'tail').pool / bulletDamage(CHOPPER, part(CHOPPER, 'tail'), AUGER, 'auger'))).toBe(1);
+    expect(Math.ceil(part(CHOPPER, 'rotor').pool / bulletDamage(CHOPPER, part(CHOPPER, 'rotor'), AUGER, 'auger'))).toBe(3);
     // Soft-skins still take spall fragments.
     expect(bulletDamage(HUMVEE, part(HUMVEE, 'cab'), 30, 'auger_spall')).toBeGreaterThan(0);
   });
@@ -171,10 +171,10 @@ describe('armour', () => {
     };
     const AUGER = WEAPONS.auger.bossDamage!;
 
-    // Plain tank hull shot: 130 dmg, armorThrough marker, sabot_on_vehicle sound.
+    // Plain tank hull shot: 200 dmg, armorThrough marker, sabot_on_vehicle sound.
     const hull = makeSys(TANK, 'hull');
     expect(hull.sys.shot(hull.collider, new THREE.Vector3(0, 1.3, 2), AUGER, 'auger')).toBe(true);
-    expect(hull.take.mock.calls[0]![0]).toBeCloseTo(130, 5);
+    expect(hull.take.mock.calls[0]![0]).toBeCloseTo(200, 5);
     expect(hitMarker).toHaveBeenLastCalledWith('armorThrough');
     expect(play).toHaveBeenCalledWith('sabot_on_vehicle', expect.any(Object));
 

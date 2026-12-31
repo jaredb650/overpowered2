@@ -2232,9 +2232,32 @@ The plan and its measured numbers: `docs/proposals/auger.md`. Key 4 after the Aw
 `base: 'sabot'` (hands over when dry), bought in the shop (2600, wave 8; Endless Humans wave 4) and at the tail of `CACHE_ORDER`.
 Rules and numbers in `src/weapons/auger.ts` (pure), the code that runs them in `src/weapons/augerFire.ts`.
 
+**Its role** (owner, 2026-12-31: "an in-between sniper and autocannon, so it needs to really do a lot of damage and maybe mini explosive ... the
+auger is outclassed, so it needs to have its role"). The Sabot is the precise one and leaves a hole. The Auger is aimed like a sniper and
+every shell goes in and then goes off. The autocannon is the cannon: 5 m of certain death, three rounds, a shell one can outrun.
+
+- **The shell** (`HeSpec` in `auger.ts`, `WeaponDef.he`, `ShotSpec.he`, `Shells` in `augerFire.ts`, owned by `Combat`). One blast a round, at
+  the first thing the round goes into: on the man, on the far side of a wall it gets through, on the face of one it does not. The solid part
+  flies on as before. Issue: 3.2 m, 320 at the centre and half at the edge. It is an ordinary `Combat.explode` of kind `shell`, source
+  `auger`, with `highExplosive` (the splash is not cut to a third on armour as a shaped charge's is) and no harm to the shooter. By the
+  blast rings (`enemies/blast.ts`) the inner two thirds kills and the rest throws and wounds. Measured on the range: Troopers dead to 1.8 m,
+  floored at 2.6; Heavy charge and Overdue wound to 4.6; the autocannon kills to 4.6. In PvP it is only drawn.
+- **Against walls** it now counts as a cannon (`destructionMaterials.ts`): brick comes down in one or two, poured concrete does not.
+- **The eleven parts of 2026-12-31** (numbers `AUGER_HE`, `AUGER_PARTS`; tests `augerShells.test.ts`): *Heavy charge* (`touch` fuze: stops where
+  it lands, 4.8 m, 520), *Proximity fuze* (`near`: also abreast of the first man it passes within 2 m of with nothing between, 3.8 m, live from
+  4 m out), *Thermite shells* (lights who is in the blast for 5 s, leaves a burning pool of the Kiln's), *Overdue shells* (`late`: 45 to the man
+  and no throw, so he stays among his friends; 1.1 s later 4.8 m, 560, wherever his chest is, ticking faster as it runs down; at most
+  12 wait at once), *Fuze director* (4x glass that lights and counts whoever the next blast would take, `FuzeDirector`), *Tank brake* (x0.8 between
+  shots; `sweepMen` puts men within 5 m, in front and to the sides, on the floor), *Long barrel* (x1.35 damage, +0.8 m of wall, slower), *Cut-down
+  barrel* (half the draw, the shove x2.6 so a shot at the floor is a 3.5 m leap, x0.8 damage), *Two-deck tray* (20, reload x1.3), *Motor drive* (full
+  auto at x0.62), *Gun shield* (`WeaponDef.guard`, read by `Player.takeDamage` through `guardShare`: 60 % off bullets and blasts from within about
+  57 degrees of the front while the gun is in hand, 8 % slower on foot).
+- **The first five, changed with it**: Tungsten core has no charge and is the tank round (1000, 1600 on bosses and vehicles: a tank in 4 on the hull);
+  Scab rounds burst on the face as well (3 m, 300).
+
 - **Row** (`WEAPONS.auger`): semi, 0.7 s, 10 rounds, reload 2.6 s (1.87 with a round chambered), draw 0.4, a reflector sight (`ads`
-  zoom 0.36, 0.36 s), no spread. 450 damage (head x2), `severMult` 8, force 300, budget 1.2 m of concrete with a body costing 0.5
-  (two pass, the third stops it: 450 / 366 / 281), `armorPiercing` (the Sabot's plate rule), 650 on bosses and vehicles (`AUGER_ON_ARMOUR` = 0.2 on tanks and attack helicopters, plus weak points; spall hits vehicles as `auger_spall` and bounces off armour).
+  zoom 0.36, 0.36 s), no spread. 800 damage (head x2), `severMult` 8, force 300, budget 1.2 m of concrete with a body costing 0.5
+  (two pass, the third stops it: 800 / 650 / 500), `armorPiercing` (the Sabot's plate rule), 1000 on bosses and vehicles (`AUGER_ON_ARMOUR` = 0.2 on tanks and attack helicopters, plus weak points; spall hits vehicles as `auger_spall` and bounces off armour).
   Muzzle `auger` (the harmonica brake's side jets, `AUGER_BRAKE_FLASH`, and a grey burst, `AUGER_BLAST`), tracer `auger`
   (bright amber dart with a faint double helix fading within 0.42 s), `cannon` case, kick 0.055, shake 0.07, FOV punch 4.6.
 - **Fragments** (`ShotSpec.spall`, `Spall` in augerFire.ts, owned by `Combat`): at every body the round passes (from 0.35 m past
@@ -2261,7 +2284,7 @@ Rules and numbers in `src/weapons/auger.ts` (pure), the code that runs them in `
 - **Mods** (shop, lab panel from `MOD_ORDER`, `augerMods.test.ts`): Telescopic sight `augerScope` (6x, a full picture: `scope`, `scopeFov`; `ui/hud/augerScope.ts`);
   Bipod spades `augerBipod` (`brace`: still on the ground under 1 m/s for 0.25 s braces it: 0.5 s between shots, kick and shake
   x0.5, punch x0.6, no shove; moving unbraces at once; the level goes to the model as its charge every frame and stays through a
-  reload); Tungsten core `augerTungsten` (2.4 m, 0.4 a body, 400 damage, 800 on bosses, force 200, half the fragments, Sabot
+  reload); Tungsten core `augerTungsten` (2.4 m, 0.4 a body, 1000 damage, 1600 on bosses, no charge, force 200, half the fragments, Sabot
   tracer, 5 cm bore); Scab rounds `augerScab` (through nothing; a wall up to 0.6 m that stops it bursts off its far face: 20 of 36
   in 0.6 rad to 8 m; no body cone; force 380, a gib in four); Geared crank `augerCrank` (2.0 s from empty, one stroke).
 - **Co-op**: `docs/notes/coop.md`, "Weapons on other screens".

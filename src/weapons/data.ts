@@ -18,7 +18,7 @@ import type { LanceFit } from './lanceMods';
 import type { RumbleSpec } from './rumble';
 import type { SearSpec } from './sprig';
 import { RELOAD, SOUND_PEAK, emptyRackCues, pumpCues } from './mattock';
-import { AUGER, type BraceSpec, type SpallSpec } from './auger';
+import { AUGER, AUGER_HE, type BraceSpec, type GuardSpec, type HeSpec, type SpallSpec, type SweepSpec } from './auger';
 import type { FinsSpec } from './sabot';
 
 /** `paint` is the Quiver's: hold to mark targets, let go to fire the salvo at them. Its numbers are `TUNING.quiver`. */
@@ -337,6 +337,16 @@ export interface WeaponDef {
    * braced it fires at `interval` with its kick, shake and FOV punch scaled and no shove. Moving unbraces it at once.
    */
   brace?: BraceSpec;
+  /** The charge in the round and what sets it off (the AUGER's shells). */
+  he?: HeSpec;
+  /** Times the round's shove on its shooter (the AUGER's cut-down barrel). */
+  shove?: number;
+  /** A brake whose side blast puts men near the muzzle on the floor (`augerBrake`). */
+  sweep?: SweepSpec;
+  /** A plate on the gun that takes most of what comes from the front while it is in hand (`augerShield`). */
+  guard?: GuardSpec;
+  /** Its glass lights whoever the next shell's blast would take (`augerDirector`). */
+  director?: boolean;
   /** The dart steers for the next man out of the back of the last (the Sabot's `sabotFins`, weapons/sabot.ts). */
   fins?: FinsSpec;
   /** A semi gun that fires again when the trigger is let go, this many seconds after the pull's round at the soonest (`sabotBinary`). */
@@ -848,15 +858,15 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     drawSound: 'furrow_draw',
     recoil: 1.35, kick: 0.024, shake: 0.022, fovPunch: 1.9, impactScale: 1.5,
   },
-  // The 20 mm anti-tank rifle after the Awl (docs/proposals/auger.md): a heavy semi-automatic solid shot that passes two
-  // bodies or 1.2 m of concrete, takes off the part it strikes and throws the man whole. Bought in the shop; `base` only hands
+  // The 20 mm anti-tank rifle after the Awl (docs/proposals/auger.md), between a sniper and the autocannon (owner, 2026-12-31): a heavy
+  // semi-automatic shell that goes in and goes off, passes two bodies or 1.2 m of concrete, takes off the part it strikes and throws the man whole. Bought in the shop; `base` only hands
   // over to the Sabot when dry. No spread, ever: iron sights by default, the telescope is a mod.
   auger: {
     ...BASE, id: 'auger', name: 'AUGER', slot: 4, base: 'sabot', mode: 'semi',
     magSize: 10, reserve: 30, maxReserve: 60, reloadTime: 2.6, drawTime: 0.4,
-    interval: 0.7, damage: 450, severMult: 8, force: 300, headshotMult: 2,
-    penetration: 1.2, bodyCost: 0.5, armorPiercing: true, bossDamage: 650,
-    spall: AUGER.spall, impactFx: 'auger', killStop: HEAVY_KILL_STOP, impactScale: 2.6,
+    interval: 0.7, damage: 800, severMult: 8, force: 300, headshotMult: 2,
+    penetration: 1.2, bodyCost: 0.5, armorPiercing: true, bossDamage: 1000,
+    he: AUGER_HE.std, spall: AUGER.spall, impactFx: 'auger', killStop: HEAVY_KILL_STOP, impactScale: 2.6,
     muzzle: 'auger', tracer: 'auger', casing: 'cannon',
     // Owner's Preview 3 combo (2026-12-05; audio/catalog.ts `auger_shot`, `auger_action`, `auger_shell_eject`).
     sounds: [{ id: 'auger_shot', pitchJitter: 0.02 }],

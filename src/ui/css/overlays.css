@@ -235,6 +235,10 @@
 .auger-scope { display: none; position: absolute; inset: 0; --open: 0; --turn: 0deg; --etch: rgba(232, 230, 214, 0.9); --lit: #ffa53c; --nose: #ffa53c; color: var(--etch); }
 .auger-scope[data-load="tungsten"] { --nose: #6fb2f2; }
 .auger-scope[data-load="scab"] { --nose: #e8c24a; }
+.auger-scope[data-load="heavy"] { --nose: #e0523a; }
+.auger-scope[data-load="near"] { --nose: #e9dfc4; }
+.auger-scope[data-load="fire"] { --nose: #fff3d0; }
+.auger-scope[data-load="late"] { --nose: #ff4a2c; }
 .as-ret { position: absolute; left: calc(50% - 30rem); top: calc(50% - 30rem); width: 60rem; height: 60rem; overflow: visible; filter: drop-shadow(0 0 0.1rem rgba(0, 0, 0, 0.95)); }
 .as-dial { stroke-width: 1.1; opacity: 0.88; transform: rotate(var(--turn)); transition: transform 0.16s ease-out; }
 .as-num { fill: currentColor; font: 700 9px var(--mono, monospace); text-anchor: middle; }
@@ -247,7 +251,15 @@
 .as-range { position: absolute; left: calc(50% - 17.4rem); top: calc(50% + 11.6rem); display: flex; align-items: baseline; gap: 0.3rem; }
 .as-zoom { position: absolute; left: calc(50% - 17.4rem); top: calc(50% + 14rem); }
 /* The tray: ten rounds side by side, every other one a step back, as they lie on the gun. */
-.as-tray { position: absolute; left: calc(50% + 6.4rem); top: calc(50% + 11.2rem); display: flex; gap: 0.12rem; }
+.as-tray { position: absolute; left: calc(50% + 6.4rem); top: calc(50% + 11.2rem); }
+.as-row { display: flex; gap: 0.12rem; margin-bottom: 0.7rem; }
+/* The fuze director: a broken circle round the point, as wide as a blast looks, and who is in it. */
+.as-ring { display: none; stroke: var(--lit); stroke-width: 2; }
+.auger-scope.director .as-ring { display: inline; }
+.auger-scope.director .as-wedge { display: none; }
+.as-ring path { transform-box: view-box; }
+.as-count { position: absolute; left: calc(50% + 6.4rem); top: calc(50% + 2.4rem); }
+.as-men { font: 1.9rem/1 var(--display); text-transform: uppercase; color: var(--lit); text-shadow: 0 0 0.35rem #000; white-space: nowrap; }
 .as-shell { display: block; width: 0.98rem; height: 3.3rem; fill: rgba(206, 168, 92, 0.94); }
 .as-shell:nth-child(even) { transform: translateY(0.5rem); }
 .as-nose { fill: var(--nose); }

@@ -16,12 +16,15 @@ import { fillShot } from './shot';
 import { makeRange, type Range } from './testkit';
 import { REMOTE_MODS } from './watch';
 
-const AUGER_MODS: ModId[] = ['augerScope', 'augerBipod', 'augerTungsten', 'augerScab', 'augerCrank'];
+const AUGER_MODS: ModId[] = [
+  'augerScope', 'augerBipod', 'augerTungsten', 'augerScab', 'augerCrank',
+  'augerDirector', 'augerHeavy', 'augerNear', 'augerFire', 'augerLate', 'augerBrake', 'augerLong', 'augerShort', 'augerTray', 'augerMotor', 'augerShield',
+];
 const fit = (...mods: ModId[]) => moddedDef('auger', new Set(mods));
 const row = WEAPONS.auger;
 
 describe('the AUGER mods', () => {
-  it('are five, in the order, each fitting the AUGER', () => {
+  it('are sixteen, in the order, each fitting the AUGER', () => {
     expect(MOD_ORDER.filter(id => MODS[id].weapon === 'auger')).toEqual(AUGER_MODS);
   });
 
@@ -43,13 +46,14 @@ describe('the AUGER mods', () => {
     expect(row.brace).toBeUndefined();
   });
 
-  it('Tungsten core: 2.4 m of wall, 0.4 a body, 800 on bosses, 400 damage, force 200, half the fragments, the Sabot\'s tracer', () => {
+  it('Tungsten core: 2.4 m of wall, 0.4 a body, 1600 on bosses, 1000 damage, no charge, force 200, half the fragments, the Sabot\'s tracer', () => {
     const d = fit('augerTungsten');
     expect(MODS.augerTungsten.slot).toBe('ammo');
     expect(d.penetration).toBe(2.4);
     expect(d.bodyCost).toBe(0.4);
-    expect(d.bossDamage).toBe(800);
-    expect(d.damage).toBe(400);
+    expect(d.bossDamage).toBe(1600);
+    expect(d.damage).toBe(1000);
+    expect(d.he).toBeUndefined();
     expect(d.force).toBe(200);
     expect(d.tracer).toBe('sabot');
     expect(d.spall).toBe(AUGER_TUNGSTEN_SPALL);
@@ -95,6 +99,8 @@ describe('the AUGER mods', () => {
     expect(lockWave('outpost', gun.wave)).toBe(4);
     const want: Record<string, [number, number]> = {
       augerScope: [700, 8], augerBipod: [900, 9], augerTungsten: [1600, 10], augerScab: [1800, 11], augerCrank: [600, 9],
+      augerDirector: [1100, 10], augerHeavy: [2200, 13], augerNear: [1900, 12], augerFire: [1700, 11], augerLate: [2000, 14], augerBrake: [1200, 10],
+      augerLong: [1500, 12], augerShort: [1300, 11], augerTray: [1500, 13], augerMotor: [2400, 15], augerShield: [1600, 12],
     };
     for (const id of AUGER_MODS) {
       const ware = MOD_WARES[id];
@@ -211,13 +217,13 @@ describe('the AUGER mods on the range', () => {
     }
   });
 
-  it('Scab: stops in the first body with no cone; off a 0.5 m wall 20 fragments and no round through; off 0.8 m nothing', () => {
+  it('Scab: stops in the first body with no cone; off a 0.5 m wall 20 fragments and no round through; off 0.8 m nothing comes out', () => {
     const line = [-10, -12].map(z => r.enemies.add(0, z));
     let rays = 0;
     const fire = r.combat.fireRay.bind(r.combat);
     r.combat.fireRay = (o, d, s) => { if (s.type === 'pellet') rays++; return fire(o, d, s); };
     r.combat.fireRay(r.player.eye, DOWN, shotOf('augerScab'));
-    expect(line.map(d => d.hits.length)).toEqual([1, 0]);
+    expect(line.map(d => d.hits.filter(h => h.type !== 'explosive').length)).toEqual([1, 0]);
     expect(rays).toBe(0);
 
     for (const [thick, frags] of [[0.5, 20], [0.8, 0]] as const) {

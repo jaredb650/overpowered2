@@ -111,7 +111,7 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
   },
   auger: {
     name: 'Auger', key: '4',
-    role: `20 mm anti-tank rifle. ${def.auger.damage} damage, ${def.auger.magSize} rounds, through two bodies or ${def.auger.penetration} m of cover`,
+    role: `20 mm shells that go in and then go off. ${def.auger.damage} damage, ${def.auger.magSize} rounds, a ${def.auger.he!.radius} m blast, through ${def.auger.penetration} m of cover`,
     note: 'Key 4 beside the Sabot, the Awl and the Furrow. Every body and wall the round leaves throws a cone of fragments into whoever is behind it: shoot the cover, not the man. Telescope, bipod, tungsten core, scab rounds and a geared crank in Procurement.',
   },
   sabot: {

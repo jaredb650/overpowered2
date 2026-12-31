@@ -6,6 +6,7 @@
  * - Round the edge a range dial. It turns until the distance to whatever the point is on stands under the pointer at the top.
  * - The lit wedge splits open with the shot and closes as the bolt goes home: shut, the next round is ready.
  * - The rounds left stand low on the right as they lie in the tray, their noses in the load's colour; spent ones are outlines.
+ * - The fuze director's glass (mod `augerDirector`, 4x) is the same with a circle for the wedge and a count of the men the blast would take.
  */
 import type { Ctx } from '../../core/contracts';
 import { Flag, Label, Num, Shown, div, markup, span } from '../dom';
@@ -13,7 +14,11 @@ import type { Settings } from '../settings';
 import type { HudState } from '../state';
 
 const RATE = 1 / 12;
-const ROUNDS = 10;
+/** Rounds in a row of the tray, and rows (the two-deck tray has both). */
+const ROW = 10;
+const ROUNDS = 20;
+/** The load by its mod, for the colour of the noses. */
+const LOADS = ['Tungsten', 'Scab', 'Heavy', 'Near', 'Fire', 'Late'] as const;
 /** The dial: metres it reads to, and degrees a metre. */
 export const DIAL_MAX = 200;
 export const DIAL_DEG = 1.5;
@@ -39,18 +44,23 @@ const RETICLE = `<svg class="as-ret" viewBox="-300 -300 600 600" fill="none" str
   <g class="as-num" stroke="none">${SIDE.map((x, i) => `<text x="${x}" y="23">${(i + 1) * 4}</text><text x="${-x}" y="23">${(i + 1) * 4}</text>`).join('')}</g>
   <path class="as-wedge as-left" d="M-0.9 1.6L-19 33H-6"/>
   <path class="as-wedge as-right" d="M0.9 1.6L19 33H6"/>
+  <g class="as-ring">${[45, 135, 225, 315].map(a => `<path transform="rotate(${a})" d="M-26 -38A46 46 0 0 1 26 -38"/>`).join('')}</g>
   <circle class="as-lit" r="1.5" stroke="none"/>
 </svg>`;
 
 /** One round standing on its base: case, band, shot. */
 const SHELL = '<svg class="as-shell" viewBox="0 0 12 40"><path d="M1 38.5H11V36H10.2V19L8.8 15H3.2L1.8 19V36H1Z"/><path class="as-nose" d="M3.2 14V9Q3.6 4 6 1Q8.4 4 8.8 9V14Z"/></svg>';
 
-interface Handles { readiness?: number; fitted?: { has(id: string): boolean } }
+interface Handles { readiness?: number; fitted?: { has(id: string): boolean }; director?: { on: boolean; men: number } }
 
 export class AugerScope {
   readonly el: HTMLElement;
   private readonly shown: Shown;
   private readonly spent: Flag[] = [];
+  private readonly lower: Shown;
+  private readonly count: Label;
+  private readonly countShown: Shown;
+  private readonly director: Flag;
   private readonly range: Num;
   private readonly rangeShown: Shown;
   private readonly zoom: Label;
@@ -62,13 +72,20 @@ export class AugerScope {
   constructor(private readonly ctx: Ctx, private readonly settings: Settings) {
     const range = span('ss-big'), zoom = span('ss-small');
     const rangeRow = div('as-range', range, span('ss-small', 'm'));
-    const tray = div('as-tray');
+    const rows = [div('as-row'), div('as-row')];
+    const tray = div('as-tray', ...rows);
+    const men = span('as-men');
+    const menRow = div('as-count', men);
     for (let i = 0; i < ROUNDS; i++) {
       const p = markup(SHELL);
-      tray.append(p);
+      rows[Math.floor(i / ROW)]!.append(p);
       this.spent.push(new Flag(p, 'spent'));
     }
-    this.el = div('auger-scope', div('ss-mask'), div('ss-rim'), markup(RETICLE), rangeRow, div('as-zoom', zoom), tray);
+    this.el = div('auger-scope', div('ss-mask'), div('ss-rim'), markup(RETICLE), rangeRow, div('as-zoom', zoom), menRow, tray);
+    this.lower = new Shown(rows[1]!, 'flex');
+    this.count = new Label(men);
+    this.countShown = new Shown(menRow, 'block');
+    this.director = new Flag(this.el, 'director');
     this.shown = new Shown(this.el, 'block');
     this.range = new Num(range);
     this.rangeShown = new Shown(rangeRow, 'flex');
@@ -90,10 +107,16 @@ export class AugerScope {
       this.open = open;
       this.el.style.setProperty('--open', String(open));
     }
+    this.lower.set(s.magSize > ROW);
     this.clock -= dt;
     if (this.clock > 0) return;
     this.clock = RATE;
-    const load = w.fitted?.has('augerTungsten') ? 'tungsten' : w.fitted?.has('augerScab') ? 'scab' : '';
+    const load = LOADS.find(l => w.fitted?.has(`auger${l}`))?.toLowerCase() ?? '';
+    const eye = w.director;
+    const on = eye?.on === true;
+    this.director.set(on);
+    this.countShown.set(on && eye!.men > 0);
+    if (on) this.count.set(eye!.men === 1 ? '1 in the blast' : `${eye!.men} in the blast`);
     if (load !== this.load) {
       this.load = load;
       this.el.dataset.load = load;
@@ -102,10 +125,10 @@ export class AugerScope {
     const half = (deg: number) => Math.tan((deg * Math.PI) / 360);
     const fov = c.camera.fov;
     if (typeof fov === 'number') this.zoom.set(`${(half(this.settings.fov) / half(fov)).toFixed(1)}x`);
-    const { eye, forward } = c.player;
-    const wall = typeof c.physics.raycast === 'function' ? c.physics.raycast(eye, forward, 600) : null;
+    const { eye: from, forward } = c.player;
+    const wall = typeof c.physics.raycast === 'function' ? c.physics.raycast(from, forward, 600) : null;
     const reach = wall ? wall.distance : 600;
-    const man = c.enemies.raycast?.(eye, forward, reach) ?? null;
+    const man = c.enemies.raycast?.(from, forward, reach) ?? null;
     const d = man ? man.distance : wall ? wall.distance : 0;
     this.rangeShown.set(d > 0);
     this.range.set(Math.round(d));

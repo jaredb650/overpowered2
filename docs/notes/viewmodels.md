@@ -1014,14 +1014,18 @@ built as a one-man field gun. Files: `augerParts.ts` (stations, finishes, the ro
 - **Right flank.** `bolt` carries a toothed rack back to `gear`, the wheel under the crank: the rack turns it (`boltZ / GEAR_R`) on a shot
   and on the crank alike, and the handle stays still on a shot (it is on a ratchet). `crankStd`, `crankGeared` (a brass planet drum).
 - **Sights, both on the middle of the gun.** As issued `reflector`: a lamp under a leaning pane, an amber ring, ticks and a point (`mark`),
-  `relief` 0.19, the zoom as before. Mod `augerScope` puts `scope` in its place: a full-picture 6x telescope (it was 4x, a tube on the
+  `relief` 0.30 (at 0.19 the kick threw the gun into the eye), the zoom as before. Mod `augerScope` puts `scope` in its place: a full-picture 6x telescope (it was 4x, a tube on the
   flank), `scopeEye` behind its bellows. Its picture is `ui/hud/augerScope.ts`: the aim is the point of a lit wedge that splits with the
   shot and shuts when the next round is ready; a dial round the edge turns the distance under the pointer; the rounds left stand low on the
   right, noses in the load's colour. The muzzle flash is kept out of the picture (`MuzzleOptions.sight`, as on the Sabot).
 - **Finishes.** Worn olive ordnance paint (`COAT`) over black oxide, ground steel where it slides, saddle leather, oxblood grip and knobs,
   brass only on ammunition, drums and glands. `wear: 0` on leather: at 0.05 it flecked white.
 - **Reload.** Timings, sounds and hands as before; the gun is now lifted 8 cm so the tray changes above the HUD. No roll or twist.
-- **Cost.** About 63,000 triangles and 34 draws as issued. Shaded with `bakeAo` and `bakeModAo` (`ao: false`).
+- **The parts of 2026-12-31.** `tubeStd`, `tubeLong`, `tubeShort` and, on the end of whichever is on, `mouth` with `brakeStd` or `brakeBig` (`moves`
+  carries it, the muzzle sockets ride it); `floorDeep` and `deckLow` under the tray (`stack(..., deep, lift)`: the top deck empties first, then the
+  lower one comes up 5.4 cm between two shots), with its own hold `magHoldDeep`; `motor` on the left flank, its `motorGear` turning with the bolt;
+  `shield` on the back of the cradle, all of it under the line of sight; `director`, a rangefinder across the gun. Six noses (`nose`), one for each load.
+- **Cost.** About 63,000 triangles and 35 draws as issued. Shaded with `bakeAo` and `bakeModAo` (`ao: false`).
 - **Scripts.** `auger-shots.mjs`, `auger-recoil.mjs`, `auger-reload.mjs`, `auger-film.mjs`, `gun-views.mjs`. The sandbox drops meshes on some
   frames: keep the fullest of several, or film the range with `tools/clip.mjs`.
 

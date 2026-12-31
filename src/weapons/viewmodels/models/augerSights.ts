@@ -62,20 +62,20 @@ export function reflector(m: Mesher): void {
     });
     // What hangs in it: a thin ring, four long ticks, a point.
     m.glow('mark', () => m.at([0, MARK_Y, 0], null, () => {
-      m.pipe(0.00800, 0.00768, 0.00012, 56);
+      m.pipe(0.01120, 0.01078, 0.00012, 56);
       for (const s of [-1, 1]) {
-        m.at([s * 0.00985, 0, 0], null, () => m.box(0.0040, 0.00030, 0.00012, 0));
-        m.at([s * 0.00500, 0, 0], null, () => m.box(0.0020, 0.00024, 0.00012, 0));
+        m.at([s * 0.01320, 0, 0], null, () => m.box(0.0044, 0.00040, 0.00012, 0));
+        m.at([s * 0.00700, 0, 0], null, () => m.box(0.0030, 0.00032, 0.00012, 0));
       }
-      m.at([0, -0.00985, 0], null, () => m.box(0.00030, 0.0040, 0.00012, 0));
-      m.at([0, -0.00460, 0], null, () => m.box(0.00024, 0.0028, 0.00012, 0));
-      m.cyl(0.00042, 0.00012, 14, 0);
+      m.at([0, -0.01320, 0], null, () => m.box(0.00040, 0.0044, 0.00012, 0));
+      m.at([0, -0.00660, 0], null, () => m.box(0.00032, 0.0038, 0.00012, 0));
+      m.cyl(0.00058, 0.00012, 14, 0);
     }));
   });
 }
 
 /** What the reflector gives the rig: the point, level, and how far off the eye sits. */
-export const REFLECTOR_AIM: Pick<ModLook, 'sight' | 'relief'> = { sight: [0, MARK_Y, MARK_Z], relief: 0.19 };
+export const REFLECTOR_AIM: Pick<ModLook, 'sight' | 'relief'> = { sight: [0, MARK_Y, MARK_Z], relief: 0.30 };
 
 /** Where the eye sits behind the telescope's bellows. */
 export const SCOPE_EYE: V3 = [0, SCOPE_Y, 0.1360];
@@ -150,5 +150,56 @@ export function telescope(m: Mesher): void {
       m.at([0, 0, 0.1120], null, () => m.cyl(0.0176, 0.0010, 24, 0));
     });
     void LEATHER_DARK; void COAT_DARK; void circle;
+  });
+}
+
+/**
+ * The fuze director (mod `augerDirector`): a gunner's rangefinder lying across the gun, a window at each end for its two eyes, a brass
+ * fuze wheel under it, and the glass the player looks into behind.
+ */
+export function director(m: Mesher): void {
+  m.part('director', [0, 0, 0], () => {
+    const y = SCOPE_Y - 0.0080, z = -0.0520, half = 0.1120;
+    m.use(COAT);
+    m.side(poly([[0.0260, BED - 0.0040, 0.002], [0.0180, y - 0.0140, 0.006], [-0.1160, y - 0.0140, 0.006], [-0.1240, BED - 0.0040, 0.002]], 0.003, 4), 0.0300, { bevel: 0.0024 });
+    m.mirror(() => { for (const at of [0.0060, -0.1040]) hexX(m, 0.0150, BED + 0.0040, at, 1, 0.0044, STEEL_RAW); });
+    // The cross tube: hide in the hand's place, a steel collar and a hooded window at each end.
+    m.at([0, y, z], AX_RIGHT, () => {
+      m.use(OXIDE);
+      m.cyl(0.0180, half * 2 - 0.0360, 26, 0.0012);
+      m.use(LEATHER);
+      for (const at of [0.0570, -0.0570]) m.at([0, 0, at], null, () => m.cyl(0.0196, 0.0420, 26, 0.0014));
+      m.use(BRASS_OLD);
+      for (const at of [0.0320, -0.0320, 0.0820, -0.0820]) m.at([0, 0, at], null, () => m.cyl(0.0204, 0.0050, 26, 0.0010));
+    });
+    m.mirror(() => m.at([half - 0.0120, y, z], null, () => {
+      m.use(COAT);
+      m.front(rounded([[0.0120, -0.0200, 0.005], [0.0180, -0.0120, 0.005], [0.0180, 0.0140, 0.005], [0.0110, 0.0210, 0.005]]), 0.0480, { bevel: 0.0026, smooth: 45 });
+      m.use(OXIDE_DEEP);
+      m.at([0, 0, -0.0300], null, () => m.pipe(0.0140, 0.0112, 0.0140, 22));
+      m.use(LENS);
+      m.at([0, 0, -0.0286], null, () => m.cyl(0.0114, 0.0010, 20, 0));
+    }));
+    // The fuze wheel on the left, numbered in ticks, and the crank handle on it.
+    m.at([-0.0260, y - 0.0220, z + 0.0360], AX_LEFT, () => {
+      m.use(BRASS);
+      m.cyl(0.0190, 0.0080, 28, 0.0014);
+      m.use(BLACK);
+      for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2; m.at([Math.cos(a) * 0.0160, Math.sin(a) * 0.0160, 0.0041], [0, 0, a], () => m.box(i % 5 ? 0.0024 : 0.0048, 0.0007, 0.0004, 0)); }
+      m.use(OXIDE);
+      m.at([0.0100, 0, 0.0090], null, () => m.cyl(0.0032, 0.0130, 12, 0.0010));
+    });
+    // The eyepiece.
+    m.at([0, SCOPE_Y, 0], null, () => {
+      m.use(OXIDE);
+      m.lathe([[0.0150, 0.0560, 0], [0.0216, 0.0540], [0.0216, 0.0200], [0.0180, 0.0080], [0.0180, -0.0400], [0.0100, -0.0420, 0]], 28, { chamfer: 0.0012 });
+      m.at([0, 0, 0.0380], null, () => knurl(m, 0.0224, 0.0130, BRASS_OLD, 26, 0.0011));
+      m.use(F.rubber);
+      m.lathe([[0.0180, 0.0860, 0], [0.0262, 0.0890, 0], [0.0274, 0.0874, 0], [0.0246, 0.0780, 0], [0.0254, 0.0720, 0], [0.0222, 0.0640, 0], [0.0230, 0.0600, 0], [0.0206, 0.0550, 0]], 28, { chamfer: 0, smooth: 20 });
+      m.use(BLACK);
+      m.at([0, 0, 0.0740], null, () => m.pipe(0.0190, 0.0170, 0.0240, 24));
+      m.use(LENS);
+      m.at([0, 0, 0.0660], null, () => m.cyl(0.0174, 0.0010, 24, 0));
+    });
   });
 }

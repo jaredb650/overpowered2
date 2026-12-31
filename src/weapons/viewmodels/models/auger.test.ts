@@ -2,15 +2,15 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { WEAPONS } from '../../data';
-import { moddedDef } from '../../mods';
+import { MODS, MOD_ORDER, moddedDef } from '../../mods';
 import type { ModId } from '../../../core/gameplay';
 import { Anim, type ViewDef } from '../def';
 import { Kit } from '../kit/kit';
 import type { VmMaterials } from '../kit/materials';
 import { dressModel } from '../rest';
 import { AUGER_RELOAD, AUGER_SIZE, augerBarrel, augerBolt, augerDef, augerHit } from './auger';
-import { PITCH, ROUNDS, loadNames, roundName } from './augerMag';
-import { GEAR_R } from './augerParts';
+import { LOW, LOW_ROUNDS, PITCH, ROUNDS, loadNames, lowName, roundName } from './augerMag';
+import { GEAR_R, LOADS } from './augerParts';
 
 let def: ViewDef;
 beforeAll(() => {
@@ -37,7 +37,7 @@ function pose(o: Pose = {}): Anim {
   a.sinceFire = o.sinceFire ?? 99;
   a.reload = o.reload ?? -1;
   a.mag = o.mag ?? 10;
-  a.magSize = 10;
+  a.magSize = o.mods?.includes('augerTray') ? 20 : 10;
   a.reserve = o.reserve ?? 30;
   a.aim = o.aim ?? 0;
   a.charge = o.charge ?? 0;
@@ -91,7 +91,8 @@ describe('the AUGER\'s names', () => {
       expect(def.model.parts[p], p).toBeDefined();
     }
     const P = def.model.parts;
-    expect(def.model.sockets.muzzle!.parent).toBe(P.barrel);
+    // Both brakes' muzzles ride the barrel, whichever tube is on it.
+    for (const m of ['muzzle', 'muzzleBrake']) { expect(def.model.sockets[m]!.parent, m).toBe(P.mouth); expect(P.mouth!.parent).toBe(P.barrel); }
     expect(def.model.sockets.magHold!.parent).toBe(P.mag);
     // The knob's hand socket rides the crank.
     let up: THREE.Object3D | null = def.model.sockets.crankHold!;
@@ -106,8 +107,8 @@ describe('the AUGER\'s names', () => {
     expect(P.crankGeared!.parent).toBe(P.crank);
   });
 
-  it('shows each of its five mods as a part', () => {
-    expect(Object.keys(def.mods ?? {}).sort()).toEqual(['augerBipod', 'augerCrank', 'augerScab', 'augerScope', 'augerTungsten']);
+  it('shows each of its sixteen mods as a part', () => {
+    expect(Object.keys(def.mods ?? {}).sort()).toEqual(MOD_ORDER.filter(id => MODS[id].weapon === 'auger').sort());
     const P = def.model.parts;
     for (const [id, look] of Object.entries(def.mods!)) {
       expect(P[look.part], id).toBeDefined();
@@ -117,9 +118,10 @@ describe('the AUGER\'s names', () => {
     expect(def.mods!.augerCrank).toMatchObject({ part: 'crankGeared', hides: 'crankStd' });
     expect(def.mods!.augerBipod!.part).toBe('spades');
     // A special load dresses all ten rounds in the tray.
-    for (const [id, load] of [['augerTungsten', 'Tungsten'], ['augerScab', 'Scab']] as const) {
+    for (const load of LOADS) {
+      const id = `auger${load}` as const;
       const look = def.mods![id]!;
-      expect([look.part, ...[look.also ?? []].flat()]).toEqual(loadNames(load));
+      expect([look.part, ...[look.also ?? []].flat()]).toEqual([...loadNames(load), lowName(load)]);
       loadNames(load).forEach((name, i) => expect(P[name]!.parent).toBe(P[roundName(i)]));
     }
     // The telescope stands where the reflector stood, and goes up to a full picture: no sight point of its own.
@@ -134,7 +136,9 @@ describe('the AUGER\'s names', () => {
 describe('the AUGER\'s size and layout', () => {
   it('is 1.79 m long, with more than a third of that barrel ahead of the yoke', () => {
     pose();
-    const all = new THREE.Box3().setFromObject(def.model.root);
+    // What is drawn: the parts of mods that are not on are not counted.
+    const all = new THREE.Box3();
+    def.model.root.traverseVisible(o => { if ((o as THREE.Mesh).isMesh) all.union(new THREE.Box3().setFromObject(o)); });
     const length = all.max.z - all.min.z;
     expect(length).toBeGreaterThan(1.76);
     expect(length).toBeLessThan(1.83);
@@ -204,8 +208,8 @@ describe('the AUGER\'s size and layout', () => {
 });
 
 describe('the AUGER\'s budget', () => {
-  it('is under 90,000 triangles built, 65,000 and 36 draws as issued', () => {
-    expect(def.model.triangles).toBeLessThan(90000);
+  it('is under 150,000 triangles built for all sixteen mods, 65,000 and 36 draws as issued', () => {
+    expect(def.model.triangles).toBeLessThan(150000);
     const issued = shown([]);
     expect(issued.triangles).toBeLessThan(65000);
     expect(issued.draws).toBeLessThanOrEqual(36);
@@ -213,6 +217,32 @@ describe('the AUGER\'s budget', () => {
     const all = shown(['augerScope', 'augerBipod', 'augerTungsten', 'augerCrank']);
     expect(all.triangles).toBeLessThan(72000);
     expect(all.draws).toBeLessThanOrEqual(46);
+  });
+
+  it('moves the muzzle with the barrel: further out on the long one, back on the cut-down one, further with the tank brake', () => {
+    const z = (...mods: ModId[]) => { pose({ mods }); return at(mods.includes('augerBrake') ? 'muzzleBrake' : 'muzzle').z; };
+    const plain = z();
+    expect(z('augerLong')).toBeLessThan(plain - 0.25);
+    expect(z('augerShort')).toBeGreaterThan(plain + 0.3);
+    expect(z('augerBrake')).toBeLessThan(plain - 0.04);
+    expect(def.mods!.augerBrake!.muzzle).toBe('muzzleBrake');
+  });
+
+  it('empties the top deck of the two-deck tray first, then lifts the lower one into its place', () => {
+    const mods: ModId[] = ['augerTray'];
+    const seen = (mag: number, sinceFire = 99) => {
+      const P = pose({ mag, mods, sinceFire }).parts;
+      return { top: Array.from({ length: ROUNDS }, (_, i) => P[roundName(i)]!.visible).filter(Boolean).length, low: P[LOW]!.visible && P[LOW_ROUNDS]!.visible, y: P.r0!.position.y };
+    };
+    expect(seen(20)).toMatchObject({ top: 10, low: true });
+    expect(seen(13)).toMatchObject({ top: 3, low: true });
+    expect(seen(10)).toMatchObject({ top: 10, low: false });
+    expect(seen(4)).toMatchObject({ top: 4, low: false });
+    // The shot that empties the top: the lower deck starts down where it was and is up before the next.
+    expect(seen(10, 0.05).y).toBeLessThan(seen(10).y - 0.05);
+    expect(seen(10, 0.42).y).toBeCloseTo(seen(10).y, 5);
+    pose();
+    expect(def.model.parts[LOW]!.visible).toBe(false);
   });
 
   it('has nothing lit on it but the reflector', () => {

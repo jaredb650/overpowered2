@@ -13,7 +13,7 @@ import type { GoreRegion } from '../characters/rig';
 import type { ContractDef } from '../contracts/data';
 import type { Flight } from '../vehicles/flight';
 import type { HelixSpec } from '../weapons/helix';
-import type { SpallSpec } from '../weapons/auger';
+import type { HeSpec, SpallSpec } from '../weapons/auger';
 import type { IncomingGrenade, ThrowbackResult } from '../weapons/throwback';
 import type { ExecHands } from '../weapons/viewmodels/execution';
 import type { AmmoLoad, BurnKind, CharacterInstance, DamageInfo, DamageType, ExplosionKind, GameSystem, MuzzleKind, SurfaceKind, TracerKind } from './contracts';
@@ -148,6 +148,8 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   | 'furrowBayonet' | 'furrowScope' | 'furrowSawn' | 'furrowLong' | 'furrowAp' | 'furrowHp' | 'furrowPlusP'
   // The AUGER's mods (docs/proposals/auger.md section 3): telescope, bipod spades, tungsten core, scab rounds, geared crank.
   | 'augerScope' | 'augerBipod' | 'augerTungsten' | 'augerScab' | 'augerCrank'
+  // Its second lot (owner, 2026-12-31): the fuze director, four more shells, the tank brake, two barrels, the two-deck tray, the motor, the shield.
+  | 'augerDirector' | 'augerHeavy' | 'augerNear' | 'augerFire' | 'augerLate' | 'augerBrake' | 'augerLong' | 'augerShort' | 'augerTray' | 'augerMotor' | 'augerShield'
   // The Gaff's.
   | 'gaffScope'
   // The Sabot's (weapons/sabot.ts): three sights, two loads beside the Raufoss, the accelerator, a suppressor, the nine-dart clip,
@@ -436,6 +438,8 @@ export interface WeaponSystem extends GameSystem {
   readonly bayonetUp?: boolean;
   /** Timed melee interception for an attack arriving from a world position. */
   parryMelee?(from: THREE.Vector3): boolean;
+  /** The share of a hit on the player that gets past the plate on the gun in hand (the AUGER's shield). 1: all of it. */
+  guardShare?(damage: { readonly from?: THREE.Vector3; readonly type: string }): number;
   /**
    * A swordsman's blow (overtime/bosses/duel) coming in from `from`: turned, held on the guard, or through it with the guard
    * broken. Null when nothing was in its way.
@@ -728,6 +732,8 @@ export interface ShotSpec {
    * thrown by `Combat.fireRay` once it is done (weapons/augerFire.ts `Spall`).
    */
   spall?: SpallSpec;
+  /** The charge in the round and its fuze (the AUGER's shells, weapons/auger.ts). Set off by `Combat.fireRay` when the round is traced. */
+  he?: HeSpec;
   /** The seed the fragments' directions are drawn from, so every screen draws the same cones (co-op's `note.seed`). 0: Math.random. */
   spallSeed?: number;
   /** Share of its damage the round keeps past each body it pierces (1 or unset: all of it). The Mattock slug's. */
@@ -890,6 +896,8 @@ export interface ExplosionSpec {
   cosmetic?: boolean;
   /** Co-op: every other screen flies its own copy of what made this blast and draws it there, so it is not sent as a `boom`. */
   mirrored?: boolean;
+  /** High explosive, not a jet: its splash on men in armour is what it is on anyone (`SHAPED_CHARGE` does not apply). The AUGER's shells. */
+  highExplosive?: boolean;
   /** Reaches through cover (Quiver Braid charge breaching blast). */
   ignoresCover?: boolean;
   /**

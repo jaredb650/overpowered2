@@ -10,6 +10,9 @@
  * - The throw: a kill by the main round throws the body whole down the shot at `augerThrow(force)` m/s, at any range.
  * - The shove: the shooter is pushed back `push.ground` m/s along the level aim on the ground, `push.air` along the aim in the
  *   air, and not at all in a dash, slide, wall run, mantle or vault.
+ * - The shell (`HeSpec`, `WeaponDef.he`; owner, 2026-12-31: "an in-between sniper and autocannon ... really do a lot of damage and maybe
+ *   mini explosive"): it goes in, and goes off there. One small blast a shell, at the first thing it goes into: on the man, on the far side
+ *   of a wall it gets through, on the face of one it does not. The steel in it flies on. Which fuze it has is the ammunition's.
  * - The brace (the bipod mod, `WeaponDef.brace`): standing still braces the gun after `settle` s; moving unbraces it at once.
  */
 import { clamp } from '../core/math';
@@ -53,6 +56,63 @@ export interface BraceSpec {
   /** Ground speed under which the shooter counts as standing still, m/s. */
   readonly speed: number;
 }
+
+/**
+ * A shell's charge and what sets it off. `past`: the first man or wall it goes into, on the far side of the wall if it gets through.
+ * `touch`: the same, and the shell stops there. `near`: also beside the first man it passes within `near` metres of. `late`: it stays in
+ * what it struck, man or wall, for `delay` seconds, and goes wherever he goes.
+ */
+export interface HeSpec {
+  readonly fuze: 'past' | 'touch' | 'near' | 'late';
+  readonly radius: number;
+  /** At its centre; half of it at `radius`. */
+  readonly damage: number;
+  /** Size of the fireball. */
+  readonly scale: number;
+  readonly near?: number;
+  readonly delay?: number;
+  /** Leaves burning metal this wide, and sets alight whoever is in the blast for `burn` seconds. */
+  readonly fire?: { readonly radius: number; readonly burn: number };
+}
+
+/** The guard plate (`WeaponDef.guard`): the share of a shot from the front that still gets through, and the arc it covers as a cosine. */
+export interface GuardSpec {
+  readonly share: number;
+  readonly cos: number;
+}
+
+/** A muzzle brake that throws men down (`WeaponDef.sweep`): how far, how wide either side of the shot (a cosine), and how fast they go. */
+export interface SweepSpec {
+  readonly reach: number;
+  readonly cos: number;
+  readonly speed: number;
+}
+
+/** The issue shell, and the shop's. Every one is smaller than the autocannon's 5 m of certain death, and there are ten of them. */
+export const AUGER_HE = {
+  std: { fuze: 'past', radius: 3.2, damage: 320, scale: 0.9 },
+  /** Bigger bang, less gun: it goes through nothing. */
+  heavy: { fuze: 'touch', radius: 4.8, damage: 520, scale: 1.35 },
+  scab: { fuze: 'touch', radius: 3, damage: 300, scale: 0.9 },
+  near: { fuze: 'near', radius: 3.8, damage: 340, scale: 1.05, near: 2 },
+  fire: { fuze: 'past', radius: 3.2, damage: 220, scale: 0.85, fire: { radius: 1.7, burn: 5 } },
+  late: { fuze: 'late', radius: 4.8, damage: 560, scale: 1.35, delay: 1.1 },
+} as const satisfies Record<string, HeSpec>;
+
+/** The numbers the shop's parts change. Rates and reloads are shares of the gun's. */
+export const AUGER_PARTS = {
+  heavy: { damage: 550 },
+  /** It lodges in him: a jab that leaves him on his feet, among his friends, until it goes off. */
+  late: { damage: 45, force: 40, sever: 0.1, head: 1 },
+  long: { damage: 1.35, interval: 1.15, wall: 0.8, draw: 1.35 },
+  short: { damage: 0.8, draw: 0.5, ads: 0.55, reload: 0.85, shove: 2.6 },
+  brake: { interval: 0.8 },
+  motor: { interval: 0.62 },
+  tray: { size: 20, reload: 1.3 },
+  shield: { carry: 0.92 },
+} as const;
+export const AUGER_GUARD: GuardSpec = { share: 0.4, cos: 0.55 };
+export const AUGER_SWEEP: SweepSpec = { reach: 5, cos: 0.35, speed: 6.5 };
 
 const SPALL: SpallSpec = {
   body: { count: 8, cone: 0.30, range: 5, damage: 30 },
@@ -129,9 +189,9 @@ export function waveDazes(d: number, t: number): boolean {
  * The shove on the shooter, m/s: `push.ground` along the level aim on the ground, `push.air` along the aim in the air, none in
  * a move (dash, slide, wall run, mantle, vault) or while braced.
  */
-export function augerShove(grounded: boolean, moving: boolean, braced: boolean): number {
+export function augerShove(grounded: boolean, moving: boolean, braced: boolean, times = 1): number {
   if (moving || braced) return 0;
-  return grounded ? AUGER.push.ground : AUGER.push.air;
+  return (grounded ? AUGER.push.ground : AUGER.push.air) * times;
 }
 
 /**

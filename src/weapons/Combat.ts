@@ -25,7 +25,7 @@ import { Flames } from './Flames';
 import { Needles } from './needles';
 import { closestOnSegment, closestSegmentPoints } from './geometry';
 import { canPassBody, damageKept, loadBudget, makeBudget, passBody, passWall, perWall, wallExit, type Budget } from './penetration';
-import { Spall } from './augerFire';
+import { Shells, Spall } from './augerFire';
 import { AUGER } from './auger';
 import type { FinsSpec } from './sabot';
 import { SeekerFlight, makeRoute, planRoute, type Route } from './seeker';
@@ -76,6 +76,7 @@ function copyBlast(to: ExplosionSpec, from: ExplosionSpec): void {
   to.playerPush = from.playerPush;
   to.remoteSelf = from.remoteSelf;
   to.ignoresCover = from.ignoresCover;
+  to.highExplosive = from.highExplosive;
   to.scale = from.scale;
   to.shake = from.shake;
   to.worldObject = from.worldObject;
@@ -220,6 +221,8 @@ export class Combat implements CombatSystem {
   readonly bursts: Bursts;
   /** The AUGER's fragment cones, thrown out of every body and wall its round leaves (augerFire.ts). */
   readonly spall: Spall;
+  /** The charges in the AUGER's rounds (augerFire.ts). */
+  readonly shells: Shells;
   /** Flechettes standing in the walls they stopped in, for a moment. */
   readonly needles: Needles;
   /** Blasts whose wall of air travels (a thermobaric rocket, a fuel-air bomb): pressure.ts. */
@@ -317,6 +320,7 @@ export class Combat implements CombatSystem {
     this.flames = new Flames(ctx, this);
     this.bursts = new Bursts(ctx, this);
     this.spall = new Spall(ctx, this);
+    this.shells = new Shells(ctx, this);
     this.needles = new Needles(ctx);
     this.waves = new PressureWaves(ctx, this.feel, (e, center, spec, id, tally, front) => this.blastOne(e, center, spec, id, tally, front));
     for (let i = 0; i < DAMAGE_RING; i++) {
@@ -380,6 +384,7 @@ export class Combat implements CombatSystem {
     this.projectiles.update(dt);
     this.flames.update(dt);
     this.needles.update();
+    this.shells.update(dt);
     this.seeker.update(dt);
     spotterUpdate(this.ctx);
   }
@@ -389,6 +394,7 @@ export class Combat implements CombatSystem {
     this.flames.clear();
     this.bursts.reset();
     this.spall.reset();
+    this.shells.reset();
     this.needles.clear();
     this.seeker.drop();
     spotterReset();
@@ -746,8 +752,15 @@ export class Combat implements CombatSystem {
         // The AUGER's fragments: noted while the round is traced, thrown once it is done, one slot down the ray stack so this
         // round's result is not overwritten (augerFire.ts `Spall`).
         this.spall.begin();
+        // A proximity fuze ends the round abreast of the man it passes. The charge goes off last, in what the round went into.
+        const reach = spec.maxDistance;
+        const air = spec.he ? this.shells.passing(st.origin, st.dir, spec.he) : 0;
+        if (spec.he) this.shells.begin();
+        if (air > 0) spec.maxDistance = air;
         this.playerRay(st, spec);
+        spec.maxDistance = reach;
         this.spall.flush(spec);
+        if (spec.he) this.shells.finish(spec, st.dir, air > 0 ? st.end : null);
       } else this.playerRay(st, spec);
     } finally {
       this.rayDepth = depth;
@@ -908,6 +921,7 @@ export class Combat implements CombatSystem {
           if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
           return;
         }
+        if (spec.he) this.shells.note(h.point, h.normal, h.enemy);
         // For a weapon that does something at every body its round struck: the Lance sets a plasma burst off at each.
         const list = spec.struck;
         if (list && list.count < list.points.length) {
@@ -1033,6 +1047,7 @@ export class Combat implements CombatSystem {
         }
         if (material) this.exitWall(st.exit, st.dir, st.exitNormal, material, scale, wall.collider);
         if (spec.spall) this.spall.note(spec.spall, 'wall', st.exit, st.dir, null);
+        if (spec.he) this.shells.note(st.exit, st.exitNormal, null);
         if (spec.load === 'pyro') {
           // What it scraped off going through comes out alight.
           c.fx.sparks(st.exit, st.dir, 34, 0xffe0b0);
@@ -1063,6 +1078,7 @@ export class Combat implements CombatSystem {
       }
 
       if (material && spec.impactFx === 'auger') this.augerStop(st.contact, wall.normal, material);
+      if (spec.he) this.shells.note(wall.point, wall.normal, null);
       if (spec.blastRadius) this.bulletBlast(wall.point, wall.normal, atWall, spec);
       else if (burst) this.bursts.at(wall.point, wall.normal, burst, spec.source, null);
       // A Scab round stopped by a wall: its far face bursts off if the wall is thin enough (raufoss.ts probes it the same way).
@@ -2021,7 +2037,7 @@ export class Combat implements CombatSystem {
     let amount = spec.instakill ? 99999 : spec.damage * falloff * playerBlast;
     if (spec.team === 'enemy') amount *= def.friendlyFire;
     const charge = SHAPED_CHARGE[spec.kind];
-    if (charge && e.armor > 0) amount = Math.min(amount, charge.most) * charge.splash;
+    if (charge && !spec.highExplosive && e.armor > 0) amount = Math.min(amount, charge.most) * charge.splash;
 
     dir.subVectors(e.center, center);
     dir.y += 0.6;

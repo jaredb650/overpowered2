@@ -185,11 +185,11 @@ describe('friends-only hit sanity checks', () => {
     expect(limitsOf('metalstorm')!.fastest).toBeCloseTo(Math.max(0.004, 60 / maxRpm));
     expect(limitsOf('metalstorm')!.pellets).toBeGreaterThanOrEqual(maxVolley);
   });
-  it('takes the AUGER: 30 fragment claims on one shot, a braced bipod\'s 0.5 s, its round through walls, and refuses a flood', () => {
+  it('takes the AUGER: 30 fragment claims on one shot, its fastest rate (motor, brake, bipod), its round through walls, and refuses a flood', () => {
     const auger = limitsOf('auger')!;
-    expect(auger.fastest).toBeCloseTo(0.5);
+    expect(auger.fastest).toBeCloseTo(0.5 * 0.8 * 0.62 * 1.15);
     expect(auger.pierces).toBe(true);
-    expect(auger.damage).toBe(WEAPONS.auger.damage);
+    expect(auger.damage).toBeGreaterThanOrEqual(WEAPONS.auger.damage);
     const hit = (shot: number, at: number, type: 'bullet' | 'pellet' = 'bullet'): HitClaim => {
       const c = claim(shot, at);
       c.weapon = 'auger';

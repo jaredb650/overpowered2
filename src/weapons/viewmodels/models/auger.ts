@@ -9,15 +9,15 @@ import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { bakeAo } from '../kit/ao';
 import { bump, hold, inCubic, inOut, inQuad, outCubic, outQuad, seg, thud } from '../curves';
-import type { Anim, ViewDef } from '../def';
+import type { Anim, ModLook, ViewDef } from '../def';
 import { HANDS } from '../poses';
 import { pullTrigger } from './common';
 import { bakeModAo, pruned } from './modAo';
-import { ARM, ARM_GEARED, BACK, BARREL_KICK, BIPOD_Z, BOLT_RUN, BORE, BRAKE_LEN, GEAR_R, HALF, MUZZLE, TIP, YOKE } from './augerParts';
-import { bolt, butt, crank, frame, grip, monopod, receiver } from './augerBody';
-import { SPRING_LEN, barrel, bipod, cradle } from './augerFront';
-import { ROUNDS, loadNames, magazine, roundName, stack } from './augerMag';
-import { REFLECTOR_AIM, SCOPE_EYE, SIGHT_GLOWS, reflector, telescope } from './augerSights';
+import { ARM, ARM_GEARED, BACK, BARREL_KICK, BIPOD_Z, BOLT_RUN, BORE, BRAKE_LEN, GEAR_R, HALF, LOADS, MUZZLE, TIP, YOKE, type Load } from './augerParts';
+import { bolt, butt, crank, frame, grip, monopod, motor, receiver } from './augerBody';
+import { BIG_BRAKE_LEN, LONG_SHIFT, SHORT_SHIFT, SPRING_LEN, barrel, bipod, cradle, shield } from './augerFront';
+import { LOW, LOW_ROUNDS, ROUNDS, loadNames, lowName, magazine, roundName, stack } from './augerMag';
+import { REFLECTOR_AIM, SCOPE_EYE, SIGHT_GLOWS, director, reflector, telescope } from './augerSights';
 
 const BUTT = 0.4500;
 const SPLAY = 0.5;
@@ -30,7 +30,7 @@ export const AUGER_SIZE = {
 
 const ALL_ROUNDS = Array.from({ length: ROUNDS }, (_, i) => roundName(i));
 /** What is on the gun as issued. */
-const STANDARD = ['trigger', 'barrel', 'spring', 'mag', 'follow', ...ALL_ROUNDS, 'gear', 'crank', 'crankStd', 'bolt', 'bipod', 'legL', 'legR', 'monopod', 'reflector'];
+const STANDARD = ['trigger', 'barrel', 'tubeStd', 'mouth', 'brakeStd', 'spring', 'mag', 'floorStd', 'follow', ...ALL_ROUNDS, 'gear', 'crank', 'crankStd', 'bolt', 'bipod', 'legL', 'legR', 'monopod', 'reflector'];
 
 function build(kit: Kit): Model {
   const m = kit.mesher();
@@ -48,23 +48,31 @@ function build(kit: Kit): Model {
   magazine(m);
   reflector(m);
   telescope(m);
+  director(m);
+  motor(m);
+  shield(m);
 
   bakeAo(pruned(m.tree, name => STANDARD.includes(name)));
   const without = (...gone: string[]): string[] => STANDARD.filter(n => !gone.includes(n));
   bakeModAo(m.tree, [
-    { on: without('reflector'), shade: [['scope']] },
+    { on: without('reflector'), shade: [['scope'], ['director']] },
+    { on: without('tubeStd'), shade: [['tubeLong'], ['tubeShort']] },
+    { on: without('brakeStd'), shade: [['brakeBig']] },
+    { on: without('floorStd', ...ALL_ROUNDS), shade: [['floorDeep', LOW_ROUNDS], ...LOADS.map(l => [lowName(l)])] },
     { on: without('crankStd'), shade: [['crankGeared']] },
-    { on: STANDARD, shade: [['spades'], ['spadesR'], loadNames('Tungsten'), loadNames('Scab')] },
+    { on: STANDARD, shade: [['spades'], ['spadesR'], ['motor', 'motorGear'], ['shield'], ...LOADS.map(loadNames)] },
   ], 0.0040, 0.9);
 
   const model = new Model(m, kit.mats, { ao: false, glows: { ...SIGHT_GLOWS } });
-  model.socket('muzzle', [0, 0, MUZZLE], [0, 0, 0], 'barrel');
+  model.socket('muzzle', [0, 0, -BRAKE_LEN], [0, 0, 0], 'mouth');
+  model.socket('muzzleBrake', [0, 0, -BIG_BRAKE_LEN], [0, 0, 0], 'mouth');
   model.socket('eject', [HALF + 0.004, BORE + 0.002, -0.014]);
   // Right hand on the grip, as on the other key 4 guns; left under the cradle on the hide, palm up.
   model.hand('gripR', [0.0172, -0.043, 0.066], [0, -0.966, 0.259], [-0.3, -0.25, -0.92]);
   model.support('gripL', [-0.001, -0.004, -0.300]);
   // Under the magazine's outer half from the left: palm up, fingers in toward the gun.
   model.hand('magHold', [-0.100, -0.030, 0.012], [-0.1, 0.1, -0.98], [0.9, 0.1, -0.2], 'mag');
+  model.hand('magHoldDeep', [-0.100, -0.084, 0.012], [-0.1, 0.1, -0.98], [0.9, 0.1, -0.2], 'mag');
   // Over the crank's knob from above and outboard, as a hand takes a door knob.
   model.hand('crankHold', [0.002, 0.014, 0.004], [0.8, -0.6, 0], [-0.1, -0.1, -0.99], 'crankGrip');
   return model;
@@ -217,7 +225,7 @@ function animate(a: Anim): void {
     // the grip for the knob, works it, and comes back.
     const l = a.left;
     l.fingerRate = 34;
-    l.to('magHold', inOut(seg(p, 0.02, R.out - 0.01)));
+    l.to(a.mods?.has('augerTray') ? 'magHoldDeep' : 'magHold', inOut(seg(p, 0.02, R.out - 0.01)));
     l.to('gripL', inOut(seg(p, R.seated + 0.015, R.leftHome)));
     l.shape(HANDS.cup, hold(p, 0.03, R.out - 0.01, R.seated, R.seated + 0.04));
     if (R.strokes.length > 0) {
@@ -236,10 +244,17 @@ function animate(a: Anim): void {
   P.gear!.rotation.x += boltZ / GEAR_R;
   a.glow('mark', 1);
   a.glow('lamp', 1);
-  const n = Math.min(ROUNDS, Math.max(0, rounds));
-  if (n >= ROUNDS) fed = 0;
-  stack(P, n, fed);
+  P.motorGear!.rotation.x -= boltZ / 0.0105;
+  const deep = a.mods?.has('augerTray') === true;
+  const n = Math.min(deep ? ROUNDS * 2 : ROUNDS, Math.max(0, rounds));
+  // The lower deck comes up as the last round of the upper one is fired.
+  const lift = deep && n === ROUNDS && p < 0 && t < 1 ? 1 - outCubic(seg(t, 0.12, 0.4)) : 0;
+  if (n === ROUNDS || n >= a.magSize) fed = 0;
+  stack(P, n, fed, deep, lift);
 }
+
+/** A load's look: a nose on each of the ten rounds, and on the ten in the lower deck. */
+const load = (l: Load): ModLook => ({ part: loadNames(l)[0]!, also: [...loadNames(l).slice(1), lowName(l)] });
 
 export function augerDef(kit: Kit): ViewDef {
   return {
@@ -250,17 +265,23 @@ export function augerDef(kit: Kit): ViewDef {
     ...REFLECTOR_AIM,
     scopeEye: SCOPE_EYE,
     // Straight back into the shoulder and a climb; no roll, no twist.
-    recoil: { back: 0.2, lift: 0.02, pitch: 0.09, yaw: 0, roll: 0, omega: 24, zeta: 0.5 },
+    recoil: { back: 0.11, lift: 0.02, pitch: 0.08, yaw: 0, roll: 0, omega: 24, zeta: 0.5 },
     right: { socket: 'gripR', pose: HANDS.grip },
     left: { socket: 'gripL', pose: HANDS.support },
-    heatPerShot: 0.04,
+    heatPerShot: 0.022,
     animate,
     mods: {
       augerScope: { part: 'scope', hides: 'reflector' },
+      augerDirector: { part: 'director', hides: 'reflector' },
       augerBipod: { part: 'spades', also: 'spadesR' },
-      augerTungsten: { part: loadNames('Tungsten')[0]!, also: loadNames('Tungsten').slice(1) },
-      augerScab: { part: loadNames('Scab')[0]!, also: loadNames('Scab').slice(1) },
+      ...Object.fromEntries(LOADS.map(l => [`auger${l}`, load(l)])),
       augerCrank: { part: 'crankGeared', hides: 'crankStd' },
+      augerBrake: { part: 'brakeBig', hides: 'brakeStd', muzzle: 'muzzleBrake' },
+      augerLong: { part: 'tubeLong', hides: 'tubeStd', moves: { part: 'mouth', z: LONG_SHIFT } },
+      augerShort: { part: 'tubeShort', hides: 'tubeStd', moves: { part: 'mouth', z: SHORT_SHIFT } },
+      augerTray: { part: 'floorDeep', also: LOW, hides: 'floorStd' },
+      augerMotor: { part: 'motor' },
+      augerShield: { part: 'shield' },
     },
   };
 }
