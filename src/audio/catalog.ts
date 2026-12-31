@@ -1100,18 +1100,19 @@ const gunShots: SoundDef[] = [
   shot('ultramag_hyper_shot', 'guns/ultramag_hyper_shot.mp3', 'gunHeavy', 0.46, 0.3695, { send: 0.36, duck: [0.28, 0.4] }),
   // The Sabot, fourth round (2026-12-31; docs/notes/audio.md). Owner: "it needs to be punchy ... but still snipery". The round before had a
   // peak in its first millisecond and nothing after it, 16 dB down by the fifth: a click. Every shot he likes stays within 10 to 14 dB of its
-  // peak for a tenth of a second, and so does this one. Three takes in turn.
+  // peak for a tenth of a second. This is his pick of four, "D", the one with the biggest echo: one whole shot, hardly touched, and the same a hair
+  // lower and higher in turn.
   {
-    ...MIX.gunHeavy, send: 0.22, duck: [0.2, 0.3], volume: 0.44 / 0.277, id: 'sabot_shot', kind: 'sample', loop: false, fallback: 'sabot_fire',
+    ...MIX.gunHeavy, send: 0.22, duck: [0.2, 0.3], volume: 0.46 / 0.177, id: 'sabot_shot', kind: 'sample', loop: false, fallback: 'sabot_fire',
     files: [1, 2, 3].map(i => `guns/sabot_shot_${i}.mp3`),
   },
   shot('sabot_quiet', 'guns/sabot_quiet.mp3', 'gun', 0.3, 0.3063, { send: 0.08 }),
   // The accelerator: a rising electric zip fused onto the crack.
-  shot('sabot_coil', 'guns/sabot_coil.mp3', 'gun', 0.34, 0.5489, { send: 0.1 }),
+  shot('sabot_coil', 'guns/sabot_coil.mp3', 'gun', 0.52, 0.5489, { send: 0.1 }),
   // Its action, under every shot: the bolt hits the back at 55 ms and is home with the next dart at 130 (viewmodels/models/sabot.ts `boltBack`).
   // Each take starts on the shot's first sample, so the silence before its first click is timing and stays.
   {
-    ...MIX.foley, id: 'sabot_action', kind: 'sample', loop: false, keepStart: true, volume: 0.19 / 0.236, priority: 6, maxVoices: 3, send: 0.05, pitchJitter: 0.02,
+    ...MIX.foley, id: 'sabot_action', kind: 'sample', loop: false, keepStart: true, volume: 0.23 / 0.236, priority: 6, maxVoices: 3, send: 0.05, pitchJitter: 0.02,
     fallback: 'casing_brass', files: [1, 2, 3].map(i => `guns/sabot_action_${i}.mp3`),
   },
   { ...shot('sabot_settle', 'guns/sabot_settle.mp3', 'foley', 0.04, 0.0893, { priority: 5, maxVoices: 2, pitchJitter: 0.04 }), keepStart: true },
