@@ -1,19 +1,13 @@
 /**
- * A kick keyed the way an animator reads it: where the knee and the ankle are on the picture at each moment (percent across
- * and down 1440x900, and how far off), which way the thigh goes back to the hip and which way the toes point. The rest is
- * worked out once, when the file loads: the shin's length fixes the ankle's depth, the thigh's length the hip.
- *
- * Between keys every joint runs on one smooth curve (a cubic through the keys, its speed at a key the mean of the two sides, held
- * back where it would overshoot), so nothing stops at a key unless the key says `stop`. No allocation in `anim`.
- *
- * On a hit the whole leg is knocked back along the path it came, and catches up by the end (`give`, `over`): the same for a
- * straight kick, an arc or a chop, and it takes the hit wherever on the path it comes.
+ * The knee travels through the picture while the thigh turns at the hip. Sample the angles first, then fold the shin
+ * and boot together about the thigh's local X axis. Interpolating the endpoints separately can reverse the hinge.
+ * The same track plays forward on a miss and yields along its path on contact.
  */
 import * as THREE from 'three';
 import { makeTrack, sampleTrack, trackEnd, type Track } from '../../../core/track';
 import { bend, ease } from './drive';
 import { PIC_X, PIC_Y } from './picture';
-import { SHIN, clamp01 } from './solve';
+import { LEG_REACH, SHIN, THIGH, clamp01, kneeOf, mix } from './solve';
 import type { KickAnim, KickOut, LegPose } from './types';
 
 export interface Key {
@@ -21,13 +15,13 @@ export interface Key {
   readonly t: number;
   /** The knee: percent across, percent down, metres ahead of the eye. */
   readonly knee: readonly [number, number, number];
-  /** The ankle: percent across, percent down. `near`: the end of the shin that is nearer the eye than the knee. */
-  readonly foot: readonly [number, number];
-  readonly near?: boolean;
-  /** From the knee back to the hip, view space (x right, y up, z toward the eye). Any length. */
-  readonly hip: readonly [number, number, number];
-  /** Where the toes point, view space. Any length. */
-  readonly toe: readonly [number, number, number];
+  /** Degrees from straight ahead: yaw left, elevation, then roll the kneecap to the left. */
+  readonly thigh: readonly [yaw: number, elevation: number, roll: number];
+  /** Flexion in degrees, zero at full extension. */
+  readonly bend: number;
+  /** Degrees from a square ankle toward a pointed toe. Optional twist toward the left of the shin. */
+  readonly point: number;
+  readonly twist?: number;
   /** Comes to rest here (the wind-up's coil). Otherwise the leg goes through the key at speed. */
   readonly stop?: boolean;
 }
@@ -64,50 +58,89 @@ export interface Keyed {
  */
 const FRAME = 0.018;
 
-/** Channels a key: knee xyz, ankle-to-knee xyz, knee-to-hip xyz, toe xyz. */
-const CH = 12;
-
-/** The shin's far end on the ray through a point of the picture, `SHIN` from the knee. */
-function ankleAt(knee: THREE.Vector3, across: number, down: number, near: boolean, out: THREE.Vector3): THREE.Vector3 {
-  const ray = new THREE.Vector3(((across - 50) / 50) * PIC_X, ((50 - down) / 50) * PIC_Y, -1);
-  const a = ray.lengthSq();
-  const b = -2 * ray.dot(knee);
-  const c = knee.lengthSq() - SHIN * SHIN;
-  const disc = b * b - 4 * a * c;
-  // Out of the shin's reach: the nearest the ray comes to the knee, then a shin's length that way.
-  if (disc <= 0) return out.copy(ray).multiplyScalar(-b / (2 * a)).sub(knee).setLength(SHIN).add(knee);
-  const s = Math.sqrt(disc);
-  return out.copy(ray).multiplyScalar((-b + (near ? -s : s)) / (2 * a));
-}
+const DEG = Math.PI / 180;
+// Match the two-bone solver's reach limit so it won't pull the hip forward and change the keyed bend.
+const MIN_BEND = Math.acos((LEG_REACH ** 2 - THIGH ** 2 - SHIN ** 2) / (2 * THIGH * SHIN));
 
 function build(keys: readonly Key[]): Track {
-  const knee = new THREE.Vector3();
-  const foot = new THREE.Vector3();
-  const d = new THREE.Vector3();
-  const rows = keys.map(k => {
-    knee.set(((k.knee[0] - 50) / 50) * PIC_X * k.knee[2], ((50 - k.knee[1]) / 50) * PIC_Y * k.knee[2], -k.knee[2]);
-    ankleAt(knee, k.foot[0], k.foot[1], k.near === true, foot);
-    return [...knee.toArray(), ...d.subVectors(knee, foot).normalize().toArray(), ...d.fromArray(k.hip).normalize().toArray(),
-      ...d.fromArray(k.toe).normalize().toArray()];
-  });
+  const rows = keys.map(({ knee: [x, y, z], thigh, bend, point, twist = 0 }) =>
+    [((x - 50) / 50) * PIC_X * z, ((50 - y) / 50) * PIC_Y * z, -z, ...thigh, bend, point, twist]);
   return makeTrack(keys.map(k => k.t), rows, keys.map(k => k.stop === true));
 }
 
-const at = new Float64Array(CH);
-
+const at = new Float64Array(9);
+const _knee = new THREE.Vector3();
 const _shin = new THREE.Vector3();
 const _hip = new THREE.Vector3();
+const HINGE_AXIS = new THREE.Vector3(1, 0, 0);
+const _angles = new THREE.Euler();
+const _rotation = new THREE.Quaternion();
+const _aimed = new THREE.Vector3();
 
-/** Poses `leg` from the track at `time`; `side` -1 mirrors it to the left leg. */
+/** Build a leg in right-leg space. Aim rotates the entire hinge about the knee, then we reflect the whole pose. */
+export function hinge(
+  leg: LegPose, knee: THREE.Vector3, yaw: number, elevation: number, roll: number,
+  flex: number, point: number, twist = 0, side: 1 | -1 = 1, aimDelta = 0,
+): void {
+  const b = THREE.MathUtils.clamp(flex * DEG, MIN_BEND, 145 * DEG);
+  const p = THREE.MathUtils.clamp(point, -25, 55) * DEG;
+  const w = THREE.MathUtils.clamp(twist, -20, 20) * DEG;
+  _rotation.setFromEuler(_angles.set(elevation * DEG, yaw * DEG, roll * DEG, 'YXZ'));
+  _hip.set(0, 0, 1).applyQuaternion(_rotation);
+  _shin.set(0, Math.sin(b), Math.cos(b)).applyQuaternion(_rotation);
+  leg.toe.set(-Math.sin(w) * Math.cos(p), Math.cos(w) * Math.cos(p), -Math.sin(p))
+    .applyAxisAngle(HINGE_AXIS, -b).applyQuaternion(_rotation);
+  if (aimDelta !== 0) {
+    _aimed.copy(_shin).setY(_shin.y - aimDelta / SHIN).normalize();
+    _rotation.setFromUnitVectors(_shin, _aimed);
+    _shin.copy(_aimed);
+    _hip.applyQuaternion(_rotation);
+    leg.toe.applyQuaternion(_rotation);
+  }
+  _shin.x *= side;
+  _hip.x *= side;
+  leg.toe.x *= side;
+  leg.ankle.copy(knee).setX(knee.x * side).addScaledVector(_shin, -SHIN);
+  bend(leg, _shin, _hip);
+}
+
+const _basis = new THREE.Matrix4();
+const _right = new THREE.Vector3();
+const _front = new THREE.Vector3();
+const _from = new THREE.Quaternion();
+const _fromKnee = new THREE.Vector3();
+const _fromToe = new THREE.Vector3();
+
+/** Recover a keyed leg's shin frame (+Y toward the kneecap), local toe and bend for an interrupted kick. */
+function readHinge(leg: LegPose, knee: THREE.Vector3, rotation: THREE.Quaternion, toe: THREE.Vector3): number {
+  kneeOf(leg.hip, leg.ankle, leg.pole, knee);
+  _shin.subVectors(knee, leg.ankle).normalize();
+  _hip.subVectors(leg.hip, knee).normalize();
+  _front.copy(_hip).negate().projectOnPlane(_shin).normalize();
+  _right.crossVectors(_front, _shin);
+  rotation.setFromRotationMatrix(_basis.makeBasis(_right, _front, _shin));
+  toe.copy(leg.toe).applyQuaternion(rotation.invert());
+  rotation.invert();
+  return _hip.angleTo(_shin);
+}
+
+/** A combo can cut straight from one folded leg to another. Keep the foot in the hinge frame throughout the blend. */
+export function blendHinge(was: LegPose, leg: LegPose, weight: number): void {
+  const a = readHinge(was, _fromKnee, _from, _fromToe);
+  const b = readHinge(leg, _knee, _rotation, leg.toe);
+  const flex = mix(a, b, weight);
+  _from.slerp(_rotation, weight);
+  _shin.set(0, 0, 1).applyQuaternion(_from);
+  _hip.set(0, -Math.sin(flex), Math.cos(flex)).applyQuaternion(_from);
+  leg.toe.lerpVectors(_fromToe, leg.toe, weight).normalize().applyQuaternion(_from);
+  leg.ankle.lerpVectors(_fromKnee, _knee, weight).addScaledVector(_shin, -SHIN);
+  bend(leg, _shin, _hip);
+}
+
 function pose(T: Track, time: number, side: 1 | -1, aim: number, across: number, share: number, leg: LegPose): void {
   sampleTrack(T, time, at);
-  _shin.set(at[3]! * side, at[4]!, at[5]!).normalize();
-  _hip.set(at[6]! * side, at[7]!, at[8]!).normalize();
-  leg.toe.set(at[9]! * side, at[10]!, at[11]!).normalize();
-  // The knee goes its share of the way, the ankle all of it: the shin turns between them.
-  _shin.multiplyScalar(SHIN).setY(_shin.y + aim * (share - 1)).normalize();
-  leg.ankle.set((at[0]! + across) * side, at[1]! + aim * share, at[2]!).addScaledVector(_shin, -SHIN);
-  bend(leg, _shin, _hip);
+  _knee.set(at[0]! + across, at[1]! + aim * share, at[2]!);
+  hinge(leg, _knee, at[3]!, at[4]!, at[5]!, at[6]!, at[7]!, at[8]!, side, aim * (1 - share));
 }
 
 /** The kick `K`, with the right leg (`side` 1) or its mirror. `extra` poses the other leg; without it that leg is hidden. */

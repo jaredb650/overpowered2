@@ -13,6 +13,7 @@ import type { KickMove } from '../../core/gameplay';
 import { clamp, lerp, smoothstep } from '../../core/math';
 import type { BodyView } from './bodyView';
 import { KICK_DEFS } from './kicks';
+import { blendHinge } from './kicks/keyed';
 import { SHIN, THIGH, along, hipOf, kneeOf } from './kicks/solve';
 import type { KickFrame, KickOut, LegPose } from './kicks/types';
 import { bakeAo } from './kit/ao';
@@ -259,6 +260,7 @@ export class Legs {
    */
   private readonly was: readonly [LegPose, LegPose] = [newPose(), newPose()];
   private wasSince = CUT_BLEND;
+  private hingeCut = false;
   private execOverride = false;
 
   constructor(kit: Kit) {
@@ -427,6 +429,7 @@ export class Legs {
     this.entryDip = this.kickDip;
     const cut = this.kickMove !== null && this.kickTime > 0 && KICK_DEFS[this.kickMove].space === KICK_DEFS[move].space;
     this.wasSince = cut ? 0 : CUT_BLEND;
+    this.hingeCut = this.kickMove !== null && !!KICK_DEFS[this.kickMove].law.keyed && !!KICK_DEFS[move].law.keyed;
     if (cut) {
       copyPose(this.was[0], this.out.L);
       copyPose(this.was[1], this.out.R);
@@ -643,6 +646,10 @@ export class Legs {
       const was = this.was[i]!;
       if (!was.visible) continue;
       if (pose.visible) {
+        if (this.hingeCut) {
+          blendHinge(was, pose, w);
+          continue;
+        }
         pose.hip.lerpVectors(was.hip, pose.hip, w);
         pose.ankle.lerpVectors(was.ankle, pose.ankle, w);
         pose.pole.lerpVectors(was.pole, pose.pole, w);
@@ -650,7 +657,7 @@ export class Legs {
       } else if (k < 1) {
         copyPose(pose, was);
         pose.ankle.y -= 0.95 * k * (0.4 + 0.6 * k);
-        pose.hip.y -= 0.5 * k;
+        pose.hip.y -= this.hingeCut ? 0.95 * k * (0.4 + 0.6 * k) : 0.5 * k;
       }
     }
   }

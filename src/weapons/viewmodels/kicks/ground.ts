@@ -11,8 +11,8 @@ import type { KickMove } from '../../../core/gameplay';
 import { TAU } from '../../../core/math';
 import { AXE_KICK, SPINNING_BACK_KICK, GROUND_SIDE_KICK, KICK, LEG_SWEEP, ROUNDHOUSE, SLIDE_TACKLE, STOMP, timesOf } from '../../melee/kickData';
 import { bend, DRIVES, HELD_OUT, driveAnim, ease as smooth } from './drive';
-import { LEG_REACH, SHIN, along, clamp01, dipOf, kneeOf, lerp3, mix, setLeg } from './solve';
-import { keyedAnim } from './keyed';
+import { LEG_REACH, along, clamp01, dipOf, kneeOf, lerp3, mix, setLeg } from './solve';
+import { hinge, keyedAnim } from './keyed';
 import {
   AXE_CAM, AXE_KEYS, ROUNDHOUSE_CAM, ROUNDHOUSE_KEYS, SIDE_CAM, SIDE_KEYS, SPARTA_CAM, SPARTA_KEYS, SPIN_CAM, SPIN_KEYS, mirrored,
 } from './keys';
@@ -68,10 +68,6 @@ export const POSES = {
   knee: {
     kneeCh: [0.14, -0.17, -0.43],
     kneeImp: [0.00, -0.09, -0.96],
-    thighCh: [-0.06, 0.72, -0.69],
-    thighImp: [-0.39, 0.36, -0.86],
-    shinFold: [0.04, -0.88, 0.47],
-    toeFold: [0, -0.75, -0.66],
   },
   /** The slide's own legs (exact copy of `legs.ts` `LEG_POSES.slide`): slide tackle starts and ends here with no jump. */
   slide: {
@@ -178,12 +174,10 @@ const kneeAnim: KickAnim = (f, out) => {
   _knee.copy(_ch).addScaledVector(_dir, (reach * drive - compress + lift) * (1 - fold));
   _knee.x += 0.045 * (1 - rise + drop);
   _knee.y -= 0.267 * (1 - rise + drop);
-  lerp3(P.thighCh, P.thighImp, stroke, _k).normalize().negate();
-  // Angle the shin out from behind the thigh so the bend is legible at the apex.
-  _d.set(0.57 - 0.24 * clamp01(drive * 1.3) + 0.10 * fold, 0.82, -0.34).normalize();
-  out.R.ankle.copy(_knee).addScaledVector(_d, -SHIN);
-  out.R.toe.fromArray(P.toeFold);
-  bend(out.R, _d, _k);
+  // Tuck the heel on the way up. The thigh turns inward to drive the knee while the foot stays underneath it.
+  const tuck = rise * (1 - drop);
+  hinge(out.R, _knee, 5 + 18 * stroke, 29 + 14 * tuck - 13 * stroke, -10 - 19 * stroke,
+    92 + 33 * tuck + 10 * stroke, 15 + 19 * tuck);
   out.dip = dipAt(t, 0.033, backAt + 0.066, dur);
 };
 

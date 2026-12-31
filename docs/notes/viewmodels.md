@@ -370,14 +370,9 @@ The procedural glove's palm faces **-Y**, its armoured back is **+Y**, and its f
 
 **Vertical fore grips** (`model.foregrip(name, nearSideContact, part?)`, `HANDS.foregrip`): thumb up (+Y in gun space), fingers forward (-Z), palm into the grip (+X). The Autocannon, Trommel, original Buzzsaw, Piledriver, rockets, Quiver and Lance share it.
 
-**Ground kick chain.** The axe kick in `kicks/ground.ts` raises the extended right leg and drops the back
-of the heel. The motion checks measure extension at the top, heel drop, angle at impact and follow-through.
-The spinning back kick in `kicks/drive.ts` enters from the right and chambers left of the crosshair with
-the knee tucked inside the heel. The heel draws back 15 cm and rises 7 cm as the spin slows. The boot turns with
-the shin as the leg opens and folds back up.
-The camera eases 30° past a full left spin at the end of the chamber, then snaps right over the
-50 ms extension. The return is fastest two thirds of the way through the stroke and settles at
-impact, with the ankle 1.57 m in front of the camera.
+**Ground kick chain.** The ground knee lifts the target. The axe raises the right boot outside the target and drops the
+heel through the centre. The spinning back kick chambers left of centre, turns the toes down and drives the heel forward.
+The camera finishes its full left turn at 300 ms, 40 ms before impact. See `kicks/keys.ts` for the leg and camera tracks.
 
 **Fists** (`models/fists.ts`) use two moving wrist sockets. Every tap throws a left jab.
 The lead wrist rests 16.6 cm left of centre and the rear wrist 15.1 cm right.
@@ -1102,51 +1097,43 @@ light on it is the sights' white paint, the reflex sight's dot, the laser and th
 **One standard (owner, 2026-12-31: the Sparta and dive kicks looked stubby).** Every kick has a wind-up of at least four frames, a
 whole leg with the thigh in the picture at the hit, about 0.08 s held out in him, and a recovery you can follow.
 
-- *Keyed kicks* (`kicks/keyed.ts` plays them, `kicks/keys.ts` holds the numbers): Sparta, dive, both side kicks, both roundhouses, both
-  tornados, axe, spinning back kick. Each key says where the knee and the ankle are **on the picture** (percent across and down 1440x900,
-  the knee's metres ahead), which way the thigh goes back to the hip and which way the toes point. One smooth curve runs through the
-  keys (`core/track.ts`: no stop at a key, no overshoot). `cam` is the view's own path for the kick (`KickDef.cam`, degrees and
-  centimetres), played by `CameraRig.path` from the press; it always ends where it began (the spin's on a whole turn).
-  - A hit found up to a frame late is put back on the impact pose (`FRAME`), so the hit-stop freezes on the picture that was meant.
-  - `live`: the straight kicks and the side kicks stay out until they reach him. `aim`, `aimKnee`, `aimRight`, `aimOut`: how the leg
-    follows a man above or below the usual height, and when it lets go.
-  - Written for the right leg; the left roundhouse and tornado are mirrored. `keyed.test.ts` holds them to what was settled below.
+- **Keyed kicks.** Sparta, dive, both side kicks, both roundhouses, both tornados, axe and spinning back kick use
+  `kicks/keys.ts`. Key the knee in percent across and down the 1440×900 picture and metres ahead of the eye. Turn the
+  thigh with yaw, elevation and roll in degrees. Positive yaw points left, positive roll turns the kneecap left.
+  `core/track.ts` interpolates these channels before `hinge` in `kicks/keyed.ts` builds the joints.
+  - Bend the knee on one axis. Zero would be straight. The solver's reach limit leaves about 20° of bend and the
+    tightest fold is 145°. The boot turns with the shin. Point the toe from −25° to 55° and twist it at most 20° either way.
+    The ground knee uses the same hinge on its own rising path in `ground.ts`.
+  - Author for the right leg. Mirroring reflects the entire pose, including the second leg of a tornado.
+    `aimKnee` sets how much of the target's height the knee follows. Any difference turns the whole leg about the knee.
+    `legs.ts` blends two interrupted keyed poses in the shin's frame so the heel stays on the same side of the thigh.
+  - The straight and side kicks hold at `impact` until contact or `live`. A hit found up to a frame late uses the impact
+    pose for hit-stop. The camera track uses degrees and centimetres and settles back at rest, including a whole turn for the spin.
 - *Driven kicks* (`kicks/drive.ts`: back, dash, boost, ledge push, vault): the boot goes to 1.32 to 1.46 m ahead, with the knee two
   thirds down the picture. Law marks `HELD_OUT`.
 - *Slide tackle*: the boot to 1.38 m (was 1.08), the chamber further from the lens.
 - Unchanged: wall kick, leg sweep, stomp. The ledge hook only has its new times. The flying knee only drops right out of the picture.
 
-**What the film reviews settled (Astra 6.3 watching the films at 60 fps, 2026-12-31).** Keep these when you touch a key:
-the roundhouse lands the end of the shin on his chest with the helmet clear above it, laces to the eye and never the tread (the toes
-must tip toward the viewer from the shin's own line, or the boot flips over as the shin goes past square); the wind-up of a side
-kick or the spinning back kick shows a **wedge** between thigh and shin, or it reads as an arm; the boot passes **over** the knee on
-its way out; the Sparta's toe stays below his visor; the axe's knee starts down first and the heel overtakes it; the last 30 ms
-before a straight kick's hit are its longest reach **in depth** (14 to 23 cm): a boot that only slides across the picture there looks as
-if it arrived early. Never change `near` between two keys that are on the picture: the shin flips through the lens in one frame.
-To review: `tools/scripts/kick-sheet.mjs` (empty room) and `kick-chain.mjs` with `CHAIN_CLEAN=1` (`oneSparta`, `oneRound`... on a live
-man), filmed with `tools/sheet.mjs --video`.
+**Review at play speed.** The roundhouse and tornado show the folded shin outside the knee before sweeping across the
+chest, laces toward the eye and the helmet clear above the boot. The tornado's lead knee drops as the striking leg rises.
+The side kicks show a gap between shin and thigh, then the boot passes above the knee. Check that the heel drives forward
+in depth on the spinning back kick, that Sparta leaves the visor clear and that the axe heel overtakes the descending knee.
+Film `tools/scripts/kick-sheet.mjs` in the empty room and `kick-chain.mjs` with `CHAIN_CLEAN=1` on a live target
+using `tools/sheet.mjs --video`.
 
 Every kick's leg pose is a pure function of its `KickFrame` in `kicks/ground.ts`, `air.ts` or `parkour.ts` (layout above), drawn by
 `legs.ts`, with its camera and sounds as `cues` beside it. The nine laws of a kick (chamber seen, hold, snap, reach at
 `impactAt`, hit load, no pop, gun clear, camera within its caps, limbs clear of the eye) are measured from the pose function by
-`metrics.ts`; `laws.test.ts` holds every move in its family's `DONE` list to all nine. Today 21 moves are in `DONE` with 0
-breaks; the stomp (kept as approved) and the dive kick (restored to its pre-job animation by the owner's choice) are not.
+`metrics.ts`. For keyed strikes, `laws.test.ts` checks framing, continuity, camera limits and eye clearance.
+`keyed.test.ts` checks the solved bend and ankle angles every millisecond on both legs through hits, misses,
+late contacts and high and low aim. It also checks the blend between consecutive kicks.
 
-- **Ground** (Neon, `e91b36f46`, `37b8084a1`): the Sparta kick, ground knee, back kick, roundhouses, slide tackle, hop, and grounded
-  side kick (`groundSideKick`, W + F) chamber, hold, snap out and take a hit load. `groundSideKick` shares the chambered side-kick
-  animation (`sideKickAnim` in `air.ts`) with the support leg hidden and a slightly lower thrust target (`[0.00, -0.16, -1.24]`,
-  50.0% across / 56.5% down). The leg sweep is its own `legSweepAnim`: drop and fold under the body (0 to 0.07 s), hold,
+- **Ground.** The ground side kick uses `SIDE_KEYS` and strikes at 245 ms. The leg sweep is its own `legSweepAnim`: drop and fold under the body (0 to 0.07 s), hold,
   shoot the leg out flat along the floor past 1.4 m from the hips (0.09 to 0.14), sweep it across 85 % of the screen with the sole
   skimming the floor (0.14 to 0.26), carry off the far lower corner and recover (to 0.32). Its camera is one held turn
   (`SWEEP_CAM`, `camTurn`: 25 degrees with the boot, 10 down) under its own law-8 caps.
-- **Air** (Neon, `f99fa20db`, `d17704c98`): the flying side kick (blade of the foot leading), tornado, boost kick (heel first)
-  and spring-off. **Chambered side kick (2026-12-10):** `flyingSideKick` (and `groundSideKick` in `ground.ts`) now run a 0.62 s
-  timeline via `sideKickAnim`: LOAD 0.000–0.140 s (ease-out rise into a tight folded chamber: fold <= 0.40 m, knee angle <= 60°,
-  sole/blade turned forward), COIL 0.140–0.200 s (knee rises ~1.8 cm while foot draws back ~2.5 cm), THRUST 0.200–0.245 s
-  (dead-straight ease-in drive to full extension at `impactAt = 0.245 s` with zero foot roll and `kick_swing` at 0.200 s;
-  `POSES.sideKick.thrust` `[0.04, -0.09, -1.30]` unchanged), hit recoil/hold (~0.37 s) or miss hold (~0.06 s), then re-chamber
-  and drop out by 0.62 s; zero camera roll with a ~2° sink during load/coil. Uses `LawSpec.slow` marks and passes all 9 laws and
-  60/144 fps smoothness (`air.test.ts`, `smooth.test.ts`, `laws.test.ts`). The flying knee is the owner's switch knee (`docs/proposals/flying-knee-sheet.md`): the left knee leads up, a
+- **Air.** The flying side kick uses `FLY_SIDE_KEYS` and holds the tucked left knee in view until contact or the
+  end of the live window. The dive lands both boots together and draws the right one back first. The flying knee is the owner's switch knee (`docs/proposals/flying-knee-sheet.md`): the left knee leads up, a
   quick switch, the higher right knee strikes with the shin turned out and the calf seen, a heavy dead stop, then a clean drop.
   Law 1 is read on the striking leg for it (`LawSpec.chamberLeg`); its 13 sheet checks are in `air.test.ts`.
   **Slowed (owner, 2026-12-06: "way too fast, you can't even see it", "like a stop-motion picture").** The live knee was 0.38 s

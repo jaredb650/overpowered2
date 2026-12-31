@@ -8,6 +8,7 @@ import { makeTrack, sampleTrack } from '../../../core/track';
 import type { KickMove } from '../../../core/gameplay';
 import { timesOf } from '../../melee/kickData';
 import { KICK_CAMS, KICK_DEFS } from './index';
+import { blendHinge } from './keyed';
 import { PIC_X, PIC_Y } from './picture';
 import { frameSteps, smoothness } from './smooth';
 import { SHIN, THIGH, hipOf, kneeOf } from './solve';
@@ -42,6 +43,63 @@ function joints(move: KickMove, t: number, hitAt = -1, aim = 0) {
 function kneeAngle(j: ReturnType<typeof joints>): number {
   return j.hip.clone().sub(j.knee).angleTo(j.ankle.clone().sub(j.knee)) * 180 / Math.PI;
 }
+
+const HINGED = [...KEYED, 'groundKnee'] as const;
+
+// Measure the solved rig, including the non-striking leg. Looking down the shin, the projected thigh points
+// toward the kneecap. A reversed knee points away from the toes, and a sideways fold is near 90 degrees.
+function checkHinge(leg: LegPose, move: KickMove, t: number): void {
+  if (!leg.visible) return;
+  const knee = kneeOf(leg.hip, leg.ankle, leg.pole, new THREE.Vector3());
+  const thigh = knee.clone().sub(hipOf(leg.hip, leg.ankle, new THREE.Vector3())).normalize();
+  const shin = leg.ankle.clone().sub(knee).normalize();
+  const flex = THREE.MathUtils.radToDeg(thigh.angleTo(shin));
+  const point = 90 - THREE.MathUtils.radToDeg(leg.toe.angleTo(shin));
+  const front = thigh.projectOnPlane(shin);
+  const twist = THREE.MathUtils.radToDeg(front.angleTo(leg.toe.clone().projectOnPlane(shin)));
+  if (!(flex >= 19 && flex <= 145.01 && twist <= 20.01 && point >= -25.01 && point <= 55.01)) {
+    throw new Error(`${move} at ${t}s: bend ${flex}°, toe twist ${twist}°, toe point ${point}°`);
+  }
+}
+
+describe('the knee hinge', () => {
+  for (const move of HINGED) {
+    it(`${move} keeps the heel behind the knee through misses, hits and late hits at every aim height`, () => {
+      const { duration, impactAt, liveEnd } = timesOf(move);
+      for (const aim of [-0.35, 0, 0.45]) {
+        for (const hit of [-1, impactAt, impactAt + 0.017, (impactAt + liveEnd) / 2, liveEnd]) {
+          for (let ms = 0; ms <= duration * 1000; ms++) {
+            const t = ms / 1000;
+            const out = pose(move, t, hit, aim);
+            checkHinge(out.L, move, t);
+            checkHinge(out.R, move, t);
+          }
+        }
+      }
+    });
+  }
+
+  it('keeps the hinge through a cut from one kick into the next', () => {
+    for (const from of HINGED) {
+      const hit = timesOf(from).impactAt;
+      const was = pose(from, hit + 0.10, hit, -0.35);
+      for (const into of HINGED) {
+        for (let ms = 0; ms <= 90; ms++) {
+          const t = ms / 1000;
+          const next = pose(into, t, -1, 0.45);
+          for (const side of ['L', 'R'] as const) {
+            const leg = next[side];
+            if (!was[side].visible || !leg.visible) continue;
+            const end = leg.ankle.clone();
+            blendHinge(was[side], leg, ms / 90);
+            checkHinge(leg, into, t);
+            if (ms === 0 || ms === 90) expect(leg.ankle.distanceTo(ms === 0 ? was[side].ankle : end)).toBeLessThan(1e-6);
+          }
+        }
+      }
+    }
+  });
+});
 
 describe('the keyed kicks', () => {
   for (const move of KEYED) {
