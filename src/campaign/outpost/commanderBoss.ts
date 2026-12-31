@@ -1371,6 +1371,11 @@ export class CommanderBoss implements ExtraTarget {
     this.syncColliders();
   }
 
+  /** Is this a piece of his own suit? They count as world, so a look out of the cockpit has to pass them. */
+  owns(collider: RAPIER.Collider): boolean {
+    return this.byHandle.has(collider.handle);
+  }
+
   /** Can he see them? A few times a second: it is a ray through the map. On the roof it was never asked. */
   private look(dt: number, foe: BossFoe): void {
     if (!this.setting) return;

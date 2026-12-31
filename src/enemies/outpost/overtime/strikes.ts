@@ -243,12 +243,14 @@ export function isUnderRoof(
   physics: Pick<PhysicsSystem, 'raycast'> | null | undefined,
   pos: { x: number; y: number; z: number },
   ceiling = DEFAULT_CEILING,
+  /** Which colliders may count as a roof. All of them, if left out. */
+  include?: Parameters<PhysicsSystem['raycast']>[4],
 ): boolean {
   if (!physics?.raycast) return false;
   const startY = pos.y + ROOF_PROBE_START_Y;
   const maxDist = Math.max(1.5, ceiling - startY - CEILING_EPS);
   _vA.set(pos.x, startY, pos.z);
-  const hit = physics.raycast(_vA, UP, maxDist, ROOF_SKY_MASK);
+  const hit = include ? physics.raycast(_vA, UP, maxDist, ROOF_SKY_MASK, include) : physics.raycast(_vA, UP, maxDist, ROOF_SKY_MASK);
   return hit !== null;
 }
 

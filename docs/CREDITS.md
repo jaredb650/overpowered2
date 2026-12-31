@@ -864,6 +864,6 @@ effects. It lists every contributing source by file. The shipped files in `publi
 
 ## The Commander's second version (2026-12-27)
 
-His lines in `public/audio/voice` (every `cmd.*` clip but the older `cmd.order.*`, and his side of `intercept.*`) were generated with
+His lines in `public/audio/voice` (every `cmd.*` clip, the orders and last words on 2026-12-30, and his side of `intercept.*`) were generated with
 ElevenLabs text to speech on the owner's account, in the owner's own saved voice. His men's replies and the `radio.marker.*` and
 `radio.jammer.*` calls in `public/audio/chatter` were generated locally with Breeze TTS 2.

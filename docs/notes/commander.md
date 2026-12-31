@@ -91,6 +91,12 @@ on a fake surrender now and then, with the old tell.
 phases, 1.25 times the mission's health. He walks by the soldiers' own routes. Under 22 % he begs. The suit breaks, he is thrown clear and
 curls up on the floor with 1 health; killing him fulfils the contract. Mission 1 gives the same boss its own flat roof (`RoofGround`).
 A mission that stages him (`person.stage`) still gets the old Juggernaut in a cap.
+In Endless Humans he is never a Juggernaut: with no way in he tries again 2 s later. On the floor he is marked COMMANDER, the melee key
+executes him, and his last words wait for the end of the execution.
+
+**The suit is world.** Its plates are `CG.World` colliders round the point he looks from. Until 2026-12-30 both his look for the player and
+his look at the sky stopped at them, so in Endless Humans he only ever called mortars, and on the Office did nothing at all. Any ray from
+inside him has to leave out `exo.owns(collider)`. Proof, on both maps: `tools/scripts/commander-round10.mjs` (`ok` needs every attack).
 
 ## Decisions worth knowing
 
@@ -115,7 +121,7 @@ in 75 s on the Kill House and none on the Office.
 - **`farGate`** falls back on the `ground` spawns of a map with no `gate`, as `Outpost.gates` always did. It also brings in Item 9, the
   swordsmen and the Provost Marshal (`docs/notes/overtime.md`, "Getting about on the Office").
 - **`Commander.roofed`** is the Office. There a shell cannot find anybody under a roof (`open`, the Overtime strikes' `isUnderRoof`): no
-  painting, no danger close, no shells of his own on round 10, and a shell whose scatter would take it indoors lands on the smoke instead.
+  painting, no danger close, shells of his own on round 10 only with him and the player both in the open, and a shell whose scatter would take it indoors lands on the smoke instead.
   Going under a roof while the red line is on you breaks it.  The tube stands in the open within 56 m.
 - **Nothing is fired until a man of the crew is at the tube** (`served`), since on the Office he may be inside, fighting. The Kill
   House still fires while the crew walk to it. That is old, and was left alone.
@@ -129,9 +135,10 @@ Test: `office.test.ts`. In the real game: `tools/scripts/office-mortar.mjs`.
 
 ## Orders on the radio
 
-Section 22: in endless he is always there, directing the men, and they obey. Every 12 to 18 s `RadioOrders` picks the squad doing least, chooses from what the player is doing (still: frag, flash; running: cut-off; holding a prisoner: flank; few men left: rush), and asks `squad.obey`. That prices the drill at nothing and replans. If the plan does not contain the drill he tries his next choice, so **he is never heard ordering something his men cannot do.** The line goes through `commander:bark`, the squad's leader answers on the feed when it starts, and `commander:order` and `commander:obeyed` say so. `{squad}` is a new slot, and `cmd.order.<drill>.<key>` the new lines. A mission writes his words itself, so none of this runs under `MISSION_ID`. Radio silence stops it too. He is also silent while he is in the suit or dead. When his line
+Section 22: in endless he is always there, directing the men, and they obey. Every 16 to 22 s `RadioOrders` picks the squad doing least, chooses from what the player is doing (still: frag, flash; running: cut-off; holding a prisoner: flank; few men left: rush), and asks `squad.obey`. That prices the drill at nothing and replans. If the plan does not contain the drill he tries his next choice, so **he is never heard ordering something his men cannot do.** The line goes through `commander:bark`, the squad's leader answers on the feed when it starts, and `commander:order` and `commander:obeyed` say so. `{squad}` is a new slot, and `cmd.order.<drill>.<key>` the new lines. A mission writes his words itself, so none of this runs under `MISSION_ID`. Radio silence stops it too. He is also silent while he is in the suit or dead. When his line
 before the round was "expect us on your left" (`said.ts` `FEINT`), the first order is a flank round the player's right, so the lie is one he tells
-the player and never one the radio tells. **These orders still use his old words;** the owner has asked for new ones.
+the player and never one the radio tells. The words are the owner's (approved 2026-12-30): two for each drill, each recorded
+for all eight squads, 4 to 7 s long, so he leaves 16 to 22 s between them. "He's not moving" is only said of a player who is not.
 
 ## Outpost Defense: the radio
 
@@ -245,7 +252,6 @@ Measured 2026-12-27, Linux machine: rounds 7 and 10 on the Kill House by a bot a
 ## Known limitations
 
 - **Nobody has played this.** Every number is a guess from bots.
-- **His mid-fight orders and his two last words are in his old words.** The owner wants new orders (2026-12-30).
 - **Blasts that chain lose their cause**, so such a hit is not counted as his.
 
 ## Co-op

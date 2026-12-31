@@ -1,6 +1,7 @@
 # The Commander's new lines (Endless Humans, rounds 1 to 10)
 
-Every approved line below is recorded and in the game, live since 2026-12-27. The words are in `src/enemies/commander/said.ts` and show
+Every approved line below is recorded and in the game, batches 1 to 4 live since 2026-12-27. The words are in
+`src/enemies/commander/said.ts` (batch 5 in `lines.ts` beside it) and show
 on screen as he speaks. New lines still need the owner's approval before anybody records them.
 
 ## Who he is
@@ -227,10 +228,24 @@ wants the player to leave so he can stop filling in forms, and he is terrified o
 - *(running, on a map with no doors to shut)* He won't stand still. Get the cloakers in there. / Cloakers moving.
 - *(air support)* He's calling planes again. Jam his radio. / On it, sir.
 
-## Still in his old words
+**Orders in the middle of a fight** *(each starts with the squad's name)*
+- *(go round)* Stop running at the front of him! That's where the gun is! Go around!
+- *(go round)* Get behind him. And be quiet about it! ...I know I'm shouting!
+- *(grenade, you sit still)* He's not moving. Throw a grenade at him. And pull the pin first this time!
+- *(grenade)* Blow him out of there! And throw it further than last time!
+- *(flashbang)* Flashbang him, then go in. And close YOUR eyes this time!
+- *(flashbang)* Blind him, then shoot him. In that order!
+- *(cut off, you run)* Stop chasing him, you're never going to catch him! Get in front of him!
+- *(cut off, you run)* Get ahead of him and wait. You like standing around, so go stand over there!
+- *(rush)* Everybody in! He can't shoot all of you! ...He can't shoot all of you at once!
+- *(rush)* Charge him! I'm right behind you! ...I'm not, but go!
+- *(pin down)* Keep shooting! I don't care if you hit him, just keep his head down!
+- *(pin down)* Keep him stuck there. If he moves, shoot him. If he doesn't move, shoot him.
 
-- His orders to squads in the middle of a fight (`ORDERS` in `src/enemies/commander/lines.ts`). The owner wants new ones (2026-12-30).
-- His two last words when he dies (`DEAD` in the same file).
+**When he dies**
+- Tell Command... it was the boiler.
+- Somebody... cancel my four o'clock.
+- Don't tell them... about the suit.
 
 ## Rejected, and why
 

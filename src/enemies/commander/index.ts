@@ -845,7 +845,9 @@ export class Commander {
 
   /** Can a shell come down on `at`? Always, on a map with no roofs. */
   open(at: THREE.Vector3): boolean {
-    return !this.roofed || !isUnderRoof(this.w.ctx.physics, at, at.y + SKY_LOOK);
+    // The exosuit's plates are world too, and he is not indoors for standing in it.
+    const exo = this.person?.exo;
+    return !this.roofed || !isUnderRoof(this.w.ctx.physics, at, at.y + SKY_LOOK, exo ? c => !exo.owns(c) : undefined);
   }
 
   /** Is anybody standing where a shell can land? */

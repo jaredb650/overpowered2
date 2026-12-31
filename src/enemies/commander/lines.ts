@@ -109,8 +109,9 @@ const COUNCIL_TOPICS: Partial<Record<SaidTopic, string>> = {
 // -------------------------------------------------------------------------------------------------
 
 const DEAD: Keyed = {
-  form: 'Tell the Council. Somebody should have to read the form.',
-  margaret: 'Margaret. Tell Margaret I left the mortar on.',
+  boiler: 'Tell Command... it was the boiler.',
+  call: 'Somebody... cancel my four o\'clock.',
+  suit: 'Don\'t tell them... about the suit.',
 };
 
 const COUNCIL_FINAL: Keyed = {
@@ -122,32 +123,35 @@ const COUNCIL_FINAL: Keyed = {
 // The radio: heard on the comms feed, by the men, mid-wave
 // -------------------------------------------------------------------------------------------------
 
-/** What he tells a squad to do, mid-fight, on the open channel. The first word is always who it is for. Keyed by drill, so that orders.ts can find them. */
+/**
+ * What he tells a squad to do, mid-fight, on the open channel (the owner's words, approved 2026-12-30). The first word is always who it is
+ * for, and the move has to be plain, because it really comes. A line may only say what is true of any player it can be said about.
+ * Keyed by drill, so that orders.ts can find them.
+ */
 const ORDERS: Readonly<Record<OrderDrill, Keyed>> = {
   flank: {
-    round: '{squad}, flank around him! Hit him from behind!',
-    side: '{squad}, he\'s focused on the front — hit him from the side!',
-    wide: '{squad}, swing wide and come up behind him!',
+    front: '{squad}, stop running at the front of him! That\'s where the gun is! Go around!',
+    quiet: '{squad}, get behind him. And be quiet about it! ...I know I\'m shouting!',
   },
   frag: {
-    move: '{squad}, he\'s dug in — flush him out with grenades!',
-    out: '{squad}, grenades. Get him out of there.',
+    pin: '{squad}, he\'s not moving. Throw a grenade at him. And pull the pin first this time!',
+    further: '{squad}, blow him out of there! And throw it further than last time!',
   },
   flash: {
-    bang: '{squad}, throw a flashbang and rush him!',
-    eyes: '{squad}, flashbang him! Blind him, then light him up!',
+    eyes: '{squad}, flashbang him, then go in. And close YOUR eyes this time!',
+    order: '{squad}, blind him, then shoot him. In that order!',
   },
   cutOff: {
-    ahead: '{squad}, he\'s on the move — get ahead of him and cut him off!',
-    exit: '{squad}, block that exit! Don\'t let him out!',
+    front: '{squad}, stop chasing him, you\'re never going to catch him! Get in front of him!',
+    stand: '{squad}, get ahead of him and wait. You like standing around, so go stand over there!',
   },
   rush: {
-    now: '{squad}, he\'s hurt — push in now, all of you!',
-    close: '{squad}, stop hanging back and rush him!',
+    all: '{squad}, everybody in! He can\'t shoot all of you! ...He can\'t shoot all of you at once!',
+    behind: '{squad}, charge him! I\'m right behind you! ...I\'m not, but go!',
   },
   baseOfFire: {
-    pin: '{squad}, keep him pinned. Nobody lifts a finger off that trigger.',
-    lane: '{squad}, lock down that corridor! Don\'t let him cross!',
+    head: '{squad}, keep shooting! I don\'t care if you hit him, just keep his head down!',
+    stuck: '{squad}, keep him stuck there. If he moves, shoot him. If he doesn\'t move, shoot him.',
   },
 };
 
@@ -443,9 +447,9 @@ export function radioLine(family: string): Line | null {
   return list.length > 0 ? list[Math.floor(Math.random() * list.length)]! : null;
 }
 
-/** One way of telling a squad to do this. */
-export const orderLine = (drill: OrderDrill): Line => {
-  const list = lines(`cmd.order.${drill}.`);
+/** One way of telling a squad to do this. "He's not moving" is only for a player who is not (`still`). */
+export const orderLine = (drill: OrderDrill, still = false): Line => {
+  const list = lines(`cmd.order.${drill}.`).filter(l => still || l.id !== 'cmd.order.frag.pin');
   return list[Math.floor(Math.random() * list.length)]!;
 };
 

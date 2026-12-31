@@ -8,7 +8,7 @@ import { Route, RouteFinder, type NavGrid } from '../outpost/routes';
 import { ADAPTATIONS, FINAL_WAVE, phaseOf, TONE_OF, type AdaptationId, type HabitId } from './adaptations';
 import { CLOAKER_ROUNDS, MOST_TEAMS, pickAdaptation, plansFor, refit, teamsFor } from './director';
 import type { Briefing } from './events';
-import { lineById, LINES, slotsOf, textOnly } from './lines';
+import { lineById, LINES, orderLine, slotsOf, SQUAD_WORDS, textOnly } from './lines';
 import { OVERHEARD, SAID, type OrderKey, type SaidTopic } from './said';
 import { StyleTracker, type RoundReport } from './tracker';
 
@@ -209,6 +209,18 @@ describe('the script', () => {
       expect(clips.has(l.id), l.id).toBe(true);
       expect(existsSync(`public/audio/voice/${l.id}.mp3`), l.id).toBe(true);
     }
+  });
+
+  it('has every mid-fight order recorded once for each squad, and says "he\'s not moving" only of a player who is not', () => {
+    const clips = new Set((manifest as { clips: string[] }).clips);
+    const orders = LINES.filter(l => l.id.startsWith('cmd.order.'));
+    expect(orders).toHaveLength(12);
+    for (const l of orders) for (const squad of SQUAD_WORDS) {
+      expect(clips.has(`${l.id}~${squad}`), `${l.id}~${squad}`).toBe(true);
+      expect(existsSync(`public/audio/voice/${l.id}~${squad}.mp3`), `${l.id}~${squad}`).toBe(true);
+    }
+    for (let i = 0; i < 40; i++) expect(orderLine('frag').id).toBe('cmd.order.frag.further');
+    expect(new Set(Array.from({ length: 40 }, () => orderLine('frag', true).id)).size).toBe(2);
   });
 
   it('keeps the owner\'s own lines word for word', () => {

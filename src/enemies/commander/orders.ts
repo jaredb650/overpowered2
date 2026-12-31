@@ -13,6 +13,8 @@ import { orderLine, type OrderDrill } from './lines';
 
 /** Seconds between orders. He has men to think about, and a box on screen every few seconds is noise. */
 const EVERY: readonly [number, number] = [12, 18];
+/** His own lines run 4 to 7 s, so he leaves more between them. */
+const HIS_EVERY: readonly [number, number] = [16, 22];
 const FIRST_AFTER = 8;
 /** Seconds a squad is held to it, and seconds it has to start before it counts as disobedience. */
 const STANDS_FOR = 12;
@@ -79,7 +81,7 @@ export class RadioOrders {
       this.nextAt = now + 2;
       return;
     }
-    this.nextAt = now + rand(EVERY[0], EVERY[1]);
+    this.nextAt = now + (this.theatre ? rand(EVERY[0], EVERY[1]) : rand(HIS_EVERY[0], HIS_EVERY[1]));
     // Co-op: what he wants of a squad goes by what the player it is fighting is doing (camping, running).
     this.c.focus(o.quarryOf(q));
     try {
@@ -152,7 +154,7 @@ export class RadioOrders {
       this.theatre.order(q.name, drill);
       return;
     }
-    w.ctx.events.emit('commander:bark', { id: orderLine(drill).id, vars: { squad: q.name } });
+    w.ctx.events.emit('commander:bark', { id: orderLine(drill, this.c.o.stillFor >= CAMP_SECONDS).id, vars: { squad: q.name } });
     w.ctx.events.emit('commander:order', { squad: q.name, drill });
   }
 }
