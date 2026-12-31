@@ -1263,7 +1263,27 @@ export interface VehicleRadarTarget {
 }
 
 /** Enemy vehicles, for whatever resolves a hit. A collider that is not a live vehicle's answers false, and the caller carries on as for any wall. */
+/** One weak spot of an armoured machine, for the Sabot's analyser scope. */
+export interface WeakPoint {
+  readonly position: THREE.Vector3;
+  /** Sabot darts there to finish the machine as it is now. */
+  darts: number;
+  label: string;
+}
+
+/** What the analyser reads off a machine under the crosshair. */
+export interface VehicleReading {
+  name: string;
+  health: number;
+  maxHealth: number;
+  armoured: boolean;
+}
+
 export interface VehicleTargets {
+  /** Fills `out` with the weak points of every live armoured machine, and returns how many. */
+  weakPoints?(out: WeakPoint[]): number;
+  /** The live machine `collider` belongs to, or null. */
+  reading?(collider: RAPIER.Collider | null): VehicleReading | null;
   /** Anything with no blast behind it. */
   shot(collider: RAPIER.Collider | null, point: THREE.Vector3, amount: number, source: string, quiet?: boolean): boolean;
   /** A rocket or a shell landing on it. Its blast then comes through `blast` like anyone else's. */

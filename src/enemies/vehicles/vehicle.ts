@@ -171,6 +171,17 @@ export abstract class Vehicle {
     return null;
   }
 
+  /** Where one of its weak points is in the world now, the turret's turned with it. */
+  weakCentre(z: WeakZone, out: THREE.Vector3): THREE.Vector3 {
+    const at = z.at ?? this.parts.find(p => p.def.id === z.part)?.def.at ?? [0, this.def.roof / 2, 0];
+    out.set(at[0], at[1], at[2]);
+    if (z.about) {
+      _pivot.set(z.about[0], z.about[1], z.about[2]);
+      out.sub(_pivot).applyAxisAngle(_up, this.turretYaw).add(_pivot);
+    }
+    return out.applyQuaternion(this.quaternion).add(this.position);
+  }
+
   /** Metres from a point to the nearest part of the vehicle, and which part that is. */
   nearest(point: THREE.Vector3, out: { distance: number; part: PartState | null }): void {
     _inverse.copy(this.quaternion).invert();

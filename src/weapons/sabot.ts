@@ -1,41 +1,36 @@
 /**
- * The Sabot's own rules, as numbers and pure functions (the shots themselves are weapons/sabotFire.ts, the mods' rows weapons/mods.ts):
+ * The Sabot's own rules, as numbers and pure functions (what they do in the world is weapons/sabotFire.ts and weapons/seeker.ts, the
+ * mods' rows weapons/mods.ts). It is a sharpshooter's needle (owner, 2026-12-31): "super precise, super penetrating, not destroying, not
+ * exploding". Whatever is added here goes through things; it does not push, knock down or break.
  *
- * - The steering fins (`sabotFins`, `WeaponDef.fins`): out of the back of the first man it goes through, the dart turns for the next one
- *   it can see ahead of it, and the next.
- * - The accelerator (`sabotCoil`, `WeaponDef.wake`): the dart leaves fast enough that the air beside its path puts men on their backs.
+ * - The seeker fins (`sabotFins`, `WeaponDef.fins`): past the man you hit, the dart bends for the heads close by him, one after another.
  * - The two-way trigger (`sabotBinary`, `WeaponDef.release`): a dart on the pull and a dart on letting go.
- * - The wall reader (`sabotReader`, `WeaponDef.reader`): the men a dart would reach through whatever stands in front of them, lit.
+ * - The wall reader (`sabotReader`, `WeaponDef.reader`): the men a dart would reach, lit, through a wall or not.
  * - The pyrophoric load (`sabotPyro`): `AMMO.pyro` in data.ts.
  */
 import type { BraceSpec } from './auger';
 
-/** How a dart steers after it has gone through a man. */
+/** What a seeking dart can do. It corrects its line for men standing together; it does not hunt the room. */
 export interface FinsSpec {
-  /** Men it turns for after the first. */
+  /** Heads it bends to after the man it was aimed at. */
   readonly turns: number;
-  /** Metres it looks for the next one. */
-  readonly range: number;
-  /** The least the way to him may agree with the way it flies, as a cosine: it bends, it does not come back. */
-  readonly ahead: number;
+  /** Metres from one head to the next, at the most. */
+  readonly gap: number;
+  /** How far off the line of the shot a head may be: this many metres, or this share of its distance from the shooter. */
+  readonly off: number;
+  readonly cone: number;
+  /** The sharpest turn it can make, as a cosine. */
+  readonly bend: number;
   /** Share of its damage it keeps past each. */
   readonly keep: number;
 }
 
-/** The torn air beside a dart's path. */
-export interface DartWake {
-  /** Metres (from the path) it reaches a man, and nearer than which the dart itself met him. */
-  readonly radius: number;
-  readonly struck: number;
-  /** m/s it throws him down at, and the seconds a man it cannot put down is dazed. */
-  readonly speed: number;
-  readonly daze: number;
-}
-
-export const SABOT_FINS: FinsSpec = { turns: 4, range: 34, ahead: -0.17, keep: 0.92 };
-export const SABOT_WAKE: DartWake = { radius: 1.9, struck: 0.4, speed: 5.2, daze: 1 };
-/** The accelerator on the gun's numbers: harder, deeper, slower. */
-export const SABOT_COIL = { damage: 800, penetration: 8, interval: 1.35, kick: 1.25 } as const;
+/** Three more heads, each within an arm's length or two of the last, inside about four degrees of the shot, and a third weaker each time. */
+export const SABOT_FINS: FinsSpec = { turns: 3, gap: 2.4, off: 1, cone: 0.07, bend: 0.2, keep: 0.7 };
+/** The accelerator on the gun's numbers: harder, much deeper, a body next to nothing, slower. */
+export const SABOT_COIL = { damage: 900, penetration: 12, bodyCost: 0.05, interval: 1.35 } as const;
+/** The analyser's powers, the first the one it comes up at; the wheel steps through them. */
+export const SABOT_ZOOMS = [12, 24, 40] as const;
 /** Seconds from the pull's dart to the soonest the one for letting go may leave. */
 export const SABOT_RELEASE = 0.11;
 /** The nine-dart clip's reload against the five's. */
@@ -47,20 +42,11 @@ export const SABOT_BRACE_RATE = 0.6;
 /** The reader looks this far, at men within this cosine of the crosshair, this often. */
 export const SABOT_READER = { range: 140, view: 0.93, every: 0.1, most: 24 } as const;
 
-/** How well a man suits a turning dart: near and ahead is best. Below zero he is out of its reach. */
-export function finScore(spec: FinsSpec, distance: number, ahead: number): number {
-  if (distance > spec.range || ahead < spec.ahead) return -1;
-  return (0.5 + 0.5 * (ahead * 0.5 + 0.5)) * (1.1 - distance / spec.range);
-}
-
-/** Where a point is beside a path: `t` along it (0 to 1 is beside it) and the distance off it. */
-export function besidePath(
-  fx: number, fy: number, fz: number, tx: number, ty: number, tz: number, x: number, y: number, z: number, out: { t: number; d: number },
-): { t: number; d: number } {
-  const vx = tx - fx, vy = ty - fy, vz = tz - fz;
-  const l2 = vx * vx + vy * vy + vz * vz;
-  out.t = l2 > 1e-9 ? ((x - fx) * vx + (y - fy) * vy + (z - fz) * vz) / l2 : -1;
-  const k = Math.min(1, Math.max(0, out.t));
-  out.d = Math.hypot(x - fx - vx * k, y - fy - vy * k, z - fz - vz * k);
-  return out;
+/**
+ * Whether a dart at one head can bend to another: `gap` metres on, `bend` the cosine of the turn, `off` metres off the line of the shot at
+ * `out` metres from the shooter. Returns how well it suits, best near and straight on, or -1.
+ */
+export function finScore(spec: FinsSpec, gap: number, bend: number, off: number, out: number): number {
+  if (gap > spec.gap || bend < spec.bend || off > Math.max(spec.off, out * spec.cone)) return -1;
+  return (0.6 + 0.4 * bend) * (1.15 - gap / spec.gap);
 }

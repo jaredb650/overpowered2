@@ -29,8 +29,9 @@ export const TIP = -1.0100;
 export const BRAKE_LEN = 0.1160;
 export const BIG_BRAKE_LEN = 0.1720;
 export const CAN_LEN = 0.2900;
-/** How far the whole barrel runs back into the shroud on a shot. */
-export const BARREL_RUN = 0.0420;
+/** How far the whole barrel runs back into the shroud on a shot; with the accelerator's stages on it, only as far as they clear the nose. */
+export const BARREL_RUN = 0.1850;
+export const COIL_RUN = 0.1120;
 /** The bolt's run in its window, and the window. */
 export const BOLT_RUN = 0.0880;
 export const BOLT = { y: 0.0555, z0: -0.0180, z1: 0.1420 } as const;

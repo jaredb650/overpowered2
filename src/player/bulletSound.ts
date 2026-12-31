@@ -73,6 +73,20 @@ export class BulletSound {
     this.play('bullet_whizz', 0.32, 0.54 * this.airPitch, { duration: 0.48 });
   }
 
+  /** Riding a seeking dart: thin fast air under it the whole way, and each head as it goes. */
+  ride(): void {
+    this.start();
+    this.last = Infinity;
+    this.air?.setPitch(1.25, 0.1);
+    this.air?.setVolume(0.24, 0.1);
+  }
+
+  pop(n: number): void {
+    const { variant, pitch } = this.fracture.peek();
+    if (this.play('cam_fracture', 1, pitch, { variant })) this.fracture.played();
+    this.play('bullet_flyby', 0.3, 1.1 + 0.08 * n, { variant: n % 3 });
+  }
+
   advance(seconds: number, cut: number, contact: number, hit?: Strike, mixedPlate = false): void {
     const prev = this.last;
     if (!(seconds > prev)) return;

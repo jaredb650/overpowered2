@@ -19,7 +19,7 @@ import type { RumbleSpec } from './rumble';
 import type { SearSpec } from './sprig';
 import { RELOAD, SOUND_PEAK, emptyRackCues, pumpCues } from './mattock';
 import { AUGER, type BraceSpec, type SpallSpec } from './auger';
-import type { DartWake, FinsSpec } from './sabot';
+import type { FinsSpec } from './sabot';
 
 /** `paint` is the Quiver's: hold to mark targets, let go to fire the salvo at them. Its numbers are `TUNING.quiver`. */
 /** Light: stopped, wears the plate a little. Medium: stopped, breaks the plate. Heavy: wears it hard, and half gets through. */
@@ -339,12 +339,12 @@ export interface WeaponDef {
   brace?: BraceSpec;
   /** The dart steers for the next man out of the back of the last (the Sabot's `sabotFins`, weapons/sabot.ts). */
   fins?: FinsSpec;
-  /** Men beside the round's path are thrown down (the Sabot's `sabotCoil`, weapons/sabotFire.ts `dartWake`). */
-  wake?: DartWake;
   /** A semi gun that fires again when the trigger is let go, this many seconds after the pull's round at the soonest (`sabotBinary`). */
   release?: number;
   /** Its scope lights the men a round would reach through cover (`sabotReader`, weapons/sabotFire.ts `WallReader`). */
   reader?: boolean;
+  /** The powers its scope steps through on the wheel, the one it comes up at first (`sabotLong`). */
+  zooms?: readonly number[];
   /** The Mattock's slug rules (weapons/mattock.ts `SLUG`): the pressure wave, the bowling, the push back. */
   slug?: boolean;
   /**
@@ -795,7 +795,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   sabot: {
     ...BASE, id: 'sabot', name: 'SABOT', slot: 4, mode: 'semi',
     magSize: 5, reserve: 30, maxReserve: 60, reloadTime: 1.45, drawTime: 0.3,
-    interval: 0.45, damage: 600, severMult: 6, force: 140, headshotMult: 2,
+    interval: 0.45, damage: 600, severMult: 2.5, force: 60, headshotMult: 2.5,
     penetration: 5, bodyCost: 0.12, armorPiercing: true,
     muzzle: 'dart', muzzlePattern: 'sabotStd', tracer: 'dart', casing: 'necked',
     sounds: [{ id: 'sabot_shot', pitchJitter: 0.02 }],
@@ -804,8 +804,11 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     reloadFoley: [[0.084, 'sabot_gate_open'], [0.115, 'sabot_clip_out'], [0.5, 'sabot_clip_in'], [0.671, 'sabot_gate_close'], [0.7, 'sabot_bolt_back'], [0.779, 'sabot_bolt_forward']],
     lastSound: { id: 'sabot_bolt_lock', delay: 0.045 },
     tacticalReload: { scale: 0.72, foley: [[0.098, 'sabot_gate_open'], [0.13, 'sabot_clip_out'], [0.638, 'sabot_clip_in'], [0.848, 'sabot_gate_close']] },
-    drawSound: 'weapon_draw_heavy', scope: true, scopeFov: 16.5,
-    recoil: 1.15, kick: 0.044, shake: 0.052, fovPunch: 4.4, killStop: HEAVY_KILL_STOP, impactScale: 2.2,
+    // A sharpshooter's needle, not a cannon (owner, 2026-12-31): the barrel takes the blow, so the sights are back before the bolt is home,
+    // and what it leaves is a hole. Eight power: tan(90 / 2) / tan(scopeFov / 2).
+    action: { cycle: 'sabot_action', interval: 0.45, settle: 'sabot_settle', after: 0.2 },
+    drawSound: 'weapon_draw_heavy', scope: true, scopeFov: 2 * Math.atan(1 / 8) * 180 / Math.PI,
+    recoil: 0.9, kick: 0.017, shake: 0.012, fovPunch: 1.4, killStop: HEAVY_KILL_STOP, impactScale: 1,
   },
   awl: {
     ...BASE, id: 'awl', name: 'AWL', slot: 4, base: 'sabot', mode: 'semi',
