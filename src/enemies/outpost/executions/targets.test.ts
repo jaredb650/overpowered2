@@ -168,7 +168,7 @@ describe('who can be executed (A4, spec section 2)', () => {
     const excluded = ['boneSpear', 'spearHand', 'handshake', 'pullStart', 'takedownStab', 'takedownBack', 'takedownSlit'];
     for (const id of excluded) expect(bruteAllowed.has(id)).toBe(false);
     expect(bruteAllowed.has('takedownBrute')).toBe(true);
-    expect(bruteAllowed.size).toBe(SCENES.filter(x => !x.grip).length - excluded.length);
+    expect(bruteAllowed.size).toBe(SCENES.filter(x => !x.grip && !x.haul).length - excluded.length);
     // Brute back-facing pool is strictly takedownBrute (even with katana in hand).
     expect(allowedScenes(SCENES, base({ type: 'brute', body: 'back', state: 'takedown', weapon: 'sword' })).map(s => s.id)).toEqual(['takedownBrute']);
     // Trooper keeps boneSpear + standard takedowns and never gets takedownBrute.

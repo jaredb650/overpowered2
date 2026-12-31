@@ -99,9 +99,31 @@ export function barrel(m: Mesher): void {
     m.part('brakeBig', [0, 0, 0], () => arrowhead(m, TIP + 0.0060, 3, 0.0540, 0.0450, BIG_BRAKE_LEN));
     m.part('can', [0, 0, 0], () => can(m));
     m.part('coils', [0, 0, 0], () => coils(m));
+    m.at([0, -BORE, 0], null, () => saddle(m));
   });
   // The spring round it, in the shroud: squeezed as the barrel comes back.
   m.part('spring', [0, BORE, UPPER_FRONT], () => m.at([0, 0, -0.1600], null, () => coil(m, 0.0164, 0.0013, 0.3000, 15, STEEL_RAW)));
+}
+
+/** Where the saddle sits with the barrel home. */
+const SADDLE_Z = -0.5260;
+
+/**
+ * The barrel's saddle: a bright steel hood over the shroud's nose, fixed to the barrel through the deck. Seen from behind the gun the
+ * barrel's own run is all depth; this is what the shooter sees fly at him and back.
+ */
+function saddle(m: Mesher): void {
+  const w = SHROUD_HALF + 0.0050, foot = HIGH - 0.0120, brow = HIGH + 0.0020, top = HIGH + 0.0176;
+  const hood = poly([
+    [w, foot, 0.001], [w, brow, 0.004], [0.0126, top, 0.004], [-0.0126, top, 0.004], [-w, brow, 0.004], [-w, foot, 0.001],
+    [-w + 0.0028, foot], [-w + 0.0028, brow - 0.0010, 0.002], [-0.0116, top - 0.0030, 0.002], [0.0116, top - 0.0030, 0.002], [w - 0.0028, brow - 0.0010, 0.002], [w - 0.0028, foot],
+  ], 0.0006, 4);
+  m.use(STEEL_RAW);
+  m.at([0, 0, SADDLE_Z], null, () => m.front(hood, 0.0460, { bevel: 0.0010, smooth: 40 }));
+  // Four cuts across its back, and the two pins that hold it to the barrel.
+  m.use(OXIDE_DEEP);
+  for (let i = 0; i < 4; i++) m.at([0, top + 0.0001, SADDLE_Z - 0.0135 + i * 0.0090], null, () => m.box(0.0200, 0.0012, 0.0034, 0.0004));
+  m.mirror(() => { for (const s of [-1, 1]) hexX(m, w, HIGH - 0.0060, SADDLE_Z + s * 0.0130, 1, 0.0026); });
 }
 
 /** The suppressor: long, flat-sided, a scorched steel nose and a worn cloth wrap held by two bands. */
@@ -126,7 +148,7 @@ function can(m: Mesher): void {
 }
 
 /** Where each accelerator stage sits on the barrel, breech to muzzle. */
-export const STAGES = [-0.6740, -0.7540, -0.8340] as const;
+export const STAGES = [-0.7240, -0.7960, -0.8680] as const;
 
 /** The accelerator: three wound stages round the bare barrel, tied by rails, a capacitor each and one heavy cable home. */
 function coils(m: Mesher): void {
@@ -148,8 +170,8 @@ function coils(m: Mesher): void {
     });
   }));
   m.use(OXIDE);
-  m.mirror(() => m.at([0.0240, 0.0240, (STAGES[0] + STAGES[2]) / 2], [0, 0, Math.PI / 4], () => m.box(0.0080, 0.0050, 0.2060, 0.0014)));
-  m.at([0, -0.0300, (STAGES[0] + STAGES[2]) / 2], null, () => m.box(0.0100, 0.0060, 0.2060, 0.0012));
+  m.mirror(() => m.at([0.0240, 0.0240, (STAGES[0] + STAGES[2]) / 2], [0, 0, Math.PI / 4], () => m.box(0.0080, 0.0050, 0.1900, 0.0014)));
+  m.at([0, -0.0300, (STAGES[0] + STAGES[2]) / 2], null, () => m.box(0.0100, 0.0060, 0.1900, 0.0012));
   m.use(POLY);
   const cable: V3[] = [[-0.0120, -0.0360, STAGES[0] + 0.0220], [-0.0170, -0.0380, STAGES[0] + 0.0440], [-0.0150, -0.0330, SHROUD_FRONT - 0.0100], [-0.0110, -0.0290, SHROUD_FRONT + 0.0200]];
   m.tube(cable, 0.0040, { seg: 10 });

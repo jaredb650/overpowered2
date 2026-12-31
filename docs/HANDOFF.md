@@ -5,7 +5,7 @@ Update this file when the state below changes.
 
 ## Live vs local
 
-- **The satchel's charges (2026-12-31): built on branch `satchel-mods`, not pushed, not played by the owner.** Satchels are counted again and are light on
+- **The satchel's charges (2026-12-31): pushed on the 31st, not yet played by the owner.** Satchels are counted again and are light on
   buildings; six mods turn the pack into a demolition charge, a mine, a claymore, a shaped charge, an anti-tank mine or an IED rung by flip phone.
   `docs/notes/weapons.md`, "The satchel's charges".
 - **Gore 13, solid flesh (2026-12-30): pushed on the 30th; the owner has approved the look ("this is beautiful") from films.** Skin, fat, muscle and clothes have real

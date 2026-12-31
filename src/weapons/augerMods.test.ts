@@ -25,10 +25,12 @@ describe('the AUGER mods', () => {
     expect(MOD_ORDER.filter(id => MODS[id].weapon === 'auger')).toEqual(AUGER_MODS);
   });
 
-  it('Telescopic sight: a 4x optic in place of the irons, a little slower up', () => {
+  it('Telescopic sight: a 6x scope with a full picture in place of the reflector', () => {
     const d = fit('augerScope');
     expect(MODS.augerScope.slot).toBe('sight');
-    expect(d.ads).toEqual({ zoom: 0.69, time: 0.34 });
+    expect(d.ads).toBeUndefined();
+    expect(d.scope).toBe(true);
+    expect(1 / Math.tan(d.scopeFov! * Math.PI / 360)).toBeCloseTo(6, 6);
     expect(row.ads).toEqual({ zoom: 0.36, time: 0.36 });
     expect(d.spread).toBe(0);
   });

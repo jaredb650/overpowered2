@@ -25,7 +25,7 @@ import * as THREE from 'three';
 import { FoursPlayback } from './fours/playback';
 import { moveToPose } from '../../movement';
 import { landingEye, landingPitch, landingPoint, lean } from './air';
-import { CG, type AudioPlayHandle, type CharacterInstance, type CorpseHit, type DamageInfo, type HeadSplit, type RayHit, type SlashKind } from '../../../core/contracts';
+import { CG, type AudioPlayHandle, type CharacterInstance, type CorpseHit, type DamageInfo, type HeadSplit, type PlayerMoveState, type RayHit, type SlashKind } from '../../../core/contracts';
 import type { GoreRegion } from '../../../characters/rig';
 import type { AirLanding, EnemyInstance, InstinctExec, InstinctHudMarker, InstinctHudState, KillEvent } from '../../../core/gameplay';
 import { DevFlags } from '../../../core/devflags';
@@ -54,7 +54,7 @@ import {
 import { InstinctVisuals } from './instinctVisuals';
 import { CREATURE_FIT, standIn, type ExecHost } from './creatures';
 import { allowedScenes, bodyOffered, isGrounded, pickScene } from './pick';
-import { StepMemo, carryPath, findRearSpot, findSpot, kickLane, legAt, pathHeight, playerBlocked, diveClear, roomBehind, roomClear, stepPoint, type Placement } from './place';
+import { StepMemo, carryPath, findHaulSpot, findRearSpot, findSpot, kickLane, legAt, pathHeight, playerBlocked, diveClear, roomBehind, roomClear, stepPoint, type Placement } from './place';
 import { HIST_STRIDE, cutMetrics, fastRun, tipOf, writeRow } from './cutMetrics';
 import { bearing, fromApproach, strokeYaw } from './approach';
 import { scenesInPlay } from './registry';
@@ -83,6 +83,12 @@ const LOOK_RANGE = 4.5;
 const GRACE = 0.5;
 /** The gun's holster takes this long: the arms' camera follows the world's from here (no arm of the gun is left on screen). */
 const HOLSTERED = 0.18;
+/** The same for a man reeled in on the hook, who is there almost at once. */
+const HAUL_HANDS = 0.09;
+/** How far in front of the player he ends up, metres (scenes/gaff.ts moves his body from there). */
+const HAUL_DIST = 0.62;
+/** What the player may be doing as he arrives. In the air only just off the floor (`findHaulSpot`). */
+const HAUL_FROM: ReadonlySet<PlayerMoveState> = new Set<PlayerMoveState>(['ground', 'crouch', 'slide', 'dash', 'air', 'roll']);
 /** The world camera eases back to its own field of view over this long from `drawAt`. */
 const FOV_BACK = 0.2;
 /**
@@ -1486,6 +1492,33 @@ export class Executions {
     return true;
   }
 
+  /** The record a scene reads for this body: the soldier, or a creature's stand-in. Null for anything that has none. */
+  standing(e: Enemy): Soldier | null {
+    return soldierOf(e) ?? (this.o.scenesFor ? standIn(e) : null);
+  }
+
+  /** The Gaff's hook may reel this man in to a scene of its own (enemies/hook.ts asks as it bites). */
+  mayHaul(e: Enemy): boolean {
+    const s = this.standing(e);
+    return !!s && s.executing === null && s.fake !== 'pinned' && !e.char.severed.has('head') && this.scenesOf(s).some(sc => sc.haul);
+  }
+
+  /**
+   * He arrives on the hook: a scene takes him from here, at the speed he has. False while the player cannot (in the air, on a
+   * wall, in a scene) or there is no room: he is held on the line and asked for again.
+   */
+  beginHaul(e: Enemy, hookInTrunk: boolean): boolean {
+    const { player, physics, weapons } = this.w.ctx;
+    const s = this.standing(e);
+    if (!s || this.run || !this.allowed() || !player.alive || player.parked || weapons.grenadeCooking === true || !HAUL_FROM.has(player.state)) return false;
+    if (!findHaulSpot(physics, e.position, player.position, HAUL_DIST, _placement)) return false;
+    const facts: PickFacts = { ...this.pickFacts(s, 'hurt'), approachAngle: 0, hauled: true, hookInTrunk };
+    const scene = pickScene(allowedScenes(this.scenesOf(s), facts, this.allowedBuf), facts, this.recent, this.force ?? EXEC_LAB.force);
+    if (!scene) return false;
+    this.start(s, 'hurt', scene, _placement);
+    return true;
+  }
+
   private start(s: Soldier, state: ExecState, scene: ExecScene, at: Placement, landing?: AirLanding): void {
     const { ctx } = this.w;
     const e = s.e as Enemy;
@@ -1574,6 +1607,8 @@ export class Executions {
     // Aerial hands take over on frame zero. The usual lowering animation would leave
     // the equipped model hanging in view after both hands have left it.
     if (scene.air) ctx.viewmodel.holster(0);
+    // A man on the hook is there in a fifth of a second: the hands are out to meet him.
+    if (scene.haul) ctx.viewmodel.holster(HAUL_HANDS);
     ctx.viewmodel.execHands?.own(true);
     // After `own`, which resets the katana to steel: choose active sword prop and apply energy blade when fitted.
     const mh = ctx.viewmodel.execHands as MaybeHands | undefined;
@@ -1665,7 +1700,8 @@ export class Executions {
             yaw = (f.yaw ?? 0) * w0;
           }
         }
-        _b.lerpVectors(run.vFrom, run.vAt, k);
+        // On the hook he comes in at the reel's speed and is stopped by the player, not eased off from rest.
+        _b.lerpVectors(run.vFrom, run.vAt, sc.haul ? 1 - (1 - clamp(t / glide)) ** 1.6 : k);
         const pullYaw = run.vYaw + (sc.approach?.angle ?? 0);
         _a.set(Math.sin(pullYaw), 0, Math.cos(pullYaw));
         _b.addScaledVector(_a, Math.max(pull, -run.backRoom));
@@ -2373,7 +2409,7 @@ export class Executions {
       cam.updateProjectionMatrix();
     }
     // A `sheathed` scene has the sword in the hands from the tap: its arms' camera goes over with the glide.
-    const handsActive = (sc.air || sc.sheathed === true || t >= HOLSTERED) && t < sc.drawAt;
+    const handsActive = (sc.air || sc.sheathed === true || t >= (sc.haul ? HAUL_HANDS : HOLSTERED)) && t < sc.drawAt;
     const armsFov = !handsActive ? armsFovNow(view, run.viewFov0) : sc.sheathed ? run.viewFov0 + (cam.fov - run.viewFov0) * wIn : cam.fov;
     if (Math.abs(view.fov - armsFov) > 1e-4) {
       view.fov = armsFov;
@@ -2387,6 +2423,7 @@ export class Executions {
     }
     // Inside a `turns` window a palm on the pommel slides round it (`ExecHands.slideOnEnds`); everywhere else it is rigid.
     (hands as unknown as MaybeHands).slideOnEnds?.(inWindows(sc.turns, t));
+    sc.hooks?.pose?.(run.api, t);
     this.handTargets(run, hands);
     sc.hooks?.frame?.(run.api, t, this.w.ctx.time.playerDt);
     // A hand on the prop's other grip goes there now: the prop's own hand is placed (its keys, then the hook).

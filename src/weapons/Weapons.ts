@@ -30,7 +30,8 @@ import { Handling, holdSpeed, inMove } from './handling';
 import { MattockFire } from './mattockFire';
 import { augerPush, augerWave } from './augerFire';
 import { AUGER, braceStep, standsStill } from './auger';
-import { WallReader, dartWake, type ReaderView } from './sabotFire';
+import { Analyser, SeekPreview, WallReader, type AnalyserView, type ReaderView } from './sabotFire';
+import type { Route } from './seeker';
 import { backblast, fillShot } from './shot';
 import { extraDamage, severPower } from '../progression/implants';
 import { Raufoss } from './raufoss';
@@ -247,6 +248,10 @@ export class Weapons implements WeaponSystem, Guard {
   private scopeShown = false;
   /** The Sabot's wall reader (sabotFire.ts), and the dart its two-way trigger owes for letting go: seconds since the pull's, -1 for none. */
   private readonly wallReader: WallReader;
+  /** Its analyser (`sabotLong`) with the wheel's power step, and where its seeking dart would go. */
+  private readonly analyserEye: Analyser;
+  private readonly seekPreview: SeekPreview;
+  private zoomStep = 0;
   private releaseT = -1;
 
   /** Aim down sights. Settings write the first two: right click toggles it unless `aimHold`, and the mouse share while aimed. */
@@ -453,6 +458,8 @@ export class Weapons implements WeaponSystem, Guard {
     });
     this.bellows = new Bellows(ctx);
     this.wallReader = new WallReader(ctx);
+    this.analyserEye = new Analyser(ctx);
+    this.seekPreview = new SeekPreview(ctx, (e, out) => this.combat.headOf(e, out));
     this.harpoon = new Harpoon(ctx);
     // The Lance's trigger, its beams and its bursts are lance.ts. This is all it needs of the arsenal.
     this.lance = new Lance(ctx, {
@@ -638,6 +645,16 @@ export class Weapons implements WeaponSystem, Guard {
   /** What the wall reader says about the crosshair, while its glass is up. */
   get reader(): ReaderView {
     return this.wallReader.view;
+  }
+
+  /** What the analyser reads down the line of the shot, while its glass is up. */
+  get analysis(): AnalyserView {
+    return this.analyserEye.view;
+  }
+
+  /** Where a seeking dart would go from here, `count` 0 when there is nothing to show. */
+  get seekLine(): Route {
+    return this.seekPreview.route;
   }
 
   /** 0 as a shot leaves, 1 when the gun can fire again: a reticle that closes as the bolt goes home. */
@@ -900,10 +917,10 @@ export class Weapons implements WeaponSystem, Guard {
       return planted > 0 && def.charge !== 'ied' ? `RMB DETONATE · ${planted}` : def.charge ? CHARGE_LABEL[def.charge] : 'TOSS';
     }
     if (this.current === 'gaff') {
-      const aim = this.ctx.input.labelFor?.('aim') || 'RMB';
-      if (!this.harpoon.ropeOut) return `${aim} GRAPPLE`;
+      const r = this.ctx.input.labelFor?.('reload') || 'R';
+      if (!this.harpoon.ropeOut) return this.gaffHook ? 'GRAPPLE HOOK' : `SPEAR · HOLD ${r} HOOK`;
       const fire = this.ctx.input.labelFor?.('fire') || 'LMB';
-      return `${this.harpoon.reeling ? 'REELING' : aim + ' REEL'} · ${fire} CUT`;
+      return `${this.harpoon.reeling ? 'REELING' : `HOLD ${fire} REEL`} · ${r} CUT`;
     }
     if (this.current === 'rocket') {
       let label = def.wp ? 'WP'
@@ -1069,7 +1086,18 @@ export class Weapons implements WeaponSystem, Guard {
     o.pitch = on ? 1.25 : 0.9;
     o.pitchJitter = 0;
     c.audio.play('reload_bolt', o);
-    c.hud.callout?.(on ? label : id === 'mgl' ? 'HE' : 'STANDARD');
+    c.hud.callout?.(on ? label : id === 'mgl' ? 'HE' : id === 'gaff' ? 'SPEAR GUN' : 'STANDARD');
+  }
+
+  /** The Gaff's grapple hook is loaded, not its spear. */
+  get gaffHook(): boolean {
+    return this.altLoaded.has('gaff');
+  }
+
+  /** Missions that hand out the Gaff to climb with start it on the hook. */
+  setGaffHook(on: boolean): void {
+    if (on) this.altLoaded.add('gaff');
+    else this.altLoaded.delete('gaff');
   }
 
   /** The Quiver's marks while it is in hand, the Judge's locks, or the Autoraffica's painted heads. */
@@ -1533,15 +1561,20 @@ export class Weapons implements WeaponSystem, Guard {
     const wasRopeOut = h.ropeOut;
     const active = this.current === 'gaff' && c.player.alive !== false && !this.holstered && !this.reloading
       && this.drawLeft <= 0 && this.occupied <= 0;
-    const cutTapped = wasRopeOut && (!active || c.input.pressed('fire') || c.input.pressed('reload'));
-    const reelHeld = active && c.input.isDown('aim');
+    const cutTapped = wasRopeOut && (!active || c.input.pressed('reload'));
+    const reelHeld = active && c.input.isDown('fire');
+    // That press was the cut: held on, it does not also switch to the spear.
+    if (cutTapped) this.rHeld = -1;
     const muzzle = this.current === 'gaff' ? this.muzzle(false) : this.muzzleAt;
     h.update(dt, reelHeld, cutTapped, muzzle, c.player.eye, c.player.forward);
     if (this.current === 'gaff') {
       c.viewmodel.setCharge(h.reeling ? 1 : 0);
       if (wasRopeOut && !h.ropeOut) {
         const s = this.slots.gaff;
-        if (s.ammo.mag === 0) {
+        // The hook came home on its cable: it is not spent.
+        if (h.recovered) s.ammo.reserve = Math.min(s.ammo.maxReserve, s.ammo.reserve + 1);
+        // An execution took the hands: the reload waits for the draw (`setHolstered`).
+        if (s.ammo.mag === 0 && !this.holstered) {
           if (s.ammo.reserve > 0) this.startReload();
           else if (!this.modifiers.bottomlessMag) this.wentDry();
         }
@@ -1659,6 +1692,8 @@ export class Weapons implements WeaponSystem, Guard {
     if (this._allowedSlot === null && !this.kneeFlurry.active) this.updateGrenade(dt);
     this.updateZoom();
     this.wallReader.update(this.scopeShown && this.held.def.reader === true, this.held.def, c.time.realDt);
+    this.analyserEye.update(this.scopeShown && this.held.def.zooms !== undefined, this.held.def, this.modifiers.damage, c.time.realDt);
+    this.seekPreview.update(this.held.def.fins !== undefined && !this.reloading && (this.scopeShown || this.aim > 0.6), this.held.def, c.time.realDt);
     this.updateLaser();
     this.updateDrySwap(dt);
 
@@ -1878,7 +1913,12 @@ export class Weapons implements WeaponSystem, Guard {
       }
     }
     // While the Bellows carries something the wheel is its reach, not the next gun.
-    if (!this.bellows.holding) {
+    const powers = this.zoomed ? this.held.def.zooms : undefined;
+    if (powers) {
+      // Up at the eye, the wheel is the scope's power: away from you is closer.
+      const step = (input.pressed('weaponPrev') ? 1 : 0) - (input.pressed('weaponNext') ? 1 : 0);
+      if (step !== 0) this.stepZoom(powers, step);
+    } else if (!this.bellows.holding) {
       if (input.pressed('weaponNext')) this.cycle(1);
       if (input.pressed('weaponPrev')) this.cycle(-1);
     }
@@ -2702,9 +2742,9 @@ export class Weapons implements WeaponSystem, Guard {
       this.pressBuffer = 0;
       return;
     }
-    // Right click on a double gun pulls both triggers; on the Gaff it launches the tethered harpoon and reels while held.
+    // Right click on a double gun pulls both triggers. The Gaff's hook goes out on its cable, and holding fire reels it.
     const both = s.def.altBoth !== undefined && this.ctx.input.pressed('aim');
-    const grapple = s.def.harpoon === true && this.ctx.input.pressed('aim');
+    const grapple = s.def.harpoon === true && this.gaffHook;
     if (this.boltPending === s.def.id) {
       this.pressBuffer = 0;
       return;
@@ -2722,7 +2762,7 @@ export class Weapons implements WeaponSystem, Guard {
         return;
       }
     }
-    if ((this.pressBuffer <= 0 && !both && !grapple) || s.cooldown > 0) return;
+    if ((this.pressBuffer <= 0 && !both) || s.cooldown > 0) return;
     if (!this.canShoot(s)) {
       if (both || grapple) {
         if (!this.startReload()) this.wentDry();
@@ -3251,7 +3291,7 @@ export class Weapons implements WeaponSystem, Guard {
   private flashAtMuzzle(def: WeaponDef, at: THREE.Vector3, left: boolean, barrel: number, kind = def.muzzle): void {
     const { fx, render, viewmodel } = this.ctx;
     const dir = this.flashDir.set(0, 0, -1).applyQuaternion(render.camera.quaternion);
-    fx.muzzleFlash(this.flashPoint(at), dir, kind, { pattern: def.muzzlePattern, source: viewmodel, left, barrel, sight: this.scopeShown && def.id === 'sabot' });
+    fx.muzzleFlash(this.flashPoint(at), dir, kind, { pattern: def.muzzlePattern, source: viewmodel, left, barrel, sight: this.scopeShown && (def.id === 'sabot' || def.id === 'auger') });
   }
 
   /** The shared frame-of-the-shot beats: flash, light, sound, recoil, shake, brass, event. */
@@ -3513,17 +3553,15 @@ export class Weapons implements WeaponSystem, Guard {
           : fwd;
       c.bulletCam?.ray(dir);
       if (planned > 0) mattock!.aim(i, shot, def, gib);
-      if (def.raufoss || this.altLoaded.has(def.id)) {
-        const end = (this.raufossRounds ??= new Raufoss(c, this.combat)).fire(eye, dir, shot);
-        if (def.wake && (!c.coop?.world || c.coop.hosting)) dartWake(c, eye, end, def.wake, this.augerFound);
-      }
+      if (def.raufoss || this.altLoaded.has(def.id)) (this.raufossRounds ??= new Raufoss(c, this.combat)).fire(eye, dir, shot);
       // The smart aim's lock: the round into his head, as the Judge's fanned shot (cover in the line takes it).
       else if (lock) this.combat.fireAtHead(eye, lock, shot);
+      // A seeking dart with a clear field: the bullet camera takes it from here, head by head.
+      else if (def.fins && this.combat.seek(eye, dir, shot)) continue;
       else {
         const res = this.combat.fireRay(eye, dir, shot);
         this.emitWorldImpact(eye, dir, def, res, shot.maxDistance);
         if (planned > 0) mattock!.after(i, res, def);
-        if (def.wake && (!c.coop?.world || c.coop.hosting)) dartWake(c, eye, res.end, def.wake, this.augerFound);
         // The AUGER's crack beside its path is the host's (a guest's round is waved by the host's watcher, watch.ts).
         if (def.spall && (!c.coop?.world || c.coop.hosting)) augerWave(c, eye, res.end, this.augerFound);
       }
@@ -4829,6 +4867,19 @@ export class Weapons implements WeaponSystem, Guard {
     this.boltPending = null;
   }
 
+  private scopeFovOf(def: WeaponDef): number {
+    const power = def.zooms?.[Math.min(this.zoomStep, def.zooms.length - 1)];
+    return power ? 2 * Math.atan(1 / power) * 180 / Math.PI : def.scopeFov ?? TUNING.autocannon.scopeFov;
+  }
+
+  private stepZoom(powers: readonly number[], step: number): void {
+    const next = clamp(this.zoomStep + step, 0, powers.length - 1);
+    if (next === this.zoomStep) return;
+    this.zoomStep = next;
+    this.ctx.audio.play('fire_select', { pitch: 1.3 + next * 0.12, volume: 0.6 });
+    this.ctx.camera.setZoom(this.scopeFovOf(this.held.def));
+  }
+
   private updateZoom(): void {
     const c = this.ctx;
     const t = TUNING.autocannon;
@@ -4838,7 +4889,7 @@ export class Weapons implements WeaponSystem, Guard {
       if (zoomed !== this.zoomed) {
         this.zoomed = zoomed;
         c.audio.play('autocannon_zoom');
-        c.camera.setZoom(this.zoomed ? (def.scopeFov ?? t.scopeFov) : null);
+        c.camera.setZoom(this.zoomed ? this.scopeFovOf(def) : null);
         if (!zoomed && this.boltPending === def.id) this.beginDeferredCycle(def);
       }
     }

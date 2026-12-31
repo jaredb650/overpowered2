@@ -458,7 +458,7 @@ Four new weapons, 43 shop mods, two pistol remodels, player-facing renames, and 
   - **Bodkin** (`bodkin`, key 1, `base: 'smg'`, `mode: 'burst'`): bullpup high-velocity flechette rifle inspired by the Steyr ACR — 3-round burst, 27 damage/round, 0.35 m penetration, low recoil, 24-round mag; mods: `bodkinAcog`, `bodkinDot`, `bodkinLong`, `bodkinCan`, `bodkinMag`, `bodkinAuto` (full-auto conversion), `bodkinOicw` (over-barrel 20mm smart airburst launcher).
   - **Billhook** (`billhook`, key 2, `base: 'shotgun'`, `mode: 'semi'`): SPAS-12-inspired semi-auto combat shotgun — 8 shells, 6 pellets × 28, rapid semi-auto with tube reload; mods: `billhookChoke`, `billhookLong`, `billhookExt`, `billhookDot`, `billhookDragon` (Dragon's Breath incendiary), `billhookFlechette`, `billhookSlug`.
   - **Autoclave** (`autoclave`, key 7, `base: 'lance'`): the directed microwave emitter. **Replaced on 2026-12-02 by the Bellows**, under the same id: see "The Bellows" above.
-  - **Gaff** (`gaff`, key 0, `base: 'stakegun'`): primary fire skewers up to six enemies and pins them to a wall. Tap secondary to latch the coiled cable. Hold to reel in, release to swing and steer, then cut with primary fire to carry momentum. A full reel reaches a mantle, wall climb or permitted vehicle hijack. `src/weapons/harpoon.ts` tracks the anchor and `src/player/grapple.ts` constrains movement before the capsule sweep.
+  - **Gaff** (`gaff`, key 0, `base: 'stakegun'`): the spear skewers up to six enemies and pins them to a wall; hold R for the grapple hook. See "The Gaff's grapple hook" below.
 - **Shop & UI renames:** `"MILKOR MGL"` → **`RGL`** and `"METAL STORM"` → **`IRON STORM`** across all player-facing UI, shop, HUD, and loadout copy; internal ids (`mgl`, `metalstorm`) remain unchanged.
 - **Autoraffica smart-gun rework (`src/weapons/smartaim.ts`):** Hold `R` toggles between 3-round burst and smart fire. In smart mode, holding LMB paints up to 6 enemy heads inside the smart cone with a short per-head charge-up and an on-head radial loading indicator (`src/ui/hud/locks.ts`). Releasing LMB at **any** point (while painting or while firing) cancels the sequence immediately; keeping LMB held automatically snaps through every locked head. Akimbo pistols hide the static twin crosshair at rest and only reveal it when firing or moving.
 - **Riot shield (`src/weapons/shield.ts`):** Available on all 4 pistols (`rivetShield`, `ultramagShield`, `judgeShield`, `autorafficaShield`, mutually exclusive with akimbo). Held down at rest and raised with right-click (hold RMB) behind a narrow armoured viewing slit; blocks frontal standard bullets, filling an arm-fatigue meter until full fatigue forces the shield down on cooldown. AP rounds, rockets/blasts, and flanking shots bypass it. Teammates' raised shields also intercept enemy shots in co-op.
@@ -471,6 +471,20 @@ Four new weapons, 43 shop mods, two pistol remodels, player-facing renames, and 
   - **Autocannon long barrel** (`autocannonBarrel`): faster muzzle velocity and extra direct-hit damage against vehicles and bosses.
   - **Awl crosshair (`src/ui/hud/overlays.ts`):** Black CS-style fine duplex scope reticle.
 - **Missions beaten twice (`src/contracts/starter.ts`, `src/campaign/starter.ts`):** Wins are tracked per mission; once a mission has 2 wins, its starter weapon loadout screen keeps the primary choice (SMG, Gimlet, or Harrow) and unlocks every mod for the chosen starter gun for free with no point cap.
+
+## The Gaff's grapple hook
+
+Reworked 2026-12-31 (owner). **Hold R (0.3 s) switches spear and hook** (the row's `altAmmo`, `Weapons.gaffHook`); **right click aims** (irons at zoom 0.3; the mod `gaffScope`, 700 credits, wave 13, Endless Humans wave 7, is the 4x ACOG). A mission that issues the Gaff starts it on the hook (`campaign/host.ts`, `setGaffHook`).
+
+- **Hook controls:** fire throws it on its cable; **holding fire reels**, letting go swings, **R cuts** (a cut that is held on does not also switch). `src/weapons/harpoon.ts` flies it and draws the cable, `src/player/grapple.ts` constrains the player before the capsule sweep, `src/weapons/hookModel.ts` is its shape.
+- **A body** is `src/enemies/hook.ts`'s to judge (`EnemySystem.hooks`, numbers in `HOOK`):
+  - *Ordinary man:* out of the fight, unhurt, held on the line. Reeled in at 27 m/s off his feet, sliding round walls and lifted over ledges (`moveToPose`); 2.3 m out an execution takes him (`Executions.beginHaul`, `docs/notes/executions.md`, "The Gaff's four"). Not reeled for 5 s, he works loose. Player in the air: he is held 1.35 m off for up to 1.6 s until they land. Men in his way go down (`BOWLED OVER`, 50 points).
+  - *Riot shield toward the hook:* the reel pulls it out of his hand; 1.25 s off balance, no damage.
+  - *Armoured* (`armoured()`: a boss, a Brute, an Elite, 400 health, or 3 plates on): the reel tears off the plate the hook bit, else the nearest one left. One plate a throw, 0.75 s off balance, no damage. Bare and over 40 % health he takes 170 and the old two-way tug (`tow`); bare and under it he is hauled.
+  - *Machines, bosses with no plates, mission people, a man already down, and anyone in co-op or PvP:* `bite` answers null and the hook lands as the harpoon always did (550, skewer, tug).
+- **The hook comes home** on its cable after a man, a plate, a shield or a miss, and the round is given back (`Harpoon.recovered`). Cut on a wall or a man, it is spent.
+- Pulled plates and shields fly to the player's feet whole and land (`PlateDebris.pull`, `pullShield`, `land`).
+- Proofs: `src/enemies/hook.test.ts`; `/?sandbox=executions&exec=gaffRipcord&dist=9[&type=][&bare=1][&behind=1]` throws the real hook; `tools/scripts/gaff-live.mjs` is a bot in a real fight; `tools/scripts/gaff-gun.mjs` the gun's stills.
 
 ## The Flail light machine gun
 
@@ -789,25 +803,27 @@ One change outside this system: `Player.rideGround` in `src/player/Player.ts` ad
 | 6 | Judge | **Autoraffica**, machine pistol | The fourth on the key (2026-11-15): three rounds of 24 a pull at 1200 a minute (`pullBurst`: 0.05 s apart, then 0.3 s), 21 in the magazine, 1.1 s to reload. Headshots times 3, half damage from 30 to 65 m, no limbs, a light round to a plate. Always suppressed: the can is the gun. ADS. Hold R for the smart aim. Its own cache, the ninth (wave 18). See "The Autoraffica" |
 | 8 | **Trommel**, 7.62 mm rotary cannon (id `buzzsaw`) | **Piledriver**, heavy machine gun | 90 damage at 8.3 a second against 32 at 25: about the same damage a second, in rounds nearly three times as big. Goes through 2.4 m of wall and everyone in line at 0.3 m a body, where the Trommel goes through nothing. Takes off any limb it touches (`severMult` 5), and three kills in ten burst the body (`gib`). Kicks, climbs, and slows the player to 0.72 of a run where the Trommel's firing is 0.5. No burst. Arrives in the Trommel's cache. See "Key 8" |
 
-**The Sabot** (all new, 2026-12-31; owner: "it just doesn't feel as satisfying as the other guns ... redesign it from the ground up"). Kept: 600 damage, 2x head, 5 m of wall, bodies at 0.12 m, 5 darts, 0.45 s, 30 and 60 in reserve, the price. Changed on the row: reload 1.0 to 1.45 s (1.04 with darts left: six contacts did not fit in one second), scope 20 to 16.5 degrees, kick 0.034 to 0.044, shake 0.034 to 0.052, FOV punch 3.4 to 4.4. The numbers and pure rules of its mods are `src/weapons/sabot.ts`, what they do in the world `src/weapons/sabotFire.ts`; `sabotMods.test.ts` holds them.
+**The Sabot** (all new, 2026-12-30; second pass 2026-12-31 on the owner's word: "a super sharpshooter ... super precise, super penetrating, not destroying, not exploding"; the exploding sniper is the AUGER). The row: 600 damage, **2.5x head** (1,500: every Elite but nothing more; the most is the Brute's 1,377), 5 m of wall, bodies at 0.12 m, 5 darts, 0.45 s, 30 and 60 in reserve, 8x glass. **It pushes nobody** (force 60, was 140), blows no trunk open (`gore/torso.ts`), and **no longer breaks walls**: in `world/destructionMaterials.ts` it is a full-power round, a hole and no more. **It shatters a riot shield and goes on into the man** (`enemies/shieldRules.ts`, `shatterThrough`). Reload 1.45 s dry, 1.04 with darts left. Numbers and pure rules: `src/weapons/sabot.ts`; what its sights know: `sabotFire.ts`; the seeking dart: `seeker.ts`; tests: `sabotMods.test.ts`.
 
-- *What a shot looks like:* `fx/recipes/dart.ts`. Three amber petals let go just off the muzzle and tumble away (`ChipLayer` shape `petal`), a short white-hot needle, bent air and a thread of heat that comes apart; no ruled line. With the scope up the flash is only its light (`MuzzleOptions.sight`): magnified, it whited out the shooter's own hit for a tenth of a second.
-- *The scope* (`ui/hud/sabotScope.ts`): three pictures, picked by the fitted sight. On all of them a broken ring round the point flies open with the shot and closes as the bolt goes home (`Weapons.readiness`), and the darts left stand along the glass.
+- *What a shot looks like:* `fx/recipes/dart.ts`. Three amber petals let go just off the muzzle and tumble away, a short white-hot needle, bent air and a thread of heat that comes apart. A thin white spike for a flash; with the scope up only its light (`MuzzleOptions.sight`).
+- *The scope* (`ui/hud/sabotScope.ts`): three pictures, picked by the fitted sight. Every line is one pixel at any size and the aim is a point of a pixel and a half in an open gap (owner: "we don't want giant dots"). The four hairs jump apart with the shot and close as the bolt goes home (`Weapons.readiness`); the darts left stand along the glass.
 
 | Mod | Slot | What it does |
 |---|---|---|
 | Holographic sight `sabotHolo` | sight | No scope: ADS, zoom 0.3 in 0.2 s |
-| Appraiser scope `sabotLong` | sight | 12x. Prints what is under the point: name, health, darts to put it down (`dartsFor`) |
-| Wall reader `sabotReader` | sight | `WallReader`: ten times a second each man within 140 m and near the crosshair gets the dart's own penetration sum (`passWall`). Amber through the wall if a dart gets to him, slate if not; the crosshair says how much wall. A tick when it finds one |
+| Analyser scope `sabotLong` | sight | 12x, 24x and 40x on the wheel while scoped (`WeaponDef.zooms`). `Analyser` reads the line of the shot twelve times a second: the first man's name, health, darts to the head and to the body, the cover before him, his speed, and how many men stand in line for the same dart, each numbered. On an armoured vehicle it marks every weak point with the darts it takes (`VehicleTargets.weakPoints`, `reading`) |
+| Wall reader `sabotReader` | sight | `WallReader`: every man within 140 m near the crosshair is lit, in plain sight or behind a wall: amber if a dart gets to him (`reaches`), slate if not. The glass says how much wall, or "in the open" |
 | Pyrophoric darts `sabotPyro` | ammo | `load: 'pyro'`: everyone it goes through burns 6 s (`AMMO.pyro`), sparks and heat on both faces of a wall, 900 on bosses and vehicles |
-| Steering fins `sabotFins` | ammo | `Combat.steer`: past the first man it turns for the best head it can see within 34 m and about 100 degrees (`finScore`), four times at most, 0.92 of its damage kept each time |
+| Seeker fins `sabotFins` | ammo | Past the first man the dart bends through up to **three** more heads. Each at most **2.4 m** from the last and within 1 m (or 7 %) of the line of the shot, a third weaker each time (`SABOT_FINS`). `planRoute` tries every order and keeps the one through the most heads. Aiming draws the path it will take (`SeekPreview`, `SeekLine`) |
 | Raufoss rounds `raufoss` | ammo | As before, now in the slot |
-| Accelerator coils `sabotCoil` | barrel | 800 damage, 8 m of wall, 1.35 times the wait. `dartWake`: men within 1.9 m of the path go down away from it (not bosses or machines, nor through a wall). The host gives it for a guest |
+| Accelerator coils `sabotCoil` | barrel | 900 damage, 12 m of wall, bodies at 0.05 m, 1.35 times the wait. No wake: the shockwave that threw men down went on 2026-12-31 |
 | Muzzle brake `sabotBrake` | muzzle | As before: a quarter faster |
 | Suppressor `sabotCan` | muzzle | `sabot_quiet`, small flash |
 | Nine-dart clip `sabotMag` | mag | 9 darts, reload 1.2 times as long |
 | Two-way trigger `sabotBinary` | trigger | `WeaponDef.release`: a dart on the pull and one on letting go, 0.11 s after the first at the soonest |
 | Bipod `sabotBipod` | forend | `brace`: stand still 0.25 s and it fires at 0.6 of the fitted gun's own wait with 0.45 of the kick |
+
+**The bullet camera and the seeking dart** (`player/bulletDirector.ts` `guide`, `player/seekerCam.ts`). When the men on its path are the last ones in the fight, the camera rides the dart itself: nothing has happened yet, the world runs at a twentieth, and each man is struck for real when the dart gets to him (`SeekerFlight.fly`). The lens trails it by a shoulder, keeps 0.68 m from every head, banks into each turn, and swings out at the end to see them all fall. Fire, jump, dash or reload ends the ride and the rest are struck at once. Without the ride the heads go 0.055 s apart. Not in co-op, like every bullet camera; there the hits land together.
 
 **Scope.** A row with `scope: true` raises it on right click (`Weapons.ts`, zoom in `TUNING.autocannon`). The overlay is `Scope` in `src/ui/hud/overlays.ts`. A gun with an entry in its `RETICLES` gets its own reticle, an inline SVG over the port, and sets `data-reticle` on the overlay; any other scoped gun keeps the first game's red cross. The autocannon's is heavy: thick orange posts, a chevron to lay on the target and a drop ladder under it marked 2, 4, 6, 8 for a lobbed shell. The Sabot has a scope of its own (`src/ui/hud/sabotScope.ts`, see "The Sabot"). The ladder's marks are a look, not a ballistic table: the shell flies at 200 m/s.
 
@@ -2253,7 +2269,7 @@ The plan and its measured numbers: `docs/proposals/auger.md`. Key 4 after the Aw
 `base: 'sabot'` (hands over when dry), bought in the shop (2600, wave 8; Endless Humans wave 4) and at the tail of `CACHE_ORDER`.
 Rules and numbers in `src/weapons/auger.ts` (pure), the code that runs them in `src/weapons/augerFire.ts`.
 
-- **Row** (`WEAPONS.auger`): semi, 0.7 s, 10 rounds, reload 2.6 s (1.87 with a round chambered), draw 0.4, iron sights (`ads`
+- **Row** (`WEAPONS.auger`): semi, 0.7 s, 10 rounds, reload 2.6 s (1.87 with a round chambered), draw 0.4, a reflector sight (`ads`
   zoom 0.36, 0.36 s), no spread. 450 damage (head x2), `severMult` 8, force 300, budget 1.2 m of concrete with a body costing 0.5
   (two pass, the third stops it: 450 / 366 / 281), `armorPiercing` (the Sabot's plate rule), 650 on bosses and vehicles (`AUGER_ON_ARMOUR` = 0.2 on tanks and attack helicopters, plus weak points; spall hits vehicles as `auger_spall` and bounces off armour).
   Muzzle `auger` (the harmonica brake's side jets, `AUGER_BRAKE_FLASH`, and a grey burst, `AUGER_BLAST`), tracer `auger`
@@ -2279,7 +2295,7 @@ Rules and numbers in `src/weapons/auger.ts` (pure), the code that runs them in `
   Breakables: the Sabot's class (`HEAVY_MGS`). Heard by the soldiers as a heavy gun (`acoustics.ts`).
 - **Feel**: shove 2.2 m/s back along the level aim on the ground, 3.5 along the aim in the air, none in a move or braced
   (`augerPush`); heavy steel bolt ka-chunk (`auger_action`) 0.17 s and ringing 20 mm brass shell ejection (`auger_shell_eject`) 0.25 s after each shot. Sounds: `docs/notes/audio.md`.
-- **Mods** (shop, lab panel from `MOD_ORDER`, `augerMods.test.ts`): Telescopic sight `augerScope` (4x, `ads` 0.69 / 0.34);
+- **Mods** (shop, lab panel from `MOD_ORDER`, `augerMods.test.ts`): Telescopic sight `augerScope` (6x, a full picture: `scope`, `scopeFov`; `ui/hud/augerScope.ts`);
   Bipod spades `augerBipod` (`brace`: still on the ground under 1 m/s for 0.25 s braces it: 0.5 s between shots, kick and shake
   x0.5, punch x0.6, no shove; moving unbraces at once; the level goes to the model as its charge every frame and stays through a
   reload); Tungsten core `augerTungsten` (2.4 m, 0.4 a body, 400 damage, 800 on bosses, force 200, half the fragments, Sabot

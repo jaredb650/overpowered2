@@ -150,6 +150,18 @@ export class ShotVisual {
     return group;
   }
 
+  /** One round by itself at `at`, flying along `way`: the seeking dart the camera rides. */
+  solo(kind: Shape, at: THREE.Vector3, way: THREE.Vector3, seconds: number, finish?: RoundFinish): THREE.Group {
+    this.clock.value = seconds;
+    this.fade.value = 1;
+    const key = finish ? kind + ':' + finish : kind;
+    let group = this.pool.get(key);
+    if (!group) this.pool.set(key, group = this.model(kind, finish));
+    group.position.copy(at);
+    group.quaternion.setFromUnitVectors(forward, way);
+    return group;
+  }
+
   place(kind: Shape, cam: BulletCam, spread: readonly PelletRay[], seconds: number, finish?: RoundFinish, showLead = true): THREE.Group {
     const lead = cam.bullet;
     const age = seconds - cam.contact;

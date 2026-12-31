@@ -737,7 +737,7 @@ for a thing of one part standing on something (`props.ts`). A part has a `Stuff`
 | Pendant rings in the lobby | Twelve arcs each: the tube shatters, the tray swings down on one end |
 | Lamp | The tube shatters with sparks, the housing drops or swings from one fixing, the room goes dark |
 | Ceiling grid, vents | Drop with their tiles |
-| Blind | Clatters for 2.6 s when touched, hangs by a corner, falls |
+| Blind | Clatters for 2.6 s when touched, hangs by a corner, falls. Stops nobody: a body through the window throws it aside, the way it goes, and it swings back |
 | Sprinkler, water main | Rains or jets from where it was hit: 9 s full, dry at 14 s, four at once |
 
 - **One draw a material for the whole building.** Each part has one bone. The plain merged meshes are drawn until something breaks; from
@@ -746,8 +746,10 @@ for a thing of one part standing on something (`props.ts`). A part has a `Stuff`
   cover keep all of theirs. One swept magazine should leave a wrecked desk, not marks.
 - **Cover and routes.** Whole, an item has the single collider it always had, so nav and cover are the same to the last node. From
   its first lost part each big part left standing has its own collider, so a shot-away cabinet stops sheltering. Loose parts collide
-  with the world only while they move and never with a man, so wreckage cannot trap anyone. Thin things (signs, lamps, blinds) stop
-  rounds and sight only (`CG.Sturdy` is what queries for a body or for cover ask for).
+  with the world only while they move and never with a man, so wreckage cannot trap anyone. Thin things (signs, lamps) stop
+  rounds and sight only (`CG.Sturdy` is what queries for a body or for cover ask for), except the player's own body, which does meet them
+  (`player/collide.ts`): some, the stud walls and the benches, he must. A blind (`sway`) is `CG.Hung`, which his body leaves out too, so it never
+  holds him in a window (`office-blinds.test.ts`; film: `tools/scripts/office-blinds.mjs`).
 - **Enemies notice.** Losing a big part, or a blocking prop, raises `world:coverGone`. A soldier whose cover spot is within 2.4 m
   checks at once whether he is still hidden and moves if not (`docs/notes/outpost.md`).
 - **Caps.** 12, 22, 36, 48 moving bodies (Low to Ultra), the rest fall on a cheap arc; a part rests after 0.45 s slow or 6 s.

@@ -15,7 +15,7 @@ import { CHARGES } from './chargeData';
 import { SLUG, pumpCues } from './mattock';
 import { AUGER_BRACE, AUGER_SCAB_SPALL, AUGER_TUNGSTEN_SPALL } from './auger';
 import { SPRIG } from './sprig';
-import { SABOT_BRACE, SABOT_BRACE_RATE, SABOT_COIL, SABOT_FINS, SABOT_MAG, SABOT_RELEASE, SABOT_WAKE } from './sabot';
+import { SABOT_BRACE, SABOT_BRACE_RATE, SABOT_COIL, SABOT_FINS, SABOT_MAG, SABOT_RELEASE, SABOT_ZOOMS } from './sabot';
 
 export interface ModDef {
   id: ModId;
@@ -439,16 +439,17 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   // The rest of the Sabot's (weapons/sabot.ts has the numbers and what each does). Three sights: a close one that aims down the gun, a
   // twelve-power that prices what it looks at, and one that sees through as much wall as a dart does.
   sabotHolo: { id: 'sabotHolo', weapon: 'sabot', name: 'Holographic sight', slot: 'sight', patch: { scope: false, ads: { zoom: 0.3, time: 0.2 } } },
-  sabotLong: { id: 'sabotLong', weapon: 'sabot', name: 'Appraiser scope', slot: 'sight', patch: { scopeFov: 2 * Math.atan(1 / 12) * 180 / Math.PI } },
+  sabotLong: { id: 'sabotLong', weapon: 'sabot', name: 'Analyser scope', slot: 'sight', patch: { scopeFov: 2 * Math.atan(1 / SABOT_ZOOMS[0]) * 180 / Math.PI, zooms: SABOT_ZOOMS } },
   sabotReader: { id: 'sabotReader', weapon: 'sabot', name: 'Wall reader', slot: 'sight', patch: { scopeFov: 20, reader: true } },
   // Everyone the dart goes through burns, and so does what stood behind the wall. Half as hard again on armour.
   sabotPyro: { id: 'sabotPyro', weapon: 'sabot', name: 'Pyrophoric darts', slot: 'ammo', patch: { load: 'pyro', tracer: 'dartPyro', bossDamage: 900 } },
-  sabotFins: { id: 'sabotFins', weapon: 'sabot', name: 'Steering fins', slot: 'ammo', patch: { fins: SABOT_FINS } },
+  sabotFins: { id: 'sabotFins', weapon: 'sabot', name: 'Seeker fins', slot: 'ammo', patch: { fins: SABOT_FINS } },
+  // Faster still: deeper, harder, a man costs it next to nothing. Nothing else happens to anyone (owner: no shoving people about).
   sabotCoil: {
     id: 'sabotCoil', weapon: 'sabot', name: 'Accelerator coils', slot: 'barrel',
-    patch: { damage: SABOT_COIL.damage, penetration: SABOT_COIL.penetration, wake: SABOT_WAKE },
+    patch: { damage: SABOT_COIL.damage, penetration: SABOT_COIL.penetration, bodyCost: SABOT_COIL.bodyCost },
     adjust: d => ({
-      interval: d.interval * SABOT_COIL.interval, kick: d.kick * SABOT_COIL.kick, recoil: d.recoil * SABOT_COIL.kick, shake: d.shake * SABOT_COIL.kick,
+      interval: d.interval * SABOT_COIL.interval,
       ...(d.bossDamage ? { bossDamage: d.bossDamage * SABOT_COIL.damage / WEAPONS.sabot.damage } : {}),
       ...(d.tracer === 'dart' ? { tracer: 'dartFast' } : {}),
       sounds: [...d.sounds, { id: 'sabot_coil', pitchJitter: 0.02 }],
@@ -1055,7 +1056,9 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   mattockLight: light('mattock'), mattockLam: laserSight('mattock'),
   // The AUGER's (docs/proposals/auger.md section 3; the numbers are weapons/auger.ts). One sight, one fore-end, one kind of
   // round, one loader.
-  augerScope: { id: 'augerScope', weapon: 'auger', name: 'Telescopic sight', slot: 'sight', patch: { ads: { zoom: 0.69, time: 0.34 } } },
+  // The Gaff's one: glass for the spear, and for picking whom the hook brings back.
+  gaffScope: { id: 'gaffScope', weapon: 'gaff', name: 'Line-of-sight scope', slot: 'sight', patch: { ads: ACOG } },
+  augerScope: { id: 'augerScope', weapon: 'auger', name: 'Telescopic sight', slot: 'sight', patch: { ads: undefined, scope: true, scopeFov: 2 * Math.atan(1 / 6) * 180 / Math.PI } },
   // Stand still 0.25 s and the legs come down: 0.5 s between shots, half the kick and shake, no shove (Weapons.ts `updateBrace`).
   augerBipod: { id: 'augerBipod', weapon: 'auger', name: 'Bipod spades', slot: 'forend', patch: { brace: AUGER_BRACE } },
   augerTungsten: {
@@ -1306,7 +1309,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'billhookDot', 'billhookTube', 'billhookSlug',
   'mattockDot', 'mattockSlug', 'mattockRubber', 'mattockFlash', 'mattockSawn', 'mattockLong', 'mattockTube', 'mattockBrake', 'mattockDuckbill', 'mattockPound',
   'mattockGrease', 'mattockWalnut', 'mattockRibbed', 'mattockSlick',
-  'augerScope', 'augerBipod', 'augerTungsten', 'augerScab', 'augerCrank',
+  'augerScope', 'augerBipod', 'augerTungsten', 'augerScab', 'augerCrank', 'gaffScope',
   'judgeHammer', 'judgeGrip', 'judgeLong', 'judgeComp',
   'rocketTube', 'rocketWp', 'rocketThermo', 'rocketTandem', 'rocketAirburst', 'rocketTwin', 'rocketBunker', 'rocketBooster', 'rocketTripwire', 'rocketSiege',
   'satchelDemo', 'satchelMine', 'satchelClaymore', 'satchelShaped', 'satchelTankMine', 'satchelIed', 'mglLong', 'mglTrigger', 'howitzerCluster',

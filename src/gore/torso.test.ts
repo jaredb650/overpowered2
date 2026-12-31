@@ -107,10 +107,12 @@ describe('choosing how a trunk breaks', () => {
   });
   it('blows a trunk out for the big single rounds and a shotgun at point blank, and nothing else', () => {
     const hit = (source: string, type: DamageInfo['type'], region: DamageInfo['region']) => ({ source, type, region });
-    for (const s of ['sabot', 'awl', 'ultramag']) expect(blowsOut(hit(s, 'bullet', 'chest'), 30)).toBe(true);
+    for (const s of ['awl', 'ultramag']) expect(blowsOut(hit(s, 'bullet', 'chest'), 30)).toBe(true);
     expect(blowsOut(hit('shotgun', 'pellet', 'abdomen'), 2)).toBe(true);
     expect(blowsOut(hit('shotgun', 'pellet', 'abdomen'), 9)).toBe(false);
-    expect(blowsOut(hit('sabot', 'bullet', 'head'), 5)).toBe(false);
+    expect(blowsOut(hit('awl', 'bullet', 'head'), 5)).toBe(false);
+    // A needle goes through (owner, 2026-12-31: "not exploding, but penetrating").
+    expect(blowsOut(hit('sabot', 'bullet', 'chest'), 30)).toBe(false);
     expect(blowsOut(hit('smg', 'bullet', 'chest'), 1)).toBe(false);
     expect(blowsOut({ ...hit('smg', 'bullet', 'chest'), torso: 'blowout' }, 50)).toBe(true);
   });
@@ -120,7 +122,7 @@ describe('choosing how a trunk breaks', () => {
     expect(spillsGuts(pellet, true, 0.2, GUT_RANGE + 1)).toBe(false);
     expect(spillsGuts(pellet, false, 0.2, 2)).toBe(false);
     expect(spillsGuts({ type: 'bullet', source: 'smg' }, true, 0.9, 1)).toBe(false);
-    expect(spillsGuts({ type: 'bullet', source: 'sabot' }, true, 0.5, 30)).toBe(true);
+    expect(spillsGuts({ type: 'bullet', source: 'awl' }, true, 0.5, 30)).toBe(true);
     expect(spillsGuts({ type: 'explosive', source: 'rocket' }, true, 0.3, 30)).toBe(false);
     expect(spillsGuts({ type: 'explosive', source: 'rocket' }, true, 0.6, 30)).toBe(true);
     // A guest replays the host's word for it, wherever it stands.

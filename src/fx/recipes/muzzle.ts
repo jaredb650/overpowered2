@@ -114,10 +114,11 @@ const MUZZLES: Record<MuzzleKind, MuzzleFx> = {
     color: hot(0xbfe0ff, 2.6), size: 0.5, petals: 2, petalLength: 2.1, life: 0.05,
     light: 0xa8d0ff, lightPower: 12, lightRadius: 15, wisp: 0.22, sparks: 14,
   },
-  // The Sabot's own: a hard warm burst at the bore, most of the fire going out of the arrowhead's sides (`BRAKES.sabotStd`, `sabotBrake`).
+  // The Sabot's own: a thin white spike gone in two frames, two slivers out of the arrowhead's sides (`BRAKES.sabotStd`, `sabotBrake`).
+  // A marksman's flash: it never hides the man it was fired at.
   dart: {
-    color: hot(0xffc684, 2.7), size: 0.46, petals: 2, petalLength: 1.55, life: 0.055,
-    light: 0xffc48a, lightPower: 24, lightRadius: 19, wisp: 0.14, sparks: 20,
+    color: hot(0xffe2b8, 2.9), size: 0.2, petals: 1, petalLength: 1.7, life: 0.034,
+    light: 0xffd8a8, lightPower: 14, lightRadius: 14, wisp: 0.07, sparks: 7,
   },
   // The enemy Sniper's: the Sabot's lance in his laser's crimson, so an incoming round reads as his.
   snipe: {
@@ -266,8 +267,8 @@ const BRAKES = {
   brake: { back: [0.018, 0.043], half: 0.022, length: 0.49, width: 0.082, life: 0.046 },
   figure8: { back: [0.018, 0.052], half: 0.025, length: 0.58, width: 0.096, life: 0.047 },
   comp: { back: [0.019], half: 0.016, length: 0.23, width: 0.05, life: 0.044 },
-  sabotStd: { back: [0.034, 0.066], half: 0.032, length: 0.8, width: 0.13, life: 0.058 },
-  sabotBrake: { back: [0.034, 0.072, 0.112], half: 0.046, length: 1.42, width: 0.19, life: 0.066 },
+  sabotStd: { back: [0.034, 0.066], half: 0.032, length: 0.52, width: 0.055, life: 0.034 },
+  sabotBrake: { back: [0.034, 0.072, 0.112], half: 0.046, length: 0.86, width: 0.075, life: 0.04 },
   piledriver: { ...PILEDRIVER_BRAKE, length: 0.915, width: 0.128, life: 0.052 },
   awl50: { back: [0.028, 0.074], half: 0.046, length: 1.22, width: 0.178, life: 0.064 },
   hmg: { back: [0.023, 0.056, 0.089], half: 0.047, length: 0.84, width: 0.117, life: 0.05 },

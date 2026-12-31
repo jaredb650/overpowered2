@@ -1098,14 +1098,24 @@ const gunShots: SoundDef[] = [
   shot('ultramag_suppressed_shot', 'guns/ultramag_suppressed_shot.mp3', 'gun', 0.25, 0.198, { send: 0.08 }),
   // The Hyper Mag Rebarrel (owner's hyperMag_shotImproved.mp3, 2026-12-02): colossal .50-class hand cannon blast on top of the ladder.
   shot('ultramag_hyper_shot', 'guns/ultramag_hyper_shot.mp3', 'gunHeavy', 0.46, 0.3695, { send: 0.36, duck: [0.28, 0.4] }),
-  // The Sabot, all new on 2026-12-31 (Astra's Sound takes; docs/notes/audio.md). Its report is three takes of one shot, a whole recorded
-  // crack over a bass drop from 140 to 58 Hz, so held fire is never one sample over and over; the coils' crack is laid over it.
+  // The Sabot, fourth round (2026-12-31; docs/notes/audio.md). Owner: "it needs to be punchy ... but still snipery". The round before had a
+  // peak in its first millisecond and nothing after it, 16 dB down by the fifth: a click. Every shot he likes stays within 10 to 14 dB of its
+  // peak for a tenth of a second. This is his pick of four, "D", the one with the biggest echo: one whole shot, hardly touched, and the same a hair
+  // lower and higher in turn.
   {
-    ...MIX.gunHeavy, send: 0.34, duck: [0.2, 0.32], volume: 0.52 / 0.2636, id: 'sabot_shot', kind: 'sample', loop: false, fallback: 'sabot_fire',
+    ...MIX.gunHeavy, send: 0.22, duck: [0.2, 0.3], volume: 0.46 / 0.177, id: 'sabot_shot', kind: 'sample', loop: false, fallback: 'sabot_fire',
     files: [1, 2, 3].map(i => `guns/sabot_shot_${i}.mp3`),
   },
-  shot('sabot_quiet', 'guns/sabot_quiet.mp3', 'gun', 0.34, 0.1794, { send: 0.1 }),
-  shot('sabot_coil', 'guns/sabot_coil.mp3', 'gun', 0.5, 0.2448, { send: 0.14 }),
+  shot('sabot_quiet', 'guns/sabot_quiet.mp3', 'gun', 0.3, 0.3063, { send: 0.08 }),
+  // The accelerator: a rising electric zip fused onto the crack.
+  shot('sabot_coil', 'guns/sabot_coil.mp3', 'gun', 0.52, 0.5489, { send: 0.1 }),
+  // Its action, under every shot: the bolt hits the back at 55 ms and is home with the next dart at 130 (viewmodels/models/sabot.ts `boltBack`).
+  // Each take starts on the shot's first sample, so the silence before its first click is timing and stays.
+  {
+    ...MIX.foley, id: 'sabot_action', kind: 'sample', loop: false, keepStart: true, volume: 0.23 / 0.236, priority: 6, maxVoices: 3, send: 0.05, pitchJitter: 0.02,
+    fallback: 'casing_brass', files: [1, 2, 3].map(i => `guns/sabot_action_${i}.mp3`),
+  },
+  { ...shot('sabot_settle', 'guns/sabot_settle.mp3', 'foley', 0.04, 0.0893, { priority: 5, maxVoices: 2, pitchJitter: 0.04 }), keepStart: true },
   shot('sabot_gate_open', 'guns/sabot_gate_open.mp3', 'foley', 0.12, 0.1622),
   shot('sabot_clip_out', 'guns/sabot_clip_out.mp3', 'foley', 0.12, 0.1533),
   shot('sabot_clip_in', 'guns/sabot_clip_in.mp3', 'foley', 0.145, 0.24),

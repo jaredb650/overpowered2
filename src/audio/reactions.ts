@@ -37,6 +37,8 @@ const CASINGS: Record<GameEvents['fx:casing']['kind'], string> = {
 /** An SMG's brass bounces 60 times a second. That much tinkle is rain, so the quiet bounces give way. */
 const CASING_GAP = 0.05;
 const CASING_LOUD = 0.6;
+/** The Sabot's big necked case: under its shot, not a bell after it (heard over the suppressed one above all, 2026-12-31). */
+const NECKED_LOUD = 0.4;
 /** Well under the SMG's 75 ms, so every bullet gets its tick. */
 const MARKER_GAP = 0.04;
 const COMBO_WORTH_MOURNING = 3;
@@ -288,7 +290,7 @@ export class Reactions {
     const now = this.ctx.time.realElapsed;
     if (e.strength < CASING_LOUD && now - this.lastCasing < CASING_GAP) return;
     this.lastCasing = now;
-    this.play(CASINGS[e.kind], e.position, 0.3 + 0.7 * e.strength);
+    this.play(CASINGS[e.kind], e.position, (0.3 + 0.7 * e.strength) * (e.kind === 'necked' ? NECKED_LOUD : 1));
   }
 
   private onCombo(combo: number): void {

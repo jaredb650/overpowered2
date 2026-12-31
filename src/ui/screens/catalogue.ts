@@ -495,11 +495,12 @@ export function describeModEffect(mod: ModId, before: WeaponDef, after: WeaponDe
 
 const SPECIAL_EFFECT: Readonly<Record<string, string>> = {
   sabotHolo: 'Swaps the scope for a holographic ring you aim down the gun with. Quick, close, both eyes open.',
-  sabotLong: '12x scope that names what you aim at, its health, and how many darts it will take.',
-  sabotReader: 'Scope that shows men through walls. Amber: a dart gets to him. Blue: too much wall.',
+  augerScope: '6x scope with a range dial that turns to whatever you point at, and your rounds in the glass.',
+  sabotLong: '12x, 24x and 40x on the wheel. Reads who is in the glass, his health, the darts he takes, and everyone in line behind him. Marks weak points on vehicles.',
+  sabotReader: 'Scope that lights every man in it, through walls too. Amber: a dart gets to him. Blue: too much wall.',
   sabotPyro: 'Sets everyone the dart goes through on fire, and the far side of the wall too. 50% more against vehicles.',
-  sabotFins: 'After the first man the dart turns for the next head it can see, up to four more.',
-  sabotCoil: '800 damage, through 8 m of wall. The shockwave knocks down men within 2 m of its path. Fires slower.',
+  sabotFins: 'The dart bends through up to three more heads standing close to the first man. Aim, and its path is drawn.',
+  sabotCoil: '900 damage, through 12 m of wall, and men barely slow it. Fires slower.',
   sabotBinary: 'Fires on the pull and again when you let go.',
   sabotBipod: 'Stand still and the legs drop: far less kick and a much faster rate until you move.',
   quiverCluster: 'Warheads split into cluster bomblets over the impact zone.',

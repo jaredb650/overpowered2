@@ -264,7 +264,7 @@ const WEAPON_CATALOGUE: Readonly<Partial<Record<WeaponId, Ware>>> = {
   },
   gaff: {
     price: 2600, wave: 13,
-    lore: 'A shoulder-fired harpoon cannon on a steel winch cable. Skewers everyone standing in a line, pins the collection to the far wall, and reels the contractor across the room.',
+    lore: 'A shoulder-fired harpoon cannon. The spear pins everyone standing in a line to the far wall. Hold R for the grapple hook, which is on a winch: hold fire to reel the contractor to a wall, or a person to the contractor. Shields and armour plate come away separately and are not refundable.',
   },
 };
 
@@ -425,11 +425,11 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   sabotLong: {
     price: 1100, wave: 7,
-    lore: 'Twelve-power glass with an appraiser in a box on its side. It names what it is looking at and states, in darts, what it would cost to be rid of it.',
+    lore: 'Twelve, twenty-four and forty power, with an analyst in a box on its side. It names the man, counts the men standing behind him, and states, in darts, what it would cost to be rid of them all.',
   },
   sabotReader: {
     price: 2200, wave: 10,
-    lore: 'Shows the men behind the wall, and lights the ones the dart will reach. The rest are left in blue, as a kindness. Walls have asked for representation.',
+    lore: 'Lights every man in the glass the dart will reach, in front of the wall or behind it. The rest are left in blue, as a kindness. Walls have asked for representation.',
   },
   sabotPyro: {
     price: 1900, wave: 9,
@@ -437,11 +437,11 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   },
   sabotFins: {
     price: 2600, wave: 12,
-    lore: 'Vanes that unfold inside the first recipient. The dart leaves him, looks about, and turns for the next. Up to four more, provided they were not expecting it.',
+    lore: 'Vanes that unfold inside the first recipient. The dart leaves by the back and calls on up to three more, provided they were standing close enough to be considered together. The route is shown in advance, to you.',
   },
   sabotCoil: {
     price: 3000, wave: 13,
-    lore: 'Three copper stages on the barrel. The dart leaves so fast that the men it misses are put on the floor by the air. Slower to fire. The barrel hums afterwards and will not say why.',
+    lore: 'Three copper stages on the barrel. The dart arrives before the paperwork, and leaves by the far side of twelve metres of wall. Slower to fire. The barrel hums afterwards and will not say why.',
   },
   sabotCan: {
     price: 900, wave: 7,
@@ -1302,9 +1302,13 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     lore: 'A rail laser sight for the Mattock, projecting a steady red point and bringing the gun to the eye thirty percent faster. The point is mostly a courtesy at this calibre.',
   },
   // The AUGER's (docs/proposals/auger.md section 3). Every lock lands by wave 6 in Endless Humans (`lockWave`), the gun's at 4.
+  gaffScope: {
+    price: 700, wave: 13,
+    lore: 'Four-power glass for a cannon that throws anchors. The contractor may now read the name tape on an employee before requesting a meeting.',
+  },
   augerScope: {
     price: 700, wave: 8,
-    lore: 'The original telescope, on its original bracket, slightly to the left of where you would like it. Four times closer to a decision you have already made.',
+    lore: 'A tank gunner\'s telescope, moved to the middle of the rifle after eighty years of complaints. Six times closer to a decision you have already made. The dial reports how far away it was.',
   },
   augerBipod: {
     price: 900, wave: 9,

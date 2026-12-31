@@ -150,14 +150,14 @@ const SHOTGUNS = new Set<string>([
   'satchel_claymore',
 ]);
 
-/** Rifles and machine guns under 12 mm: hard on glass, nothing to a wall. */
+/** Rifles and machine guns under 12 mm, and the Sabot's needle, which goes through a wall and leaves it standing: hard on glass, nothing to a wall. */
 const FULL_POWER = new Set<string>([
-  'awl', 'furrow', 'buzzsaw', 'metalstorm', 'minigun', 'lmg', 'valkyrie_m134', 'kestrel_mg', 'aegis_mg',
+  'awl', 'furrow', 'sabot', 'buzzsaw', 'metalstorm', 'minigun', 'lmg', 'valkyrie_m134', 'kestrel_mg', 'aegis_mg',
 ]);
 
 /** 12 mm and up. The Awl's .50 conversion and the Trommel's 12 mm barrels count as '50cal' (`WeaponDef.bigBore`). */
 const HEAVY_MGS = new Set<string>([
-  'piledriver', 'sabot', 'auger', 'hmg', '50cal', 'heavy_mg',
+  'piledriver', 'auger', 'hmg', '50cal', 'heavy_mg',
   'frame_rotary', 'frame_rotary_airburst', 'frame_flak',
   'jackal_hmg', 'jackal_auto_turret', 'bastion_vulcan', 'kestrel_hmg', 'aegis_hmg',
 ]);

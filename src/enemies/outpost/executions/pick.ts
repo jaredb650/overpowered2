@@ -35,7 +35,7 @@ export const ownedBy = (s: ExecScene, weapon: WeaponId): boolean => s.weapons !=
 
 /** Some registered scene can be played on this body (with `weapon`, by a scene that weapon may use). */
 export function bodyOffered(scenes: readonly ExecScene[], body: Body, weapon?: WeaponId): boolean {
-  for (const s of scenes) if (s.bodies.includes(body) && (weapon === undefined || !s.weapons || s.weapons.includes(weapon))) return true;
+  for (const s of scenes) if (!s.haul && s.bodies.includes(body) && (weapon === undefined || !s.weapons || s.weapons.includes(weapon))) return true;
   return false;
 }
 
@@ -47,6 +47,8 @@ export function allowedScenes(scenes: readonly ExecScene[], f: PickFacts, out: E
   out.length = 0;
   for (const s of scenes) {
     if (!s.bodies.includes(f.body)) continue;
+    // Reeled in on the Gaff's hook: its own scenes, and never anywhere else.
+    if ((s.haul === true) !== (f.hauled === true)) continue;
     // A grounded Elite is not finished with a stomp: his own slow scenes, whatever is in hand, and nobody else gets them.
     if ((s.grip === true) !== (f.elite === true && isGrounded(f.body))) continue;
     // A weapon's own scene, with another weapon in hand: never.

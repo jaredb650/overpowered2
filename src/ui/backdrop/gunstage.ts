@@ -100,8 +100,8 @@ function visibleHalfExtents(root: THREE.Object3D, frame: THREE.Object3D): THREE.
   );
 }
 
-/** Guns whose left side is the one to see, shown muzzle to the left: the Sabot's darts hang on it. */
-const LEFT_FACED: ReadonlySet<WeaponId> = new Set<WeaponId>(['sabot']);
+/** Guns whose left side is the one to see, shown muzzle to the left: the Sabot's darts and the Auger's tray of rounds hang on it. */
+const LEFT_FACED: ReadonlySet<WeaponId> = new Set<WeaponId>(['sabot', 'auger']);
 
 export class GunStage {
   readonly scene = new THREE.Scene();

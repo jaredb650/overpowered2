@@ -193,9 +193,9 @@ describe('SHEAR firing range behaviour', () => {
     expect(count('shear_settle')).toBe(1);
   });
 
-  it('still works its action through the suppressor, and nothing else has one', () => {
+  it('still works its action through the suppressor, and only the Sabot has one besides', () => {
     expect(moddedDef('shear', new Set<ModId>(['shearCan'])).action).toEqual(WEAPONS.shear.action);
-    expect(Object.values(WEAPONS).filter(w => w.action).map(w => w.id)).toEqual(['shear']);
+    expect(Object.values(WEAPONS).filter(w => w.action).map(w => w.id)).toEqual(['shear', 'sabot']);
   });
 
   it('re-arms the zero-climb hyperburst cleanly after releasing and re-pulling the trigger', () => {

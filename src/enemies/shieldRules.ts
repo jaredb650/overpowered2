@@ -157,7 +157,8 @@ export const SHIELD_WEAPON_RULES: Readonly<Record<WeaponId, ShieldWeaponRule>> =
 
   // --- PIERCE (goes through shield into man; shield stays intact) ---
   auger: { kind: 'pierce' },
-  sabot: { kind: 'pierce' },
+  // Owner, 2026-12-31: "shredding through armor, destroying shields". One dart, and it goes on into him.
+  sabot: { kind: 'shatterThrough' },
   autocannon: { kind: 'pierce' },
   bodkin: {
     kind: 'pierceChance',
@@ -335,6 +336,9 @@ export function resolveShieldHit(d: DamageInfo, rng: (() => number) | null): Res
     if (rng && rng() < (rule?.chance ?? SHIELD_TUNING.bodkinPierceChance)) return { kind: 'pierce' };
     return { kind: 'nothing' };
   }
+
+  // The Sabot's dart is armour-piercing too, and does more than pass: read before the general rule.
+  if (wid === 'sabot') return { kind: 'shatterThrough' };
 
   // 7. Generic armour-piercing rounds (`*Ap`, `*Api`, `d.armorPiercing`, Awl .50, Sabot, Auger, Autocannon):
   //    pierce shield into man; shield stays intact.

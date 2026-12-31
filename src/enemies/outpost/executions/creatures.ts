@@ -83,6 +83,12 @@ export const CREATURE_FIT: Readonly<Partial<Record<EnemyId, { ahead: number; up:
   stalker: { ahead: 0.08, up: 0 },
 };
 
+/** The man-shaped ones the Gaff's hook reels in to its own scenes (scenes/gaff.ts), in every swarm mode. */
+export const HAULED: ReadonlySet<EnemyId> = new Set<EnemyId>([
+  'husk', 'trooper', 'gunner', 'brute', 'stalker', 'rocketeer', 'sniper', 'riot', 'leaper', 'bomber', 'burner', 'warden',
+  'spitter', 'butcher', 'bloater', 'howler', 'lurker', 'clone_haywire', 'turned_bailiff',
+]);
+
 /** Creatures looked for this far from the player, metres (past every reach in index.ts, `LOOK_RANGE`). */
 const NEAR = 5;
 
@@ -125,7 +131,7 @@ export class CreatureHost implements ExecHost {
     if (!list) {
       const sump = ACTIVE.def.id.startsWith('sump');
       const own = sump ? CREATURE_SCENES[id] : undefined;
-      list = all.filter(s => EVERYWHERE.includes(s.id) || own?.includes(s.id));
+      list = all.filter(s => EVERYWHERE.includes(s.id) || own?.includes(s.id) || (s.haul === true && HAULED.has(id)));
       this.lists.set(id, list);
     }
     return list;

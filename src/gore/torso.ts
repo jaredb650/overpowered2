@@ -20,8 +20,8 @@ import { buildSlabs, SlabTuning, type Slab } from './slabs';
 
 export type TorsoBreak = 'crack' | 'waist' | 'blowout';
 
-/** Rounds big enough to blow a trunk out through its back. The shotgun's point blank is `POINT_BLANK`. */
-export const BLOWOUT_ROUNDS: ReadonlySet<string> = new Set(['sabot', 'awl', 'furrow', 'ultramag', 'piledriver', 'judge', 'stakegun', 'lance']);
+/** Rounds big enough to blow a trunk out through its back. The shotgun's point blank is `POINT_BLANK`. Not the Sabot's dart (owner, 2026-12-31): it zips through. */
+export const BLOWOUT_ROUNDS: ReadonlySet<string> = new Set(['awl', 'furrow', 'ultramag', 'piledriver', 'judge', 'stakegun', 'lance']);
 /** Metres from the muzzle at which a shotgun's pellets blow a trunk out. */
 export const POINT_BLANK = 3;
 

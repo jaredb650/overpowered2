@@ -247,6 +247,8 @@ describe('the camera options the face dent added to the core (opt-in)', () => {
     for (const s of SCENES) {
       // The head chop opts in too (its eye's height is his head's, and it bursts the head itself), and so do the three gags.
       if (s === faceDent || ['headChop', 'fingerGun', 'handshake', 'pullStart'].includes(s.id) || s.grip) continue;
+      // The Gaff's four trail the look a little: he comes in fast (scenes/gaff.ts).
+      if (s.haul) continue;
       if (s === backhand) {
         expect(s.follow).toBe(0.055);
         expect(levelAt(s, s.killAt)).toBeGreaterThan(0);

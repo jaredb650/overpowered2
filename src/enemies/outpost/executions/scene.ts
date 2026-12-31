@@ -32,7 +32,7 @@ export const FOURS_IDS = ['foursFace', 'foursStock', 'foursPistol', 'katanaFours
 /** The slow ones on a grounded Elite Troop (scenes/elite.ts): F is held for them. */
 export const ELITE_GROUND_IDS = ['eliteSmash', 'elitePress', 'eliteHeadRip', 'eliteSlam'] as const;
 
-export type ExecId = typeof ELITE_GROUND_IDS[number] | 'fingerGun' | 'handshake' | 'pullStart' | 'backhand' | 'airTakedown' | typeof FURROW_IDS[number] | typeof FOURS_IDS[number] | typeof CLAYMORE_IDS[number] | 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
+export type ExecId = typeof GAFF_IDS[number] | typeof ELITE_GROUND_IDS[number] | 'fingerGun' | 'handshake' | 'pullStart' | 'backhand' | 'airTakedown' | typeof FURROW_IDS[number] | typeof FOURS_IDS[number] | typeof CLAYMORE_IDS[number] | 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
   // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
   | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
   | 'katanaFace' | 'katanaBash' | 'katanaBisect' | 'katanaYSplit' | 'katanaReversal'
@@ -44,6 +44,9 @@ export type Body = 'stand' | 'kneel' | 'floor' | 'downed' | 'fours' | 'back' | '
 export type V3 = readonly [number, number, number];
 export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // viewmodels/curves.ts
 
+/** The Gaff's: a man reeled in on the hook (enemies/hook.ts), arriving at speed. Never offered on F. */
+export const GAFF_IDS = ['gaffHaymaker', 'gaffPiledriver', 'gaffRipcord', 'gaffLeash'] as const;
+
 /** Every execution id, in the registry's order. */
 export const EXEC_IDS: readonly ExecId[] = [
   'pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife', 'stomp',
@@ -51,7 +54,7 @@ export const EXEC_IDS: readonly ExecId[] = [
   'katanaFace', 'katanaBash', 'katanaBisect', 'katanaYSplit', 'katanaReversal',
   'boneSpear', 'spearHand', 'faceDent', 'headChop', 'whipSnap',
   'takedownStab', 'takedownBack', 'takedownSlit', 'takedownBrute',
-  ...CLAYMORE_IDS, ...FOURS_IDS, ...FURROW_IDS, 'airTakedown', 'backhand', 'fingerGun', 'handshake', 'pullStart', ...ELITE_GROUND_IDS,
+  ...CLAYMORE_IDS, ...FOURS_IDS, ...FURROW_IDS, 'airTakedown', 'backhand', 'fingerGun', 'handshake', 'pullStart', ...ELITE_GROUND_IDS, ...GAFF_IDS,
 ];
 /** The katana scenes, in the registry's order. */
 export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.filter(id => id.startsWith('katana'));
@@ -249,6 +252,10 @@ export interface PickFacts {
   readonly legs?: boolean;
   /** An Elite Troop: on the floor he only allows the `grip` scenes. */
   readonly elite?: boolean;
+  /** He came in on the Gaff's hook: only the `haul` scenes, and nobody else gets them. */
+  readonly hauled?: boolean;
+  /** The hook is in his chest or belly, where a scene can get hold of it. */
+  readonly hookInTrunk?: boolean;
   /** Tacker uses its two-hand pose with the stock upgrade. */
   readonly tackerStock?: boolean;
 }
@@ -321,6 +328,11 @@ export interface ExecScene {
   crown?: number;
   /** The look stays on him after the kill too, until `levelOutAt`: it is worth seeing. */
   aimAfter?: boolean;
+  /**
+   * He arrives on the Gaff's hook: the player stays where they are, and he covers the last metres to his spot in the scene's
+   * first moments at the speed the reel had him at (his root eases out over the glide, never from rest).
+   */
+  haul?: boolean;
   /** Carry the player down onto the target from a real dive. Framing distance is the camera lean. */
   air?: boolean;
   /** Rear knife takedown: player glides behind victim without turning or sliding him; uses GLIDE_TAKEDOWN and stealth rules. */
@@ -377,6 +389,8 @@ export interface ExecScene {
   hooks?: {
     begin?(api: SceneApi): void;
     wait?(api: SceneApi): boolean;
+    /** After his animation and before the hands are placed: a scene that lays his bones itself, so a grip is on him as drawn. */
+    pose?(api: SceneApi, t: number): void;
     frame?(api: SceneApi, t: number, dt: number): void;   // after the tracks are sampled, before the arms are solved
     cue?(api: SceneApi, name: string): void;
     killed?(api: SceneApi): void;

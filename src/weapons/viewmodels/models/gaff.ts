@@ -13,9 +13,10 @@ import type { Mesher, V3 } from '../kit/mesher';
 import { circle, curve, ngon, poly, rect, slot, slotRow } from '../kit/shapes';
 import { coil, hexX, knurl, rail, rivet, screwX } from '../kit/details';
 import { bump, hold, inOut, outCubic, seg, thud } from '../curves';
-import type { Anim, ViewDef } from '../def';
+import type { Anim, ModLook, ViewDef } from '../def';
 import { HANDS } from '../poses';
 import { pullTrigger } from './common';
+import { acog, acogShade, OPTIC_GLOWS } from './optics';
 
 const TROUGH_Y = 0.092;
 const SPEAR_LEN = 0.98;
@@ -141,6 +142,31 @@ function harpoonSpear(m: Mesher): void {
     0.0052,
     { bevel: 0.0012 },
   );
+}
+
+/** The grapple hook, seated in the mouth of the trough: a short shank, a shackle for the cable, four curved flukes. */
+function grappleHook(m: Mesher): void {
+  m.use(F.steelDark);
+  m.lathe(
+    [
+      [0, 0.15, 0], [0.0118, 0.15], [0.0135, 0.142], [0.0135, 0.12], [0.0088, 0.11], [0.0088, 0.05],
+      [0.0165, 0.04], [0.0188, 0.03], [0.0188, 0.006], [0.0125, -0.006], [0.0095, -0.03], [0.002, -0.072], [0, -0.074, 0],
+    ],
+    20,
+    { chamfer: 0.0008 },
+  );
+  m.use(F.brass);
+  m.at([0, 0, 0.018], null, () => m.lathe([[0.0186, 0.005, 0], [0.0206, 0.005], [0.0206, -0.005], [0.0186, -0.005, 0]], 22, { chamfer: 0.0006 }));
+  m.at([0, -0.016, 0.132], [0, Math.PI / 2, 0], () => m.prism(circle(0, 0, 0.0095, 14), 0.007, { bevel: 0.0009, holes: [circle(0, 0, 0.005, 10)] }));
+  for (let i = 0; i < 4; i++) {
+    m.at([0, 0, 0], [0, 0, i * Math.PI / 2 + Math.PI / 4], () => {
+      m.use(F.steel);
+      m.tube([[0.008, 0, 0.026], [0.026, 0, 0.044], [0.052, 0, 0.038], [0.07, 0, 0.006], [0.069, 0, -0.034]], 0.0074, { seg: 8, samples: 18 });
+      // The point, ground bright, and its barb.
+      m.use(F.chrome);
+      m.top(poly([[0.0625, -0.028], [0.0755, -0.028], [0.0725, -0.05], [0.0585, -0.082], [0.0615, -0.056], [0.0535, -0.044]], 0.0006), 0.0088, { bevel: 0.0016 });
+    });
+  }
 }
 
 /** Forged dark parkerized main chassis, slotted cheek armour, heavy shoulder buttstock & pad. */
@@ -787,6 +813,9 @@ function grips(m: Mesher): void {
   });
 }
 
+/** Set as the model is built (`buildGaff`). */
+let scopeLook: ModLook = { part: 'acog' };
+
 function buildGaff(kit: Kit): Model {
   const m = kit.mesher();
   m.bevel = 0.0015;
@@ -798,6 +827,12 @@ function buildGaff(kit: Kit): Model {
 
   // Loaded oversized barbed steel harpoon spear (`part('spear')`).
   m.part('spear', [0, TROUGH_Y, 0.145], () => harpoonSpear(m));
+
+  // Its other load, on the cable (`part('hook')`): hold R.
+  m.part('hook', [0, TROUGH_Y, -0.605], () => grappleHook(m));
+
+  // The scope (mod `gaffScope`), on the short rail over the breech.
+  scopeLook = acog(m, [0, TROUGH_Y + 0.032, 0.17]);
 
   // Reciprocating rear breech striker ram (`part('ram')`).
   m.part('ram', [0, TROUGH_Y, 0.155], () => {
@@ -828,8 +863,9 @@ function buildGaff(kit: Kit): Model {
   });
 
   const model = new Model(m, kit.mats, {
-    glows: { sight: [0xff7a22, 7] },
+    glows: { sight: [0xff7a22, 7], ...OPTIC_GLOWS },
   });
+  acogShade(model);
 
   // Key sockets: muzzle at the launch trough mouth, fairlead at the steel cable guide eye under the muzzle.
   model.socket('muzzle', [0, TROUGH_Y, -0.56]);
@@ -862,7 +898,16 @@ function clip(a: Anim): void {
   P.ram!.position.z -= drive * 0.22;
 
   // Harpoon spear is hidden when launched/away (`mag === 0` or right after firing) and slides back in on reload.
-  P.spear!.visible = loaded && (t > 0.04 || p >= 0);
+  const hooked = a.hook >= 0.5;
+  P.spear!.visible = !hooked && loaded && (t > 0.04 || p >= 0);
+  P.hook!.visible = hooked && loaded && (t > 0.04 || p >= 0);
+  // Changing over: the muzzle dips under the edge of the view while one is taken off and the other goes on.
+  const swap = bump(a.hook, 0, 1);
+  if (swap > 0) {
+    a.gunP.y -= swap * 0.13;
+    a.gunP.z += swap * 0.03;
+    a.gunR.x -= swap * 0.34;
+  }
 
   // Brass winch drum visibly spins rapidly forward when paying out cable on fire,
   // or spins steadily backward when reeling in (`a.charge > 0` / `a.spin`).
@@ -899,7 +944,13 @@ function clip(a: Anim): void {
   P.winch!.rotation.x += winchAngle + windIn * Math.PI * 7 + tensionWind * Math.PI * 2.5;
 
   const sp = P.spear!;
-  sp.visible = p >= 0.20 || loaded;
+  // The hook comes home by itself, up the cable and into the mouth of the trough.
+  if (hooked) {
+    P.hook!.visible = p >= 0.12 || loaded;
+    P.hook!.position.z -= (1 - outCubic(seg(p, 0.12, 0.52))) * 0.6;
+    P.hook!.position.y -= (1 - inOut(seg(p, 0.12, 0.5))) * 0.05;
+  }
+  sp.visible = !hooked && (p >= 0.20 || loaded);
   if (p >= 0.20) {
     const hoist = 1 - inOut(seg(p, 0.20, 0.38));
     const slide = 1 - outCubic(seg(p, 0.36, 0.64));
@@ -922,23 +973,28 @@ function clip(a: Anim): void {
 
   const h = a.left;
   h.fingerRate = 34;
-  h.to('pouchL', inOut(seg(p, 0.03, 0.18)));
-  h.to('spearHold', inOut(seg(p, 0.21, 0.31)));
+  if (!hooked) {
+    h.to('pouchL', inOut(seg(p, 0.03, 0.18)));
+    h.to('spearHold', inOut(seg(p, 0.21, 0.31)));
+  }
   h.to('leverHold', inOut(seg(p, 0.63, 0.71)));
   h.to('gripL', inOut(seg(p, 0.88, 1.0)));
-  h.shape(HANDS.cup, hold(p, 0.22, 0.30, 0.58, 0.64));
+  if (!hooked) h.shape(HANDS.cup, hold(p, 0.22, 0.30, 0.58, 0.64));
   h.shape(HANDS.pinch, hold(p, 0.66, 0.72, 0.86, 0.91));
 }
 
 export function gaffDef(kit: Kit): ViewDef {
+  const model = buildGaff(kit);
   return {
     id: 'gaff',
-    model: buildGaff(kit),
+    model,
+    mods: { gaffScope: scopeLook },
     pos: [0.195, -0.172, -0.34],
     rot: [0.022, 0.088, 0],
     sight: [-0.030, TROUGH_Y + 0.0505, -0.525],
     rear: [-0.030, TROUGH_Y + 0.044, 0.09],
-    relief: 0.44,
+    // From the eye to the front post: the rear notch is 0.61 behind that, so the eye sits just back of it.
+    relief: 0.8,
     // Crisp heavy kickback with ZERO roll/yaw twist.
     recoil: { back: 0.082, lift: 0.016, pitch: 0.105, yaw: 0, roll: 0, omega: 26, zeta: 0.56 },
     right: { socket: 'gripR', pose: HANDS.grip },

@@ -542,10 +542,20 @@ describe('Riot shield gameplay rules (cases a–l)', () => {
     }
   });
 
-  it('(h) auger, sabot, autocannon, awl50, and AP mods (*Ap / *Api / armorPiercing) pierce with shield intact; bodkin pierces ~20% over 1000 seeded shots', () => {
+  it('(h) the Sabot\'s dart breaks the shield and goes on into the man behind it', () => {
+    const { manager, brokenEvents, spawnRiot } = makeWorld();
+    const e = spawnRiot();
+    const startHp = e.health;
+    const r = manager.applyDamage(e, frontHit('sabot', { armorPiercing: true, amount: 50 }));
+    expect(r.blocked).toBe(false);
+    expect(e.health).toBeLessThan(startHp);
+    expect(e.shield).toBe(false);
+    expect(brokenEvents.length).toBe(1);
+  });
+
+  it('(h) auger, autocannon, awl50, and AP mods (*Ap / *Api / armorPiercing) pierce with shield intact; bodkin pierces ~20% over 1000 seeded shots', () => {
     const piercers: Array<{ label: string; hit: DamageInfo }> = [
       { label: 'auger', hit: frontHit('auger', { armorPiercing: true, amount: 50 }) },
-      { label: 'sabot', hit: frontHit('sabot', { armorPiercing: true, amount: 50 }) },
       { label: 'autocannon', hit: frontHit('autocannon', { amount: 50 }) },
       { label: 'awl + awl50', hit: frontHit('awl', { shieldMode: 'awl50', amount: 50 }) },
       { label: 'harrow + harrowAp (load: ap)', hit: frontHit('harrow', { load: 'ap', amount: 50 }) },

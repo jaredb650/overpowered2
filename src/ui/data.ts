@@ -116,8 +116,8 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
   },
   sabot: {
     name: 'Sabot', key: '4',
-    role: `Anti-armour sniper rifle firing darts. ${def.sabot.damage} damage, no blast, through armour`,
-    note: `${SLOT4_OLD ? 'Press 4 again to swap with the autocannon. ' : ''}Right click scopes; the ring round the point closes when the next dart is ready. Goes through walls up to ${PENETRATION.maxWall} m thick, ${def.sabot.penetration} m of them in all, and everyone in line. The clip on its side shows what is left. In Procurement: three sights, burning and steering darts, an accelerator, a nine-dart clip.`,
+    role: `Sharpshooter\'s rifle firing tungsten needles. ${def.sabot.damage} damage, ${def.sabot.headshotMult}x to the head, straight through armour`,
+    note: `${SLOT4_OLD ? 'Press 4 again to swap with the autocannon. ' : ''}Right click scopes; the hairs close on the point when the next dart is ready. Goes through walls up to ${PENETRATION.maxWall} m thick, ${def.sabot.penetration} m of them in all, and everyone in line, and breaks riot shields. The clip on its side shows what is left. In Procurement: three sights, burning and steering darts, an accelerator, a nine-dart clip.`,
   },
   autocannon: {
     name: 'Autocannon', key: '4',
@@ -250,7 +250,7 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
   gaff: {
     name: 'Gaff', key: '0',
     role: `Shoulder-fired harpoon cannon. ${def.gaff.damage} damage, steel tether winch`,
-    note: 'Press 0 again to swap with the Stakegun. Skewers a whole line of enemies to the far wall on one shaft. Tap right click to latch, hold to reel in or pull a target, and release to swing. Steer with movement keys. Left click cuts the cable or fires a free harpoon. Reel all the way in to climb a ledge or hijack a vehicle.',
+    note: 'Press 0 again to swap with the Stakegun. The spear skewers a whole line of enemies to the far wall. Hold R for the grapple hook: hold left click to reel yourself to a wall or a soldier to you, release to swing, R cuts the cable. A hooked man is finished as he arrives. Shields and heavy armour are torn off a piece at a time. Reel all the way to a ledge to climb it, or to a vehicle to hijack it. Right click aims.',
   },
 };
 

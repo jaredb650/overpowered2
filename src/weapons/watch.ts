@@ -37,7 +37,6 @@ import { ventFlame } from './quiverEndings';
 import { flashBurst, slugWave } from './mattockFire';
 import { AUGER } from './auger';
 import { AUGER_WATCHED, augerWave } from './augerFire';
-import { dartWake } from './sabotFire';
 import { THROWBACK } from './throwback';
 import { RoundPacer } from './trommelSound';
 import { spinupOffset } from '../audio/minigun';
@@ -113,7 +112,7 @@ export const REMOTE_FX: Readonly<Record<WeaponId, RemoteRow>> = {
   kiln: { kind: 'hose', sees: 'the napalm stream from their nozzle, its splashes, burning pools and scorches' },
   autoclave: { kind: 'bellows', sees: 'the shockwave\'s rings running out from their muzzle with its thump, the dead and loose pieces on this screen thrown by it; the warm beam curving from their muzzle to the body they carry, which is carried here too, and thrown when they throw it' },
   stakegun: { kind: 'projectile', sees: 'the stake in flight and standing in the wall; an exploding bolt sticks, beeps and blinks' },
-  gaff: { kind: 'projectile', sees: 'the heavy harpoon in flight with its steel tether cable, skewering bodies to the wall and reeling' },
+  gaff: { kind: 'projectile', sees: 'the heavy harpoon in flight, skewering bodies to the wall; or the grapple hook out on its steel cable (`alt`)' },
   bodkin: { kind: 'rounds', sees: 'three-round bursts of thin flechette tracers through plates and cover, leaving needles in the wall; its 20 mm OICW launcher fires flat-arc smart grenades' },
   mattock: { kind: 'pellets', sees: 'every pellet of the fat 23 mm shell from the same seed, the big flash and report, the pump heard racking and the hull thrown; one round for the slug, rubber and flash loads, and the flash shell\'s white burst where it lands' },
   billhook: { kind: 'pellets', sees: 'every pellet of the semi-auto twelve-gauge shell from the same seed, or a single heavy slug when loaded' },
@@ -266,7 +265,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   sabotHolo: { look: 'none', sees: SIGHT }, sabotLong: { look: 'none', sees: SIGHT }, sabotReader: { look: 'none', sees: SIGHT },
   sabotPyro: { look: 'round', sees: 'the white-hot dart, its spray of burning metal on both sides of what it goes through, and the men it lights' },
   sabotFins: { look: 'round', sees: 'the dart bending from one man to the next' },
-  sabotCoil: { look: 'round', sees: 'the coils\' crack over the report, the faster dart with its shock rings, and the men its wake throws down' },
+  sabotCoil: { look: 'round', sees: 'the coils\' zip over the report and the faster dart' },
   sabotCan: { look: 'report', sees: 'the suppressed report and the small dim flash' },
   sabotMag: { look: 'none', sees: MAG }, sabotBinary: { look: 'rate', sees: 'the second dart as the trigger is let go' },
   sabotBipod: { look: 'rate', sees: 'the faster braced rate only' }, ultramagLam: { look: 'rate', sees: 'the faster rate only' },
@@ -369,7 +368,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   mattockDot: { look: 'none', sees: SIGHT },
   mattockLight: { look: 'light', sees: LIGHT },
   mattockLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
-  augerScope: { look: 'none', sees: SIGHT },
+  augerScope: { look: 'none', sees: SIGHT }, gaffScope: { look: 'none', sees: SIGHT },
   augerBipod: { look: 'rate', sees: 'the faster rate while they stand still' },
   augerTungsten: { look: 'round', sees: 'the blue-white tracer, further through cover, fewer fragments at each exit' },
   augerScab: { look: 'round', sees: 'the round stopping on cover and the wide fragment spray off the far face' },
@@ -641,8 +640,7 @@ export class Watcher {
           ? (def.sear ? randomInConeExact(dir, note.cone, this.dir, random) : randomInSpread(dir, note.cone, def.ellipse, this.dir, random))
           : dir;
         if (raufoss) {
-          const end = (this.raufoss ??= new Raufoss(this.ctx, combat)).fire(origin, d, shot);
-          if (def.wake && this.ctx.coop?.hosting) dartWake(this.ctx, origin, end, def.wake, this.found);
+          (this.raufoss ??= new Raufoss(this.ctx, combat)).fire(origin, d, shot);
           WATCHED.raufoss++;
         } else {
           const res = combat.fireRay(origin, d, shot);
@@ -656,7 +654,6 @@ export class Watcher {
             WATCHED.slugWaves++;
             slugWave(this.ctx, origin, res.end, d, this.found, 'watcher');
           }
-          if (def.wake && this.ctx.coop?.hosting) dartWake(this.ctx, origin, res.end, def.wake, this.found);
           // A teammate's AUGER: the crack beside its path is the host's to give (augerFire.ts `augerWave`).
           if (def.spall && this.ctx.coop?.hosting) {
             WATCHED.augerWaves++;

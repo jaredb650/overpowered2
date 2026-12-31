@@ -31,6 +31,7 @@ import { ChatterVoices } from './hud/voices';
 import { BossBar } from './hud/boss';
 import { Banner } from './hud/banner';
 import { LowFrame, Scope, Targeting } from './hud/overlays';
+import { SeekLine } from './hud/sabotScope';
 import { DebugOverlays } from './hud/debug';
 import { Minimap, type MinimapPoint } from './hud/minimap';
 import { pickupIcon } from './hud/mapIcons';
@@ -137,6 +138,7 @@ export class Hud implements HudSystem {
   private boss: BossBar;
   private bannerLanes: Banner;
   private scope: Scope;
+  private seekLine: SeekLine;
   private targeting: Targeting;
   private lowFrame: LowFrame;
   private debug: DebugOverlays;
@@ -222,6 +224,7 @@ export class Hud implements HudSystem {
     this.boss = new BossBar();
     this.bannerLanes = new Banner();
     this.scope = new Scope(ctx, this.settings);
+    this.seekLine = new SeekLine(ctx);
     this.targeting = new Targeting(ctx);
     this.lowFrame = new LowFrame();
     this.debug = new DebugOverlays(ctx);
@@ -279,6 +282,7 @@ export class Hud implements HudSystem {
       this.bubbles.el,
       this.grenadeWarn.el,
       this.scope.el,
+      this.seekLine.el,
       this.targeting.el,
       this.crosshair.el,
       this.callouts.el,
@@ -1037,6 +1041,7 @@ export class Hud implements HudSystem {
     }
     this.bannerLanes.update(dt);
     this.scope.update(s, dt);
+    this.seekLine.update();
     this.targeting.update(s, dt);
     this.lowFrame.update(s);
     this.debug.update(s, dt);
