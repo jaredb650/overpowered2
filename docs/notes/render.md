@@ -29,6 +29,40 @@ Opaque and transparent are split by wrapping `sort()` on three's cached render l
 
 The viewmodel shares the world's depth buffer instead of clearing it. Depth under 0.02 means viewmodel, and AO, fog and SSR skip those pixels. To keep the multisampled colour alive between the two `render()` calls, the target's `samples` is set to 0 for the first call. Both this and the list hook depend on three r187 internals, so re-check them when upgrading three.
 
+## What is not drawn (2026-12-31)
+
+From the owner's telemetry (Office, M5 Max): processor time follows draw calls (correlation 0.94), and a session goes from 180 draws and 2.7 ms
+a frame to 1,000 to 1,700 draws and 15 to 25 ms as the dead pile up. So what cannot be seen is not drawn. `?cull=0` draws it all, to compare.
+
+- **Hidden by the world** (`culling.ts`, `HiddenByWorld`). After the world is drawn, its depth is reduced to one furthest and one nearest distance
+  a 16-pixel tile and fetched without waiting. A thing whose ball lies wholly behind that is left out. The picture is a few frames old, so it is
+  looked at wider the further the eye has moved since. Fetching it stops the page 0.5 to 1 ms whatever its size (measured, Chrome on ANGLE), so it
+  is done every third frame where walls hide much and every tenth where they do not.
+- **Already in shade** (`AlreadyInShade`). A thing the still world keeps the sun off is left out of the moving shadow map: what it would shade lies
+  further along the same light, in the same shade. The still map is read back in four strips each time it is drawn anew.
+- **Loose pieces** (`placedPieces`, `drawList.ts`) are tested one by one; they were drawn even behind the player. A mesh that opts in must keep each
+  instance inside its geometry's ball.
+- **A body's ball** goes round its joints (`Character`, `REACH_PAST_JOINT`), not 2.1 m round its hips. Machines keep the old one.
+- Always drawn: anything with `depthTest` off, an `onBeforeRender` of its own, `frustumCulled = false`, or `userData.alwaysDraw`.
+- **One walk of the scene a frame.** `FlatPass` hands three.js the list gathered with the matrices, in place of walking bones and groups for each pass.
+- **`shareAcrossMeshes(material)`**: one material on plain, instanced and skinned meshes made three.js look its program up again some forty times a
+  frame. Each kind now has a view of the material (its prototype is the material, so every property is live). Use it on a built-in material that is
+  on several kinds of mesh, never on one whose `onBeforeCompile` keeps the shader to write to later.
+- **No shader is waited for in play** (`shaderQueue.ts`). A thing whose program is not linked is left out for the few frames that takes in the background. It
+  was a freeze of 40 to 180 ms the first time an eye or a bandage was drawn. Warm what matters at load all the same.
+- **Lamps shot out** (`LightVolume.hire`): three workers keep the world's solid cells from load, so a relight sends only the lamps (20 to 90 ms before).
+
+Proof: `tools/scripts/cull-check.mjs` (any map: no pixel over the frame's own noise on ten maps), `long-session.mjs` with `LONG_PROOF` and `LONG_MOVE` (a camera
+at 7 m/s: 1 frame of 600 differed, on a teleport). Measuring: `frame-profile.mjs` (by function, slow frames broken down, programs linked in play),
+`long-session.mjs` (what piles up; `LONG_AB=1` switches each saving in one page), `leak-hunt.mjs` (who made the buffers nobody frees).
+
+Measured on the Linux machine, Office, 14 or more men, eight guns in turn, three runs each in turn: processor time 11.7 to 8.2 ms a frame, worst 1 % 29 to 21 ms,
+frames over 14 ms 19 % to 5 %, draws 362 to 261. A floor of 80 dead with nothing moving: 8.6 to 4.6 ms. **Not measured on the owner's Mac.**
+
+**Room shadows** (`post/Gtao.ts`, `SceneLook.roomShadow`, High and Ultra, the Office only so far). In the contact shadow pass each pixel asks the light
+volume which way most of its light comes from and looks 1.5 m that way on the screen; what stands there takes that share of the light. No measurable
+cost here (0.06 ms the pass either way). Proof pictures: `tools/scripts/office-look.mjs`.
+
 ## Using it
 
 ```ts

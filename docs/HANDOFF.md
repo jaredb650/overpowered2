@@ -5,6 +5,11 @@ Update this file when the state below changes.
 
 ## Live vs local
 
+- **Butter (branch `butter`, 2026-12-31): NOT pushed, not played by the owner.** Draws only what can be seen, no shader or light freezes in play, chests that open
+  only where the damage is, skulls that break where the round went in, room shadows in the Office. `docs/notes/render.md`, "What is not drawn"; `docs/notes/gore.md`,
+  "Torso breaks". Not measured on the owner's Mac, co-op not run. **Found and left for the owner:** the special behaviours of seven Sump enemies
+  (`src/campaign/sump/enemies/`: spitter, bloater, butcher, hound, howler, lurker, haywire clone) are written and tested but nothing loads them. About 130 old gore
+  switches (`Gore4` to `Gore14`, `DevFlags`) still carry the code from before each update.
 - **The satchel's charges (2026-12-31): pushed on the 31st, not yet played by the owner.** Satchels are counted again and are light on
   buildings; six mods turn the pack into a demolition charge, a mine, a claymore, a shaped charge, an anti-tank mine or an IED rung by flip phone.
   `docs/notes/weapons.md`, "The satchel's charges".
