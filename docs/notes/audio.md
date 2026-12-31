@@ -997,13 +997,12 @@ brighter shot carries less power under the same limiter ceiling, and 0.9 adds 1.
 suppressed .50 is unchanged as heard, 2.1–2.8 dB under the bare one K-weighted; both stay 4–5 dB over the plain Awl and 10–12 dB
 over its bolt.
 
-**The Autoraffica's shot** (`autoraffica_shot`, `guns/autoraffica_vault.mp3`, 2026-12-30, with the gun's makeover): "C Vault", a big
-muffled slam in place of the thin suppressed pistol. Layered from Astra's Sound recordings, no outside samples: a dull hard front (6 % of
-the first 40 ms above 2 kHz; the old shot 38 %, all hiss), a chest punch, a bass drop drawn down to 60 % from 55 ms on so three of them 50 ms apart stay
-three, and a heavy slide's clack fused under it. 0.36 s, mono 48 kHz, 160 kbit/s, measured loudness 0.2066, on the `gun` mix at the old
-shot's 0.18, `send` 0.08: it is as quiet to the enemy as before (`acoustics.ts` is untouched). Two others, A "Drive" and B "Lock", were
-made with it and are not in the game. The first shot, the owner's `newAutoRafficaShot.mp3` (2026-11-16, `guns/autoraffica_shot.mp3`),
-stays for the Rivet's suppressor (`rivet_suppressed_shot`).
+**The Autoraffica's shot** (2026-11-16, the owner's `newAutoRafficaShot.mp3`, weapons-update plan section 14; the older
+`autoRafficaShotSuppressed.mp3` is not used). `autoraffica_shot` is every round of the machine pistol, which is always suppressed. It
+was a 1 s stereo WAV at 40 kHz inside an `.mp3` name with no lead-in to cut (a click from the first sample, the report at 45 to
+90 ms): mixed to mono at 44.1 kHz, faded out from 0.4 s and cut at 0.6 s (the tail is under -50 dB by then), peaks to -1 dB,
+160 kbit/s. On the `gun` mix at 0.1 on the ladder (loudness 0.243), under the suppressed SMG's 0.11 and the bare pistol's 0.138,
+since a pull is three of it in a tenth of a second; `send` 0.08 as the other suppressed shots.
 
 **The Milkor MGL's shot** (2026-11-22, `guns/mgl_shot.mp3`): `mgl_shot` replaces the synthesized 40 mm thoomp with the owner's
 own recording (trimmed of leading silence, 44.1 kHz stereo MP3 at 192 kbps, 1.97 s, measured loudness 0.342), on `gunHeavy` at
@@ -1210,8 +1209,8 @@ recipe names and variant counts for fallback playback. The game uses the recordi
 ### Weapons
 
 - **Gimlet** (the carbine on key 1, 2026-11-15): the recorded `fire_select` (R held: the selector to bursts at 1.12 and back to auto at 0.92, the launcher's grip taken at 0.8 and let go at 1, a detent click and a small clack, foley). The launcher's reload is `revolver_open`, `reload_shell_in` and `revolver_close`; its grenade goes off as a hand grenade, `grenade_explode`
-- **Autoraffica** (the machine pistol on key 6, 2026-11-15, weapons-update plan section 14): its shot is `autoraffica_shot`
-  (see Sample packs, the Autoraffica's shot), three a pull 50 ms apart; the muffler is part of the gun, so there is no bare shot. Stand-ins
+- **Autoraffica** (the machine pistol on key 6, 2026-11-15, weapons-update plan section 14): its shot is the owner's `autoraffica_shot`
+  (see Sample packs, the Autoraffica's shot), three a pull 50 ms apart; the can is part of the gun, so there is no bare shot. Stand-ins
   from what is already here, to swap for real ones: hold R plays `fire_select` at 1.3 to switch the smart aim on and 0.92 off; each
   head the smart aim locks plays the Judge's `judge_fan_lock` at 1.7 and 0.45 volume. The reload is the magazine foley
 - **Judge:** `revolver_fire` x3, `revolver_cock`, `revolver_open`, `revolver_load`, `revolver_close`, `revolver_ricochet` (the head-to-head ricochet, unheard since the ricochet went off). Synthesized stand-ins for the fanning (right click), to swap for real ones: `judge_fan_tick` (a bar charged, 0.14 higher each bar, on the reward mix), `judge_fan_lock` (a head locked: a small clink and a ping, 0.18 higher for each further lock on the same man), `judge_fan_tension` (the loop under the hold: a trembling tone, a step higher each bar, cut on the first shot); each fanned shot is the Judge's own `revolver_shot`

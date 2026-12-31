@@ -1036,9 +1036,9 @@ const gunShots: SoundDef[] = [
   // The Bodkin OICW 20 mm smart launcher (owner, 2026-11-27, bodkinGrenadeLaunc.mp3): snappy high-velocity 20 mm launch report over
   // Gimlet's 40 mm tube. Raised with every other gun shot from 0.2 (2026-12-02), still between launcher_thump and mgl_shot.
   shot('bodkin_oicw_shot', 'guns/bodkin_oicw_shot.mp3', 'gun', 0.37, 0.2789, { send: 0.22 }),
-  // The Autoraffica (2026-12-30, Astra's layers: "C Vault", tightened): a big muffled slam, three a pull, at the old shot's place on the ladder.
-  shot('autoraffica_shot', 'guns/autoraffica_vault.mp3', 'gun', 0.18, 0.2066, { send: 0.08 }),
-  // The Rivet through its suppressor mod (2026-11-22): the owner's suppressed 9 mm pistol sample, the Autoraffica's own shot until 2026-12-30.
+  // The Autoraffica (the owner's, 2026-11-16): a suppressed pistol fired three at a time, so under the suppressed SMG.
+  shot('autoraffica_shot', 'guns/autoraffica_shot.mp3', 'gun', 0.18, 0.243, { send: 0.08 }),
+  // The Rivet through its suppressor mod (2026-11-22): reuses the suppressed 9 mm pistol sample at single-shot level.
   shot('rivet_suppressed_shot', 'guns/autoraffica_shot.mp3', 'gun', 0.19, 0.243, { send: 0.08 }),
   // Gimlet M203. The slide, shell and latch follow the moving barrel in gimletLauncher.ts.
   shot('m203_launch', 'guns/m203_launch.mp3', 'gun', 0.36, 0.167, { send: 0.2 }),

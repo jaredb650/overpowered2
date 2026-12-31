@@ -204,7 +204,7 @@ encoded to mono 44.1 kHz 160 kbit/s MP3. The December 11 AUGER shot remix combin
 Awl .50 recording and two new ElevenLabs Sound Generation layers (dry crack and steel impact).
 `awl50_shot.mp3` (the .50 Cal Awl conversion, `Awl50MoreHi.mp3`, 2026-12-03, replacing `awl50NewShot.mp3` of the same day and `50_cal_shot__3_.mp3` of 2026-11-23), `awl50_suppressed_shot.mp3` (the .50 Cal Awl conversion through its suppressor, `awl50SuppressedNewShot.mp3`, 2026-12-03, replacing `awl50silence.mp3` of 2026-11-23), `pump_shotgun_suppressed_shot.mp3` (the Breacher pump shotgun through its suppressor, `suppressorPump.mp3`, 2026-11-23), `billhook_shot.mp3` (the Billhook SPAS-12, `billhookShot.mp3`, 2026-11-23), `gaff_shot.mp3` (the Gaff harpoon cannon, `gaffShot.mp3`, 2026-11-23), `billhook_bolt_release.mp3` (`billHookBoltRelease.mp3`, 2026-11-23), `gimlet_bolt_release.mp3` (`gimletBoltRelease.mp3`, 2026-11-23), `deuce_open.mp3` (`deuceOpen.mp3`, 2026-11-23), `deuce_shell_in.mp3` (`deuceInsertShell.mp3`, 2026-11-23), `deuce_close.mp3` (`deuceClose.mp3`, 2026-11-23), and `mgl_shot.mp3` (the Milkor MGL 40 mm
 revolving grenade launcher) in `public/audio/sfx/guns` are the owner's own sounds too, trimmed and encoded to 44.1 kHz MP3.
-`autoraffica_shot.mp3` (the Rivet through its suppressor, until 2026-12-30 the Autoraffica too) in `public/audio/sfx/guns` is the owner's own sound too
+`autoraffica_shot.mp3` (the Autoraffica machine pistol, always suppressed) in `public/audio/sfx/guns` is the owner's own sound too
 (`newAutoRafficaShot.mp3`), mixed down to mono, faded out and cut short.
 `ultramag_mag_release.mp3`, `ultramag_mag_out.mp3`, `ultramag_mag_insert.mp3`, `ultramag_mag_in.mp3` and `ultramag_slide_drop.mp3` (the Ultramag's
 reload: magazine release button, magazine out, magazine going in, magazine clicking home, slide drop; 2026-12-01) in
@@ -498,9 +498,6 @@ Approved and supplied by the owner from their own library. On 2026-11-07 the own
 ChatGPT plan. The shot, chosen by the owner, replaces his own `ShearShot.wav`. No third-party audio is in them.
 
 ## The Bodkin's shot (AI-generated)
-
-`autoraffica_vault.mp3` in `public/audio/sfx/guns` (2026-12-30, the Autoraffica's shot) is layered from recordings generated with OpenAI Sound
-through the owner's account; no outside samples.
 
 `bodkin_dart_shot.mp3` in `public/audio/sfx/guns` (2026-12-28) is layered from recordings generated with OpenAI Sound through the owner's
 ChatGPT plan. No third-party audio is in it.
