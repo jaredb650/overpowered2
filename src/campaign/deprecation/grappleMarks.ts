@@ -4,7 +4,7 @@
  * - Places high-visibility safety-orange steel beacon rings + rotating diamond markers on
  *   designated skyline crane booms, billboard gantries, and ORION-0's Stage 3B shoulders.
  * - Reuses `HARPOON.maxRange` (`160 m`) from `src/weapons/harpoon.ts` without modifying core Gaff code.
- * - Projects active anchors to clean DOM HUD reticle indicators (`[RMB] GAFF`) when within
+ * - Projects active anchors to clean DOM HUD reticle indicators (`[LMB] GAFF`) when within
  *   Gaff range and near the player's crosshair, cleaning up all DOM & Three.js resources on `dispose()`.
  */
 import * as THREE from 'three';
@@ -18,7 +18,7 @@ export interface GrappleMarkDef {
   readonly id: string;
   /** World anchor position, or a dynamic provider (e.g., ORION-0 shoulder mount). */
   readonly position: Vec3Like | (() => THREE.Vector3 | null);
-  /** Prompt text displayed beneath the reticle diamond (default `'[RMB] GAFF'`). */
+  /** Prompt text displayed beneath the reticle diamond (default `'[LMB] GAFF'`). */
   readonly label?: string;
   /** Maximum grapple highlight distance in meters (default `HARPOON.maxRange` = `160`). */
   readonly maxRange?: number;
@@ -59,7 +59,7 @@ export interface GrappleMarkView {
 }
 
 export const GRAPPLE_MARK_DEFAULTS = {
-  label: '[RMB] GAFF',
+  label: '[LMB] GAFF',
   maxRange: HARPOON.maxRange,
   minRange: 2.5,
   aimConeDeg: 24,

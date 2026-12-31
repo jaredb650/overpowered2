@@ -914,10 +914,10 @@ export class Weapons implements WeaponSystem, Guard {
       return planted > 0 ? `RMB DETONATE · ${planted}` : 'TOSS';
     }
     if (this.current === 'gaff') {
-      const aim = this.ctx.input.labelFor?.('aim') || 'RMB';
-      if (!this.harpoon.ropeOut) return `${aim} GRAPPLE`;
+      const r = this.ctx.input.labelFor?.('reload') || 'R';
+      if (!this.harpoon.ropeOut) return this.gaffHook ? 'GRAPPLE HOOK' : `SPEAR · HOLD ${r} HOOK`;
       const fire = this.ctx.input.labelFor?.('fire') || 'LMB';
-      return `${this.harpoon.reeling ? 'REELING' : aim + ' REEL'} · ${fire} CUT`;
+      return `${this.harpoon.reeling ? 'REELING' : `HOLD ${fire} REEL`} · ${r} CUT`;
     }
     if (this.current === 'rocket') {
       let label = def.wp ? 'WP'
@@ -1083,7 +1083,18 @@ export class Weapons implements WeaponSystem, Guard {
     o.pitch = on ? 1.25 : 0.9;
     o.pitchJitter = 0;
     c.audio.play('reload_bolt', o);
-    c.hud.callout?.(on ? label : id === 'mgl' ? 'HE' : 'STANDARD');
+    c.hud.callout?.(on ? label : id === 'mgl' ? 'HE' : id === 'gaff' ? 'SPEAR GUN' : 'STANDARD');
+  }
+
+  /** The Gaff's grapple hook is loaded, not its spear. */
+  get gaffHook(): boolean {
+    return this.altLoaded.has('gaff');
+  }
+
+  /** Missions that hand out the Gaff to climb with start it on the hook. */
+  setGaffHook(on: boolean): void {
+    if (on) this.altLoaded.add('gaff');
+    else this.altLoaded.delete('gaff');
   }
 
   /** The Quiver's marks while it is in hand, the Judge's locks, or the Autoraffica's painted heads. */
@@ -1547,15 +1558,20 @@ export class Weapons implements WeaponSystem, Guard {
     const wasRopeOut = h.ropeOut;
     const active = this.current === 'gaff' && c.player.alive !== false && !this.holstered && !this.reloading
       && this.drawLeft <= 0 && this.occupied <= 0;
-    const cutTapped = wasRopeOut && (!active || c.input.pressed('fire') || c.input.pressed('reload'));
-    const reelHeld = active && c.input.isDown('aim');
+    const cutTapped = wasRopeOut && (!active || c.input.pressed('reload'));
+    const reelHeld = active && c.input.isDown('fire');
+    // That press was the cut: held on, it does not also switch to the spear.
+    if (cutTapped) this.rHeld = -1;
     const muzzle = this.current === 'gaff' ? this.muzzle(false) : this.muzzleAt;
     h.update(dt, reelHeld, cutTapped, muzzle, c.player.eye, c.player.forward);
     if (this.current === 'gaff') {
       c.viewmodel.setCharge(h.reeling ? 1 : 0);
       if (wasRopeOut && !h.ropeOut) {
         const s = this.slots.gaff;
-        if (s.ammo.mag === 0) {
+        // The hook came home on its cable: it is not spent.
+        if (h.recovered) s.ammo.reserve = Math.min(s.ammo.maxReserve, s.ammo.reserve + 1);
+        // An execution took the hands: the reload waits for the draw (`setHolstered`).
+        if (s.ammo.mag === 0 && !this.holstered) {
           if (s.ammo.reserve > 0) this.startReload();
           else if (!this.modifiers.bottomlessMag) this.wentDry();
         }
@@ -2618,9 +2634,9 @@ export class Weapons implements WeaponSystem, Guard {
       this.pressBuffer = 0;
       return;
     }
-    // Right click on a double gun pulls both triggers; on the Gaff it launches the tethered harpoon and reels while held.
+    // Right click on a double gun pulls both triggers. The Gaff's hook goes out on its cable, and holding fire reels it.
     const both = s.def.altBoth !== undefined && this.ctx.input.pressed('aim');
-    const grapple = s.def.harpoon === true && this.ctx.input.pressed('aim');
+    const grapple = s.def.harpoon === true && this.gaffHook;
     if (this.boltPending === s.def.id) {
       this.pressBuffer = 0;
       return;
@@ -2638,7 +2654,7 @@ export class Weapons implements WeaponSystem, Guard {
         return;
       }
     }
-    if ((this.pressBuffer <= 0 && !both && !grapple) || s.cooldown > 0) return;
+    if ((this.pressBuffer <= 0 && !both) || s.cooldown > 0) return;
     if (!this.canShoot(s)) {
       if (both || grapple) {
         if (!this.startReload()) this.wentDry();
@@ -3167,7 +3183,7 @@ export class Weapons implements WeaponSystem, Guard {
   private flashAtMuzzle(def: WeaponDef, at: THREE.Vector3, left: boolean, barrel: number, kind = def.muzzle): void {
     const { fx, render, viewmodel } = this.ctx;
     const dir = this.flashDir.set(0, 0, -1).applyQuaternion(render.camera.quaternion);
-    fx.muzzleFlash(this.flashPoint(at), dir, kind, { pattern: def.muzzlePattern, source: viewmodel, left, barrel, sight: this.scopeShown && def.id === 'sabot' });
+    fx.muzzleFlash(this.flashPoint(at), dir, kind, { pattern: def.muzzlePattern, source: viewmodel, left, barrel, sight: this.scopeShown && (def.id === 'sabot' || def.id === 'auger') });
   }
 
   /** The shared frame-of-the-shot beats: flash, light, sound, recoil, shake, brass, event. */

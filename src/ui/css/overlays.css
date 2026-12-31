@@ -229,3 +229,26 @@
 .sk-head { display: none; position: absolute; left: 0; top: 0; }
 .sk-head::before { content: ""; position: absolute; left: -0.55rem; top: -0.55rem; width: 1.1rem; height: 1.1rem; border: 1px solid #ff8a2a; transform: rotate(45deg); }
 .sk-n { position: absolute; left: 0.95rem; top: -1.15rem; font: 600 1.05rem/1 var(--mono, monospace); color: #ffb27a; text-shadow: 0 0 0.25rem #000; }
+
+/* --- The Auger's glass (hud/augerScope.ts): the Sabot's eyepiece round a tank gunner's picture. `--open` as above, `--turn` the range dial --- */
+
+.auger-scope { display: none; position: absolute; inset: 0; --open: 0; --turn: 0deg; --etch: rgba(232, 230, 214, 0.9); --lit: #ffa53c; --nose: #ffa53c; color: var(--etch); }
+.auger-scope[data-load="tungsten"] { --nose: #6fb2f2; }
+.auger-scope[data-load="scab"] { --nose: #e8c24a; }
+.as-ret { position: absolute; left: calc(50% - 30rem); top: calc(50% - 30rem); width: 60rem; height: 60rem; overflow: visible; filter: drop-shadow(0 0 0.1rem rgba(0, 0, 0, 0.95)); }
+.as-dial { stroke-width: 1.1; opacity: 0.88; transform: rotate(var(--turn)); transition: transform 0.16s ease-out; }
+.as-num { fill: currentColor; font: 700 9px var(--mono, monospace); text-anchor: middle; }
+.as-fine { stroke-width: 1.1; }
+.as-post { fill: currentColor; opacity: 0.85; }
+.as-lit { fill: var(--lit); filter: drop-shadow(0 0 0.3rem var(--lit)); }
+.as-wedge { stroke: var(--lit); stroke-width: 2.4; stroke-linejoin: miter; opacity: calc(1 - var(--open) * 0.5); }
+.as-left { transform: translate(calc(var(--open) * -20px), calc(var(--open) * 8px)); }
+.as-right { transform: translate(calc(var(--open) * 20px), calc(var(--open) * 8px)); }
+.as-range { position: absolute; left: calc(50% - 17.4rem); top: calc(50% + 11.6rem); display: flex; align-items: baseline; gap: 0.3rem; }
+.as-zoom { position: absolute; left: calc(50% - 17.4rem); top: calc(50% + 14rem); }
+/* The tray: ten rounds side by side, every other one a step back, as they lie on the gun. */
+.as-tray { position: absolute; left: calc(50% + 6.4rem); top: calc(50% + 11.2rem); display: flex; gap: 0.12rem; }
+.as-shell { display: block; width: 0.98rem; height: 3.3rem; fill: rgba(206, 168, 92, 0.94); }
+.as-shell:nth-child(even) { transform: translateY(0.5rem); }
+.as-nose { fill: var(--nose); }
+.as-shell.spent, .as-shell.spent .as-nose { fill: rgba(200, 210, 214, 0.15); }

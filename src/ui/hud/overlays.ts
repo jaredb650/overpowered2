@@ -7,6 +7,7 @@ import { CALLINS } from '../data';
 import { callInIcon } from '../icons';
 import type { Settings } from '../settings';
 import type { HudState } from '../state';
+import { AugerScope } from './augerScope';
 import { SabotScope } from './sabotScope';
 
 const RANGE_RATE = 1 / 10;
@@ -36,7 +37,7 @@ export const RETICLES: Partial<Record<WeaponId, { tag: string; svg: string }>> =
       </g>
     </svg>`,
   },
-  // The Sabot has a scope of its own (hud/sabotScope.ts).
+  // The Sabot and the Auger have scopes of their own (hud/sabotScope.ts, hud/augerScope.ts).
 };
 
 /** Distance to whatever the crosshair is on, refreshed a few times a second. */
@@ -58,11 +59,12 @@ export class Scope {
   private reticle: WeaponId | null = null;
   private reticles = new Map<WeaponId, HTMLElement>();
   private clock = 0;
-  private readonly sabot: SabotScope;
+  private readonly own: Partial<Record<WeaponId, SabotScope | AugerScope>>;
   private readonly plain: Shown;
 
   constructor(private readonly ctx: Ctx, private readonly settings: Settings) {
-    this.sabot = new SabotScope(ctx, settings);
+    const sabot = new SabotScope(ctx, settings), auger = new AugerScope(ctx, settings);
+    this.own = { sabot, auger };
     const range = span('sc-val');
     const mag = span('sc-val');
     const zoom = span('sc-tag');
@@ -82,7 +84,7 @@ export class Scope {
       div('sc-read sc-zoom', zoom),
     );
     this.plain = new Shown(plain, 'block');
-    this.el = div('scope', plain, this.sabot.el);
+    this.el = div('scope', plain, sabot.el, auger.el);
     this.shown = new Shown(this.el, 'block');
     this.range = new Num(range);
     this.mag = new Num(mag);
@@ -95,13 +97,13 @@ export class Scope {
   update(s: HudState, dt: number): void {
     this.shown.set(s.scoped);
     if (!s.scoped) return;
-    const own = s.weapon === 'sabot';
+    const own = this.own[s.weapon];
     this.plain.set(!own);
+    for (const id in this.own) if (id !== s.weapon) this.own[id as WeaponId]!.hide();
     if (own) {
-      this.sabot.update(s, dt);
+      own.update(s, dt);
       return;
     }
-    this.sabot.hide();
     if (s.weapon !== this.reticle) this.pickReticle(s.weapon);
     this.mag.set(s.mag);
     this.clock -= dt;

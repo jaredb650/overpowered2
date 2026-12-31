@@ -61,8 +61,8 @@ export const COURSE = [
   drill('pipe', 2, [-30, 0, -88], 'Scale the mast', 'Jump at the yellow post. Keep holding {forward} to climb above the band.',
     'Keep going to climb over onto the top. Hold a strafe to spin and {jump} to fling off. {slide} slides down.', [-30, 3, -94]),
 
-  drill('grapple', 2, [-26, 0, -81], 'Ride the Gaff cable', 'Aim at the orange ring. Hold {aim} to fire the tether and reel yourself in.',
-    'Release to swing. Steer with movement keys and press {fire} to cut loose. With no line out, {fire} shoots a harpoon.', [-26, 6, -103], { ...standard, weapons: ['gaff', 'smg', 'sword'] }),
+  drill('grapple', 2, [-26, 0, -81], 'Ride the Gaff cable', 'Aim at the orange ring. Hold {fire} to throw the hook and reel yourself in.',
+    'Release to swing. Steer with movement keys and press {reload} to cut loose. Hold {reload} with no line out to load the spear instead.', [-26, 6, -103], { ...standard, weapons: ['gaff', 'smg', 'sword'] }),
 
   drill('spring', 3, [0, 0, -155], 'Spring off a shoulder', 'Run close to the subject and tap {jump} as you reach them.',
     'Jump within one step. Springboards keep your double jump available. Chain them across a crowd.', [0, 0, -161]),

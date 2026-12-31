@@ -1,5 +1,7 @@
 # The AUGER: the 20 mm anti-tank rifle (Solothurn S-18/1000)
 
+**The model and the sights in this plan were replaced on 2026-12-31: `docs/notes/viewmodels.md`, "Auger viewmodel".**
+
 Plan written on `origin/dev` `8202badf`, branch `auger` (2026-12-04). **The gameplay half is built** (section 0 says what, with
 the numbers measured on the range); the model is the model builder's (section 6). Where a number below changed in the build,
 section 0 says so and the text gives the built number.

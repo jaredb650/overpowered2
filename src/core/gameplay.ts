@@ -148,6 +148,8 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   | 'furrowBayonet' | 'furrowScope' | 'furrowSawn' | 'furrowLong' | 'furrowAp' | 'furrowHp' | 'furrowPlusP'
   // The AUGER's mods (docs/proposals/auger.md section 3): telescope, bipod spades, tungsten core, scab rounds, geared crank.
   | 'augerScope' | 'augerBipod' | 'augerTungsten' | 'augerScab' | 'augerCrank'
+  // The Gaff's.
+  | 'gaffScope'
   // The Sabot's (weapons/sabot.ts): three sights, two loads beside the Raufoss, the accelerator, a suppressor, the nine-dart clip,
   // the two-way trigger, the bipod.
   | 'sabotHolo' | 'sabotLong' | 'sabotReader' | 'sabotPyro' | 'sabotFins' | 'sabotCoil' | 'sabotCan' | 'sabotMag' | 'sabotBinary' | 'sabotBipod';
@@ -335,6 +337,9 @@ export interface KatanaSlashIndicator {
 export interface WeaponSystem extends GameSystem {
   /** The body solves a latched cable on its fixed movement clock. */
   readonly harpoon?: Pick<import('../weapons/harpoon').Harpoon, 'grapple' | 'ropeOut' | 'state'>;
+  /** The Gaff has its grapple hook loaded, not its spear (hold R switches). */
+  readonly gaffHook?: boolean;
+  setGaffHook?(on: boolean): void;
   readonly katanaSheath?: { bloody: boolean };
   /**
    * The kick flight tracker (weapons/melee/kickFlight.ts) is following this body now: a man this screen's kick threw (`char`)
@@ -1332,6 +1337,23 @@ export interface VehicleTargets {
   listTargets?(out: VehicleRadarTarget[]): number;
 }
 
+/**
+ * What the Gaff's hook has hold of: a man to be reeled in (`haul`), one plate of his armour (`plate`), his shield (`shield`),
+ * or somebody too heavy to reel, who meets the player half way (`tow`, the harpoon's own).
+ */
+export type HookBite = 'haul' | 'plate' | 'shield' | 'tow';
+/** Still on the line, torn off him, handed to an execution, or lost (he died, or got loose). */
+export type HookStep = 'on' | 'torn' | 'executed' | 'lost';
+
+export interface HookSystem {
+  /** The hook meets a body. Null: nothing special, it lands as a harpoon does (co-op, PvP, machines, mission people). */
+  bite(enemy: EnemyInstance, point: THREE.Vector3, dir: THREE.Vector3, region: GoreRegion, bone: number): HookBite | null;
+  /** One frame of the line. `at` gets where the hook is, `along` the way its point faces. */
+  step(dt: number, reel: boolean, eye: THREE.Vector3, at: THREE.Vector3, along: THREE.Vector3): HookStep;
+  /** The line is cut or put away: whoever is on it is let go. */
+  drop(): void;
+}
+
 export interface EnemySystem extends GameSystem {
   /** Builds routes and cover once the world's navigation grid exists. */
   prepareMap?(): void;
@@ -1349,6 +1371,8 @@ export interface EnemySystem extends GameSystem {
   raycastAll(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, limit: number, precise?: boolean, throughShields?: boolean): EnemyRayHit[];
   /** The one place damage reaches an enemy. */
   applyDamage(enemy: EnemyInstance, damage: DamageInfo): DamageResult;
+  /** What the Gaff's grapple hook does to a body it bites (enemies/hook.ts). Absent on a stand-in. */
+  readonly hooks?: HookSystem;
   /** Knocks a living man flat along `dir` at `speed` m/s; he lies and gets up as after a blast. False for a boss, machine or held body. */
   knockdown?(enemy: EnemyInstance, dir: THREE.Vector3, speed: number): boolean;
   /**

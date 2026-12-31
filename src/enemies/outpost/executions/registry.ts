@@ -43,6 +43,7 @@ import handshake from './scenes/handshake';
 import pullStart from './scenes/pullStart';
 import { eliteGroundScenes } from './scenes/elite';
 import airTakedown from './scenes/airTakedown';
+import { gaffScenes } from './scenes/gaff';
 
 export const SCENES: readonly ExecScene[] = [
   pistol, knife, grenade, headRip, floorPistol, floorKnife, stomp,
@@ -50,7 +51,7 @@ export const SCENES: readonly ExecScene[] = [
   katanaFace, katanaBash, katanaBisect, katanaYSplit, katanaReversal,
   boneSpear, spearHand, faceDent, headChop, whipSnap,
   takedownStab, takedownBack, takedownSlit, takedownBrute,
-  ...claymoreScenes, ...foursScenes, ...furrowScenes, airTakedown, backhand, fingerGun, handshake, pullStart, ...eliteGroundScenes,
+  ...claymoreScenes, ...foursScenes, ...furrowScenes, airTakedown, backhand, fingerGun, handshake, pullStart, ...eliteGroundScenes, ...gaffScenes,
 ];
 
 /**

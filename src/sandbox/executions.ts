@@ -31,6 +31,9 @@
  *           scene open to it whatever its allowlist says. States stand, floor (both legs off, crawling), downed, fours, back;
  *           `fit=0` leaves out its own stand distance and camera height (creatures.ts)
  *
+ *   state=hooked (a `gaff*` scene's default): the real hook from the real Gaff at a well man `dist` metres off; `bare=1` his plates
+ *           off and his health down, `behind=1` his back to the player
+ *
  * window.__exec: ready (true once he stands in his state), play(kind?, state?), hideView(hide?), orbit(target, yaw, pitch, dist),
  * metrics(), victim(), again(kind, state, weapon?) (a fresh creature on a clean floor, for the next scene) for scripts.
  * Frame times for `metrics()` come from the game's own per-frame CPU time (`game.stats().cpuMs`).
@@ -59,7 +62,7 @@ const SETTLE_FRAMES = 150;
 /** Frames his brain stays off and the player is held in place, before both are let settle. */
 const HOLD_FRAMES = 30;
 
-type State = 'stand' | 'kneel' | 'cower' | 'panic' | 'floor' | 'downed' | 'fours' | 'back' | 'flee' | 'air';
+type State = 'hooked' | 'stand' | 'kneel' | 'cower' | 'panic' | 'floor' | 'downed' | 'fours' | 'back' | 'flee' | 'air';
 
 const SOLDIERS: ReadonlySet<EnemyId> = new Set<EnemyId>(['trooper', 'gunner', 'brute', 'rocketeer', 'sniper', 'riot', 'warden']);
 
@@ -100,7 +103,10 @@ export default async function executions(params: URLSearchParams): Promise<void>
   x.scenes = SCENES;
 
   let kind = (params.get('exec') ?? 'pistol') as ExecId;
-  let state = (params.get('state') ?? 'stand') as State;
+  let state = (params.get('state') ?? (kind.startsWith('gaff') ? 'hooked' : 'stand')) as State;
+  /** `hooked`: a man on his feet and well, `dist` metres off, taken with the real hook (hold fire) from the real gun. */
+  const hookDist = Number(params.get('dist') ?? 9);
+  let hooking = false;
   const side = params.get('cam') === 'side';
   const approach = params.get('approach');
   const facing = approach === 'rear' ? Math.PI : approach === 'left' ? -Math.PI / 2 : approach === 'right' ? Math.PI / 2 : 0;
@@ -110,7 +116,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
   x.flingOn = params.get('fling') !== '0';
   // The weapon in hand (the katana's scenes are its own), and the energy blade.
   const bayonet = kind.startsWith('furrow');
-  let weapon = (params.get('weapon') ?? (bayonet ? 'furrow' : null)) as WeaponId | null;
+  let weapon = (params.get('weapon') ?? (bayonet ? 'furrow' : state === 'hooked' ? 'gaff' : null)) as WeaponId | null;
   if (weapon) {
     ctx.weapons.give(weapon);
     ctx.weapons.switchTo(weapon);
@@ -122,6 +128,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
       ctx.weapons.fitMod?.(mod, true);
     }
   }
+  if (weapon === 'gaff') (ctx.weapons as unknown as { setGaffHook(on: boolean): void }).setGaffHook(true);
   if (params.get('energy') === '1') {
     ctx.weapons.grantMod?.('swordEnergy');
     ctx.weapons.fitMod?.('swordEnergy', true);
@@ -136,7 +143,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
 
   const p = ctx.player;
   p.maxHealth = p.health = 1e6;
-  const playerAt = state === 'air' ? new THREE.Vector3(0, 4.1, VICTIM_AT.z + 1.05) : state === 'panic'
+  const playerAt = state === 'hooked' ? new THREE.Vector3(0, 0, VICTIM_AT.z + hookDist) : state === 'air' ? new THREE.Vector3(0, 4.1, VICTIM_AT.z + 1.05) : state === 'panic'
     ? new THREE.Vector3(0, 0, VICTIM_AT.z + 1.5)
     : state === 'back'
       ? new THREE.Vector3(0, 0, VICTIM_AT.z + 1.6)
@@ -310,7 +317,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
   };
 
   const POSTURE: Record<State, PostureName> = {
-    stand: 'stand', kneel: 'kneel', cower: 'cower', panic: 'stand', floor: 'downed', downed: 'stand', fours: 'stand', back: 'stand', flee: 'flee', air: 'stand',
+    hooked: 'stand', stand: 'stand', kneel: 'kneel', cower: 'cower', panic: 'stand', floor: 'downed', downed: 'stand', fours: 'stand', back: 'stand', flee: 'flee', air: 'stand',
   };
   const putInState = (st: State): void => {
     state = st;
@@ -318,7 +325,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
     s.surrendered = false;
     s.fate = 'none';
     s.corner = 'none';
-    if (st === 'air') {
+    if (st === 'air' || st === 'hooked') {
       b.condition = 'healthy';
     } else if (st === 'stand') {
       if (creature) e.health = e.maxHealth * 0.35;
@@ -479,6 +486,23 @@ export default async function executions(params: URLSearchParams): Promise<void>
       }
       e.scriptedNpc = false;
       e.dummy = false;
+      if (state === 'hooked') {
+        x.force = k;
+        // `bare=1`: the armour gone and nearly dead, so a heavy man can be hauled.
+        if (params.get('bare') === '1') {
+          for (const pl of e.plates) {
+            pl.hp = 0;
+            pl.mesh.visible = false;
+          }
+          e.health = e.maxHealth * 0.3;
+        }
+        if (away) e.yaw = Math.PI;
+        hooking = true;
+        p.yaw = 0;
+        p.pitch = Math.atan2(e.center.y + 0.08 - p.eye.y, hookDist);
+        ctx.input.simulate('fire', true);
+        return true;
+      }
       if (state === 'air') e.yaw = airYaw;
       else if (away || state === 'back' || state === 'flee') e.yaw = Math.PI;
       if (state === 'flee') e.velocity.set(0, 0, -6);
@@ -541,6 +565,11 @@ export default async function executions(params: URLSearchParams): Promise<void>
   const tick = (): void => {
     frames++;
     hold();
+    // The trigger is held until a scene has him.
+    if (hooking && x.active) {
+      hooking = false;
+      ctx.input.simulate('fire', false);
+    }
     if (warm && !warmed && frames > HOLD_FRAMES) {
       warmed = true;
       o.killOutright(warm, { amount: 999, type: 'melee', point: warm.center.clone(), dir: new THREE.Vector3(0, 0, -1), force: 25, source: 'lab', region: 'chest' });

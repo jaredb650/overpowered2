@@ -458,7 +458,7 @@ Four new weapons, 43 shop mods, two pistol remodels, player-facing renames, and 
   - **Bodkin** (`bodkin`, key 1, `base: 'smg'`, `mode: 'burst'`): bullpup high-velocity flechette rifle inspired by the Steyr ACR — 3-round burst, 27 damage/round, 0.35 m penetration, low recoil, 24-round mag; mods: `bodkinAcog`, `bodkinDot`, `bodkinLong`, `bodkinCan`, `bodkinMag`, `bodkinAuto` (full-auto conversion), `bodkinOicw` (over-barrel 20mm smart airburst launcher).
   - **Billhook** (`billhook`, key 2, `base: 'shotgun'`, `mode: 'semi'`): SPAS-12-inspired semi-auto combat shotgun — 8 shells, 6 pellets × 28, rapid semi-auto with tube reload; mods: `billhookChoke`, `billhookLong`, `billhookExt`, `billhookDot`, `billhookDragon` (Dragon's Breath incendiary), `billhookFlechette`, `billhookSlug`.
   - **Autoclave** (`autoclave`, key 7, `base: 'lance'`): the directed microwave emitter. **Replaced on 2026-12-02 by the Bellows**, under the same id: see "The Bellows" above.
-  - **Gaff** (`gaff`, key 0, `base: 'stakegun'`): primary fire skewers up to six enemies and pins them to a wall. Tap secondary to latch the coiled cable. Hold to reel in, release to swing and steer, then cut with primary fire to carry momentum. A full reel reaches a mantle, wall climb or permitted vehicle hijack. `src/weapons/harpoon.ts` tracks the anchor and `src/player/grapple.ts` constrains movement before the capsule sweep.
+  - **Gaff** (`gaff`, key 0, `base: 'stakegun'`): the spear skewers up to six enemies and pins them to a wall; hold R for the grapple hook. See "The Gaff's grapple hook" below.
 - **Shop & UI renames:** `"MILKOR MGL"` → **`RGL`** and `"METAL STORM"` → **`IRON STORM`** across all player-facing UI, shop, HUD, and loadout copy; internal ids (`mgl`, `metalstorm`) remain unchanged.
 - **Autoraffica smart-gun rework (`src/weapons/smartaim.ts`):** Hold `R` toggles between 3-round burst and smart fire. In smart mode, holding LMB paints up to 6 enemy heads inside the smart cone with a short per-head charge-up and an on-head radial loading indicator (`src/ui/hud/locks.ts`). Releasing LMB at **any** point (while painting or while firing) cancels the sequence immediately; keeping LMB held automatically snaps through every locked head. Akimbo pistols hide the static twin crosshair at rest and only reveal it when firing or moving.
 - **Riot shield (`src/weapons/shield.ts`):** Available on all 4 pistols (`rivetShield`, `ultramagShield`, `judgeShield`, `autorafficaShield`, mutually exclusive with akimbo). Held down at rest and raised with right-click (hold RMB) behind a narrow armoured viewing slit; blocks frontal standard bullets, filling an arm-fatigue meter until full fatigue forces the shield down on cooldown. AP rounds, rockets/blasts, and flanking shots bypass it. Teammates' raised shields also intercept enemy shots in co-op.
@@ -471,6 +471,20 @@ Four new weapons, 43 shop mods, two pistol remodels, player-facing renames, and 
   - **Autocannon long barrel** (`autocannonBarrel`): faster muzzle velocity and extra direct-hit damage against vehicles and bosses.
   - **Awl crosshair (`src/ui/hud/overlays.ts`):** Black CS-style fine duplex scope reticle.
 - **Missions beaten twice (`src/contracts/starter.ts`, `src/campaign/starter.ts`):** Wins are tracked per mission; once a mission has 2 wins, its starter weapon loadout screen keeps the primary choice (SMG, Gimlet, or Harrow) and unlocks every mod for the chosen starter gun for free with no point cap.
+
+## The Gaff's grapple hook
+
+Reworked 2026-12-31 (owner). **Hold R (0.3 s) switches spear and hook** (the row's `altAmmo`, `Weapons.gaffHook`); **right click aims** (irons at zoom 0.3; the mod `gaffScope`, 700 credits, wave 13, Endless Humans wave 7, is the 4x ACOG). A mission that issues the Gaff starts it on the hook (`campaign/host.ts`, `setGaffHook`).
+
+- **Hook controls:** fire throws it on its cable; **holding fire reels**, letting go swings, **R cuts** (a cut that is held on does not also switch). `src/weapons/harpoon.ts` flies it and draws the cable, `src/player/grapple.ts` constrains the player before the capsule sweep, `src/weapons/hookModel.ts` is its shape.
+- **A body** is `src/enemies/hook.ts`'s to judge (`EnemySystem.hooks`, numbers in `HOOK`):
+  - *Ordinary man:* out of the fight, unhurt, held on the line. Reeled in at 27 m/s off his feet, sliding round walls and lifted over ledges (`moveToPose`); 2.3 m out an execution takes him (`Executions.beginHaul`, `docs/notes/executions.md`, "The Gaff's four"). Not reeled for 5 s, he works loose. Player in the air: he is held 1.35 m off for up to 1.6 s until they land. Men in his way go down (`BOWLED OVER`, 50 points).
+  - *Riot shield toward the hook:* the reel pulls it out of his hand; 1.25 s off balance, no damage.
+  - *Armoured* (`armoured()`: a boss, a Brute, an Elite, 400 health, or 3 plates on): the reel tears off the plate the hook bit, else the nearest one left. One plate a throw, 0.75 s off balance, no damage. Bare and over 40 % health he takes 170 and the old two-way tug (`tow`); bare and under it he is hauled.
+  - *Machines, bosses with no plates, mission people, a man already down, and anyone in co-op or PvP:* `bite` answers null and the hook lands as the harpoon always did (550, skewer, tug).
+- **The hook comes home** on its cable after a man, a plate, a shield or a miss, and the round is given back (`Harpoon.recovered`). Cut on a wall or a man, it is spent.
+- Pulled plates and shields fly to the player's feet whole and land (`PlateDebris.pull`, `pullShield`, `land`).
+- Proofs: `src/enemies/hook.test.ts`; `/?sandbox=executions&exec=gaffRipcord&dist=9[&type=][&bare=1][&behind=1]` throws the real hook; `tools/scripts/gaff-live.mjs` is a bot in a real fight; `tools/scripts/gaff-gun.mjs` the gun's stills.
 
 ## The Flail light machine gun
 
@@ -2218,7 +2232,7 @@ The plan and its measured numbers: `docs/proposals/auger.md`. Key 4 after the Aw
 `base: 'sabot'` (hands over when dry), bought in the shop (2600, wave 8; Endless Humans wave 4) and at the tail of `CACHE_ORDER`.
 Rules and numbers in `src/weapons/auger.ts` (pure), the code that runs them in `src/weapons/augerFire.ts`.
 
-- **Row** (`WEAPONS.auger`): semi, 0.7 s, 10 rounds, reload 2.6 s (1.87 with a round chambered), draw 0.4, iron sights (`ads`
+- **Row** (`WEAPONS.auger`): semi, 0.7 s, 10 rounds, reload 2.6 s (1.87 with a round chambered), draw 0.4, a reflector sight (`ads`
   zoom 0.36, 0.36 s), no spread. 450 damage (head x2), `severMult` 8, force 300, budget 1.2 m of concrete with a body costing 0.5
   (two pass, the third stops it: 450 / 366 / 281), `armorPiercing` (the Sabot's plate rule), 650 on bosses and vehicles (`AUGER_ON_ARMOUR` = 0.2 on tanks and attack helicopters, plus weak points; spall hits vehicles as `auger_spall` and bounces off armour).
   Muzzle `auger` (the harmonica brake's side jets, `AUGER_BRAKE_FLASH`, and a grey burst, `AUGER_BLAST`), tracer `auger`
@@ -2244,7 +2258,7 @@ Rules and numbers in `src/weapons/auger.ts` (pure), the code that runs them in `
   Breakables: the Sabot's class (`HEAVY_MGS`). Heard by the soldiers as a heavy gun (`acoustics.ts`).
 - **Feel**: shove 2.2 m/s back along the level aim on the ground, 3.5 along the aim in the air, none in a move or braced
   (`augerPush`); heavy steel bolt ka-chunk (`auger_action`) 0.17 s and ringing 20 mm brass shell ejection (`auger_shell_eject`) 0.25 s after each shot. Sounds: `docs/notes/audio.md`.
-- **Mods** (shop, lab panel from `MOD_ORDER`, `augerMods.test.ts`): Telescopic sight `augerScope` (4x, `ads` 0.69 / 0.34);
+- **Mods** (shop, lab panel from `MOD_ORDER`, `augerMods.test.ts`): Telescopic sight `augerScope` (6x, a full picture: `scope`, `scopeFov`; `ui/hud/augerScope.ts`);
   Bipod spades `augerBipod` (`brace`: still on the ground under 1 m/s for 0.25 s braces it: 0.5 s between shots, kick and shake
   x0.5, punch x0.6, no shove; moving unbraces at once; the level goes to the model as its charge every frame and stays through a
   reload); Tungsten core `augerTungsten` (2.4 m, 0.4 a body, 400 damage, 800 on bosses, force 200, half the fragments, Sabot

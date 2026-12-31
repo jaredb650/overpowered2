@@ -357,6 +357,35 @@ describe('Gaff viewmodel (src/weapons/viewmodels/models/gaff.ts)', () => {
   });
 });
 
+describe('Gaff loads and sights', () => {
+  it('shows the spear or the hook, never both, and gone once thrown', () => {
+    const def = gaffDef(makeKit());
+    const a = makeAnim(def);
+    const shown = (hook: number, mag: number) => {
+      def.model.resetParts();
+      a.hook = hook;
+      a.mag = mag;
+      a.gunR.set(0, 0, 0);
+      def.animate(a);
+      expect(a.gunR.y).toBe(0);
+      expect(a.gunR.z).toBe(0);
+      return [def.model.parts.spear!.visible, def.model.parts.hook!.visible];
+    };
+    expect(shown(0, 1)).toEqual([true, false]);
+    expect(shown(1, 1)).toEqual([false, true]);
+    expect(shown(0.5, 1)).toEqual([false, true]);
+    expect(shown(1, 0)).toEqual([false, false]);
+  });
+
+  it('has irons to aim over and a scope to fit', () => {
+    const def = gaffDef(makeKit());
+    // The eye is behind the rear notch, not between the two sights.
+    expect(def.sight![2] + def.relief!).toBeGreaterThan(def.rear![2]);
+    expect(def.mods!.gaffScope!.eye).toBeDefined();
+    expect(def.mods!.gaffScope!.sight![1]).toBeGreaterThan(def.sight![1]);
+  });
+});
+
 describe('Harpoon controller (src/weapons/harpoon.ts)', () => {
   const origin = new THREE.Vector3(0, 1.7, 0);
   const muzzle = new THREE.Vector3(0.2, 1.55, -0.4);
@@ -660,8 +689,8 @@ describe('Harpoon controller (src/weapons/harpoon.ts)', () => {
   });
 });
 
-describe('Gaff Weapons integration (gaff_shot, LMB untethered, RMB hold-to-reel)', () => {
-  it('wires gaff_shot sample and separates untethered LMB fire from RMB click-and-hold grapple', async () => {
+describe('Gaff Weapons integration (spear, and on hold R the grapple hook)', () => {
+  it('fires a free spear, changes to the hook on a held R, reels on held fire, cuts on R, and aims on right click', async () => {
     const def = lookup('gaff_shot');
     expect(def?.kind).toBe('sample');
     expect(def?.file).toBe('guns/gaff_shot.mp3');
@@ -687,32 +716,56 @@ describe('Gaff Weapons integration (gaff_shot, LMB untethered, RMB hold-to-reel)
     expect(r.weapons.ammo().mag).toBe(1);
     expect(r.weapons.harpoon.embeddedCount).toBe(1);
 
-    // Release before impact. The line must still latch, and the next press only reels.
+    // Right click is the sights now, never a shot.
     r.record.sounds.length = 0;
     r.input.simulate('aim', true);
+    r.run(0.4);
+    expect(r.record.sounds).not.toContain('gaff_shot');
+    expect(r.weapons.harpoon.ropeOut).toBe(false);
+    r.input.simulate('aim', false);
+    r.run(0.1);
+
+    // A tap of R is a reload (nothing to load: no change). Held, it puts the hook on.
+    expect(r.weapons.gaffHook).toBe(false);
+    r.input.simulate('reload', true);
+    r.run(0.1);
+    r.input.simulate('reload', false);
+    r.run(0.1);
+    expect(r.weapons.gaffHook).toBe(false);
+    r.input.simulate('reload', true);
+    r.run(0.4);
+    r.input.simulate('reload', false);
+    r.run(0.1);
+    expect(r.weapons.gaffHook).toBe(true);
+
+    // Let go before impact. The line must still latch, and the next press only reels.
+    r.record.sounds.length = 0;
+    r.input.simulate('fire', true);
     r.run(1 / 60);
     expect(r.record.sounds).toContain('gaff_shot');
     expect(r.weapons.harpoon.ropeOut).toBe(true);
-
-    r.input.simulate('aim', false);
+    r.input.simulate('fire', false);
     r.run(0.6);
     expect(r.weapons.harpoon.state).toBe('anchored_wall');
     expect(r.weapons.harpoon.reeling).toBe(false);
-    r.input.simulate('aim', true);
+    r.input.simulate('fire', true);
     r.run(0.15);
     expect(r.weapons.harpoon.reeling).toBe(true);
-    r.input.simulate('aim', false);
+    r.input.simulate('fire', false);
     r.run(0.1);
     expect(r.weapons.harpoon.reeling).toBe(false);
     expect(r.weapons.harpoon.ropeOut).toBe(true);
     expect(r.weapons.reloading).toBe(false);
 
-    // A held cut cannot queue a second shot when the new harpoon is ready.
-    r.input.simulate('fire', true);
+    // The cut: held on past the switch time, it does not also put the spear back.
+    r.input.simulate('reload', true);
     r.run(1 / 60);
     expect(r.weapons.harpoon.ropeOut).toBe(false);
     expect(r.weapons.reloading).toBe(true);
-    r.run(2.4);
+    r.run(0.5);
+    r.input.simulate('reload', false);
+    expect(r.weapons.gaffHook).toBe(true);
+    r.run(2);
     expect(r.weapons.ammo().mag).toBe(1);
     expect(r.record.sounds.filter(id => id === 'gaff_shot')).toHaveLength(1);
   });

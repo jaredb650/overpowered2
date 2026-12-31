@@ -62,6 +62,8 @@ export const FurnitureTuning = {
   tripRest: 40,
   /** What a flame's damage counts for on something that burns: it is there to light it, not to knock it down. */
   flame: 0.12,
+  /** A body through a blind: how fast at most it is thrown (rad/s) and how far, then its swing back: the pull and what stops it. */
+  brush: { speed: 8, far: 1.3, spring: 34, damp: 2.4 },
   /** Seconds a blind clatters after it is touched. */
   clatter: 2.6,
 };
@@ -124,7 +126,7 @@ export interface PartSpec {
   blast?: number;
   /** Water behind it: a hit holes it and it runs for a while. A pipe jets where it was hit, a sprinkler rains. */
   leak?: 'pipe' | 'sprinkler';
-  /** Hangs by its top edge from this point and clatters when touched. */
+  /** Hangs by its top edge from this point, clatters when touched, and swings aside for a body, which never stops against it. */
   sway?: readonly [number, number, number];
   /** Swings from this point, in the item's frame, before it drops: `axis` it turns about and the angle it comes to rest at. */
   hang?: { at: readonly [number, number, number]; axis: readonly [number, number, number]; angle: number };
@@ -265,6 +267,8 @@ export interface Item {
   oneBox: boolean;
   readonly anchor: THREE.Vector3;
   readonly thin: boolean;
+  /** A part of it sways: bodies go through it, whatever they hit it with. */
+  readonly hung: boolean;
   readonly skin: number;
   readonly mid: THREE.Vector3;
   readonly reach: number;
@@ -277,8 +281,8 @@ export interface Item {
 export const MODES = 6;
 const LIT = 4, OUT = 5;
 const ROW = 256;
-const WHOLE = groups(CG.World, 0xffff), SLIGHT = groups(CG.World, CG.Sturdy);
-const solidity = (item: { thin: boolean }): number => (item.thin ? SLIGHT : WHOLE);
+const WHOLE = groups(CG.World, 0xffff), SLIGHT = groups(CG.World, CG.Sturdy), HUNG = groups(CG.World, CG.Hung);
+const solidity = (item: { thin: boolean; hung: boolean }): number => (item.hung ? HUNG : item.thin ? SLIGHT : WHOLE);
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _h = new THREE.Vector3(), _d = new THREE.Vector3(), _k = new THREE.Vector3();
 const _p1 = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
@@ -322,6 +326,12 @@ export class Bones extends THREE.Skeleton {
   }
 }
 
+/**
+ * A blind on the move: the rattle of a hit (`since`, `hard`), and how far a body has pushed it into the room (or out of the window, below
+ * 0) and how fast it goes. `open`: someone has been through, so there is no pane behind it to stop it.
+ */
+interface Sway { p: Part; since: number; hard: number; angle: number; speed: number; touched: boolean; open: boolean }
+
 export class Furniture {
   readonly root = new THREE.Group();
   readonly parts: Part[] = [];
@@ -336,7 +346,9 @@ export class Furniture {
   private readonly loose: Part[] = [];
   private readonly shrubs: Part[] = [];
   private readonly swinging: Part[] = [];
-  private readonly swaying: { p: Part; since: number; hard: number }[] = [];
+  private readonly swaying: Sway[] = [];
+  /** What sways, for a body to brush aside. */
+  private readonly hanging: Part[] = [];
   private readonly leaks: { p: Part; at: THREE.Vector3; dir: THREE.Vector3; since: number; due: number; loop: LoopHandle | null; long: boolean; wet: WaterSource | null }[] = [];
   /** The sprinkler heads, with how hot it is under each and when it last ran. */
   readonly heads: { p: Part; heat: number; at: number; ran: number; room: number }[] = [];
@@ -400,7 +412,7 @@ export class Furniture {
       for (let i = s.first; i < s.end; i++) box.expandByPoint(lo[i]!).expandByPoint(hi[i]!);
       const mid = world(box.getCenter(new THREE.Vector3()));
       const item: Item = {
-        id, q, wq: q, wm: mid, keeper: null, oneBox: false, anchor: world(new THREE.Vector3(...s.anchor)), thin: s.thin, skin: s.skin, mid, reach: box.getSize(_v).length() / 2,
+        id, q, wq: q, wm: mid, keeper: null, oneBox: false, anchor: world(new THREE.Vector3(...s.anchor)), thin: s.thin, hung: set.parts.slice(s.first, s.end).some(w => w.spec.sway), skin: s.skin, mid, reach: box.getSize(_v).length() / 2,
         whole: s.colliders, parts: [], split: false,
       };
       for (let i = s.first; i < s.end; i++) {
@@ -412,6 +424,7 @@ export class Furniture {
           tint: [tint[i]![0]! / n, tint[i]![1]! / n, tint[i]![2]! / n], lit: lit[i]!, p: c.clone(), q: q.clone(), collider: null, body: null, still: 0, since: 0, fallSpeed: 0, arc: null,
         };
         this.parts.push(part);
+        if (w.spec.sway) this.hanging.push(part);
         item.parts.push(part);
         if (part.spec.stuff === 'shrub') this.shrubs.push(part);
         if (part.spec.leak === 'sprinkler') this.heads.push({ p: part, heat: 0, at: 0, ran: -Infinity, room: 0 });
@@ -621,7 +634,7 @@ export class Furniture {
       box.getCenter(_v).applyQuaternion(item.q).add(item.mid);
       box.getSize(_h).multiplyScalar(0.5);
       const c = this.ctx.physics.addStaticBox(_v, _h.max(_w.set(0.015, 0.015, 0.015)), item.q, item.parts[0]!.def.surface);
-      c.setCollisionGroups(SLIGHT);
+      c.setCollisionGroups(solidity(item));
       item.whole.push(c);
       this.byCollider.set(c.handle, item);
     }
@@ -878,20 +891,71 @@ export class Furniture {
   /** A blind knocked: it swings off its top edge and slaps back until it is still. */
   private clatter(p: Part, amount: number): void {
     if (p.state !== S.Whole) return;
-    const hard = Math.min(1, 0.35 + amount / 90), s = this.swaying.find(o => o.p === p);
-    if (s) { s.since = this.time; s.hard = Math.max(hard, s.hard * 0.7); } else this.swaying.push({ p, since: this.time, hard });
+    const hard = Math.min(1, 0.35 + amount / 90), s = this.swayOf(p);
+    s.hard = Math.max(hard, s.hard * 0.7);
+    s.since = this.time;
     this.mark(p, S.Whole);
     this.ctx.audio.play('metal_clang', { position: p.p, pitch: 2.4, volume: 0.28, pitchJitter: 0.2 });
   }
 
-  private sway(i: number): void {
-    const { p, since, hard } = this.swaying[i]!, age = this.time - since;
-    const done = age > FurnitureTuning.clatter || p.state !== S.Whole;
+  private swayOf(p: Part): Sway {
+    let s = this.swaying.find(o => o.p === p);
+    if (!s) this.swaying.push(s = { p, since: this.time, hard: 0, angle: 0, speed: 0, touched: false, open: false });
+    return s;
+  }
+
+  /**
+   * Bodies in the blinds: each is thrown aside the way the body goes and swings back behind it. Nothing here holds anyone, so in co-op
+   * every game moves its own from the bodies it sees.
+   */
+  private brush(): void {
+    if (!this.hanging.length) return;
+    for (const s of this.swaying) s.touched = false;
+    const { player, enemies } = this.ctx, remotes = this.net?.remotes, alive = enemies?.alive;
+    if (player?.alive && player.position instanceof THREE.Vector3) this.brushed(player.position, player.velocity);
+    if (remotes) for (const r of remotes.values()) if (r.char.root.visible) this.brushed(r.char.root.position);
+    if (alive) for (let i = 0; i < alive.length; i++) this.brushed(alive[i]!.position, alive[i]!.velocity);
+  }
+
+  private brushed(at: THREE.Vector3, v?: THREE.Vector3): void {
+    for (const p of this.hanging) {
+      // Its feet under the head rail and its head over the slats' foot.
+      if (p.state !== S.Whole || at.y > p.c.y + p.half.y || at.y + 1.8 < p.c.y - p.half.y) continue;
+      if (Math.abs(at.x - p.c.x) > 2 || Math.abs(at.z - p.c.z) > 2) continue;
+      _v.subVectors(at, p.c).applyQuaternion(_q.copy(p.item.q).invert());
+      const side = _v.z;
+      if (Math.abs(_v.x) > p.half.x + 0.3 || Math.abs(side) > 0.45) continue;
+      // One whose speed is not known pushes it away from the side it is on.
+      const into = v ? _w.copy(v).applyQuaternion(_q).z : side > 0 ? -4 : 4;
+      if (Math.abs(into) < 0.6) continue;
+      const { speed, far } = FurnitureTuning.brush, still = !this.swaying.some(o => o.p === p);
+      if (still) this.clatter(p, 20);
+      const s = this.swayOf(p);
+      // The middle of a body is only ever past the slats when the pane behind them has gone. Until then they lie on it.
+      if (side <= 0.05) s.open = true;
+      if (into < 0 && !s.open) continue;
+      s.touched = true;
+      s.speed = THREE.MathUtils.clamp(into / (2 * p.half.y), -speed, speed) * (1 - Math.min(1, Math.abs(s.angle) / far));
+    }
+  }
+
+  private sway(i: number, dt: number): void {
+    const s = this.swaying[i]!, { p, since, hard } = s, age = this.time - since, { spring, damp, far } = FurnitureTuning.brush;
+    if (s.angle || s.speed) {
+      for (let t = dt; t > 1e-6; t -= 1 / 60) {
+        const h = Math.min(t, 1 / 60);
+        if (!s.touched) s.speed += (-s.angle * spring - s.speed * damp) * h;
+        s.angle = THREE.MathUtils.clamp(s.angle + s.speed * h, -far, far);
+        if (s.angle < 0 && !s.open) { s.angle = 0; s.speed *= -0.35; }
+      }
+      if (Math.abs(s.angle) < 0.004 && Math.abs(s.speed) < 0.03) s.angle = s.speed = 0;
+    }
+    const done = (age > FurnitureTuning.clatter && !s.angle && !s.speed && !s.touched) || p.state !== S.Whole;
     if (done) this.swaying.splice(i, 1);
     if (p.state !== S.Whole) return;
-    const fade = done ? 0 : hard * Math.exp(-age * 1.7);
+    const fade = done || age > FurnitureTuning.clatter ? 0 : hard * Math.exp(-age * 1.7);
     // Into the room and never through the glass behind it; the slats rattle askew on their cords.
-    _q2.setFromEuler(_e.set(-Math.abs(Math.sin(age * 5.5)) * 0.4 * fade, 0, Math.sin(age * 13 + p.id) * 0.035 * fade));
+    _q2.setFromEuler(_e.set(-Math.abs(Math.sin(age * 5.5)) * 0.4 * fade * (s.angle < 0 ? -1 : 1) - s.angle, 0, Math.sin(age * 13 + p.id) * 0.035 * fade));
     p.q.copy(p.item.q).multiply(_q2);
     this.turnAbout(p, p.spec.sway!);
     this.pose(p);
@@ -1237,10 +1301,11 @@ export class Furniture {
     this.time += dt;
     this.fires.remote = !!this.net?.guest;
     this.fires.update(dt);
+    if (dt > 0) this.brush();
     if (!this.moved) return;
     if (this.dimAt >= 0 && this.time >= this.dimAt) this.dim();
     for (let i = this.swinging.length - 1; i >= 0; i--) this.swing(this.swinging[i]!, i);
-    for (let i = this.swaying.length - 1; i >= 0; i--) this.sway(i);
+    for (let i = this.swaying.length - 1; i >= 0; i--) this.sway(i, dt);
     this.pour(dt);
     if (this.time < this.unrest) this.recheck();
     for (let i = this.loose.length - 1; i >= 0; i--) {
@@ -1395,8 +1460,8 @@ export class Furniture {
     for (const h of this.heads) { h.heat = 0; h.ran = -Infinity; }
     for (const p of this.parts) {
       this.clean(p);
-      // A jolted panel is whole and crooked.
-      if (p.state !== S.Whole || p.hp < health(p)) this.restore(p);
+      // A jolted panel is whole and crooked, and so is a blind still swinging.
+      if (p.state !== S.Whole || p.hp < health(p) || this.swaying.some(o => o.p === p)) this.restore(p);
     }
     for (const item of this.items) if (item.split) this.unsplit(item);
     this.bones?.flush();
