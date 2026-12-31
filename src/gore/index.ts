@@ -40,6 +40,8 @@ import { fateAt, Fallout } from '../progression/callins/nukeBands';
 import { FireField, FireTuning, type ParkedFire } from './fire';
 import { tickFlesh } from './cooked';
 import { Gore4 } from '../core/gore4';
+import { Gore14 } from '../core/gore14';
+import { Spills } from './spill';
 import { Gore13 } from '../core/gore13';
 import { Gore6 } from '../core/gore6';
 import { Recovery } from '../core/recovery';
@@ -776,6 +778,8 @@ export class Gore implements GoreSystem {
   readonly whip: WhipSnapGore;
   /** Overgrowth-style dynamic character blood staining and gravity surface dripping (surfaceBlood.ts). */
   readonly surfaceBlood: SurfaceBloodField;
+  /** Opened trunks and stumps slopping globs out (gore 14). */
+  readonly spills: Spills;
   /** The blood a flying piece trails (trail.ts): one budget for trunk pieces, limbs and loose pieces. */
   readonly trail: GibTrail;
   /** Everything alight or smouldering: the living, corpses and limbs (fire.ts). */
@@ -857,6 +861,7 @@ export class Gore implements GoreSystem {
     this.ropes = new RopeField(ctx, this.blood, this.chunks.organPieces);
     if (Gore4.viscera) this.tracks.onPlant = (x, y, z) => this.ropes.press(x, y, z);
     this.ropes.ensure();
+    this.spills = new Spills(ctx, (at, r) => this.blood.addWetSpot(at.x, at.y, at.z, r));
     this.surfaceBlood = new SurfaceBloodField(ctx, this.blood, this.spurts, null, this.pours);
     this.pours.onWetSpot = (x, y, z, r) => this.blood.addWetSpot(x, y, z, r);
     this.pours.strings.release = (at, velocity) => this.blood.shed(at, velocity, 1.08);
@@ -3299,6 +3304,8 @@ export class Gore implements GoreSystem {
     else if (!damage.vaporize) {
       this.ctx.fx.bloodHit(point, damage.dir, share < 1 ? 0.9 : 1.3);
       this.blood.spray(point, damage.dir, share < 1 ? 4 : 7, 7, 0.4, 0.1);
+      this.gush(point, _ov.copy(damage.dir).negate(), scale, share < 1 ? 3 : 5, 3.4, 0.024, 0.8, 0.8, 0.04);
+      this.spills.open(char.bones[bone], char.root, point, _ov, 0.045 * scale, share < 1 ? 0.35 : 0.5, 2.6);
       this.surfaceBlood.bleedWound(char, {
         bone, point, normal: _ov.copy(damage.dir).negate(),
         tier: 2, duration: share < 1 ? 14 : 18, withSpurt: false, zone: `strip:${bone}`,
@@ -3417,6 +3424,13 @@ export class Gore implements GoreSystem {
     const { fx } = this.ctx;
     fx.bloodHit(out, damage.dir, step.bore > 0 ? 1.6 : 1.2);
     fx.bloodPuff?.(out, damage.dir, 1, step.bore > 0 ? 1.5 : 1.1, 'blowout');
+    if (!damage.vaporize) {
+      _ov.copy(damage.dir).negate();
+      this.gush(point, _ov, scale, step.bore > 0 ? 8 : 5, 4.1, 0.029, 0.95, 1.1);
+      this.slop(point, _ov, scale, step.bore > 0 ? 8 : 5);
+      this.gush(out, damage.dir, scale, step.bore > 0 ? 9 : 5, 6, 0.031, 0.5, 0.7);
+      this.spills.open(char.bones[t.hb], char.root, point, _ov, 0.09 * scale, 0.9, 3.5);
+    }
     this.blood.splatterAlong(out, damage.dir, step.bore > 0 ? 6 : 3, 8, 0.6);
     this.blood.spray(out, damage.dir, step.bore > 0 ? 10 : 6, 8, 0.35, 0.12);
     if (!damage.vaporize) {
@@ -4291,6 +4305,10 @@ export class Gore implements GoreSystem {
       this.spurts.start(parent, s.offset, s.axis, char.root, (s.ends - s.started) * 0.75, Math.min(1.35, power), def.region === 'head' ? 0.72 : 0.32);
       parent.updateWorldMatrix(true, false);
       _v.copy(s.offset).applyMatrix4(parent.matrixWorld);
+      // Round the jet, what the stump loses all at once and what runs out of it after.
+      _v2.copy(s.axis).transformDirection(parent.matrixWorld);
+      this.gush(_v, _v2, 1, 5 * Math.min(1.2, power), 3.2, 0.024, 0.6, 0.6, 0.03);
+      this.spills.open(parent, char.root, _v, _v2, 0.04, 0.55, 3);
       if (s.started - this.lastStumpSpray >= 2.2) {
         this.lastStumpSpray = s.started;
         const canLong = s.started - this.lastLongSpray >= 12;
@@ -4718,6 +4736,7 @@ export class Gore implements GoreSystem {
       for (let i = 0; i < info.count; i++) if (_mask[i] === 1) body.skip[i] = 1;
     }
     fx.headBurst(at, dir);
+    this.gush(at, _v.copy(dir).multiplyScalar(0.9).addScaledVector(_up, 0.6).normalize(), 1, 10, 5.2, 0.027, 0.75, 1.1, 0.05);
     // Follow the moving skull through the swell, even during a tumble.
     (impact ? char.bones[headBone]! : char.root).getWorldQuaternion(_q);
     // The hit radius sits inside the skin, and a helmet bigger still: the pieces are a little over it.
@@ -4752,6 +4771,12 @@ export class Gore implements GoreSystem {
     const along = _v.copy(damage.dir).applyQuaternion(_q);
     const localY = head.worldToLocal(_v2.copy(at)).y;
     const impact = headImpact(damage);
+    if (!damage.source.startsWith('execute_')) {
+      // What was in the broken half: some with the shot, some back out of the hole, and the rest runs down the face.
+      this.gush(at, _v3.copy(damage.dir).addScaledVector(_up, 0.35).normalize(), 1, impact === 'buck' ? 9 : 7, 5.4, 0.022, 0.7, 0.9, 0.04);
+      this.gush(at, _v3.copy(damage.dir).multiplyScalar(-0.7).addScaledVector(_up, 0.5).normalize(), 1, 4, 2.6, 0.022, 0.8, 0.6, 0.03);
+      this.spills.open(head, char.root, at, _v3.copy(damage.dir).negate(), 0.045, 0.6, 3);
+    }
     if (impact && this.faces.breakOnKill(char, damage, impact, this.owned.get(char)?.down === null)) {
       // The fitted section throws its own shell and tissue on the next
       // update. A second stock burst would obscure the surviving face.
@@ -5629,6 +5654,16 @@ export class Gore implements GoreSystem {
     fx.bloodPuff?.(exit, dir, 1, 1.85, 'blowout');
     fx.bloodMist(exit, 0.65, 'blowout');
     fx.bloodSpray?.(exit, dir, 1);
+    if (!damage.vaporize) {
+      // The blood itself: a gush back out of the front, the bulk of it out of the far side with the round, and then what was
+      // held in there falling out of both holes (gore 14).
+      const back = _v3.copy(dir).negate();
+      this.gush(damage.point, back, scale, 10, 4.6, 0.03, 1.1, 1.2);
+      this.slop(damage.point, back, scale, 5);
+      this.gush(exit, dir, scale, 13, 6.4, 0.033, 0.5, 0.7);
+      this.spills.open(char.bones[bone], char.root, _v4.copy(damage.point).addScaledVector(dir, 0.03 * scale), back, 0.09 * scale, 1, 4.5);
+      this.spills.open(char.bones[bone], char.root, exit, dir, 0.045 * scale, 0.6, 3);
+    }
     this.blood.fan(exit, dir, 2.1);
     this.blood.splatterAlong(exit, dir, 7, 9, 0.75);
     this.blood.spray(exit, dir, 12, 9, 0.35, 0.14);
@@ -5647,6 +5682,20 @@ export class Gore implements GoreSystem {
     this.ctx.audio.play('torso_gib', { position: exit, volume: 1.05, pitchJitter: 0.07 });
     this.ctx.audio.play('blood_spray_short', { position: exit, volume: 0.95, pitchJitter: 0.08, delay: 0.03 });
     this.ctx.audio.play('blood_splash', { position: exit, volume: 0.85, pitchJitter: 0.1, delay: 0.08 });
+  }
+
+  /** Globs out of a wound (`fx.globBurst`), as many as the gore setting asks for. */
+  private gush(at: THREE.Vector3, dir: THREE.Vector3, scale: number, count: number, speed: number, size: number, spread: number, up: number, width = 0.05): void {
+    if (!Gore14.globs) return;
+    this.ctx.fx.globBurst?.(at, dir, { count: Spills.amount(count), speed, size: size * scale, spread, up, width: width * scale, seconds: 0.09, slow: 0.45 });
+  }
+
+  /** What was lying in an opened trunk falls out of the front of it: heavy, slow, in long ropes. `Spills` carries on from there. */
+  private slop(at: THREE.Vector3, dir: THREE.Vector3, scale: number, count: number): void {
+    if (!Gore14.globs) return;
+    this.ctx.fx.globBurst?.(at, dir, {
+      count: Spills.amount(count), speed: 1.9, slow: 0.5, size: 0.036 * scale, spread: 1.0, up: 0.15, width: 0.07 * scale, seconds: 0.12, stretch: 0.45, leave: 0.09, lobes: 5, tone: 0.3,
+    });
   }
 
   /** Torn meat, gut and bone off a trunk, `meat` lumps of it, with the blood. The trunk's own pieces are `breakTrunk`'s. */
@@ -5686,6 +5735,9 @@ export class Gore implements GoreSystem {
       this.ashPuff(hips, 3);
       this.fire.sootAt(hips, rand(1.5, 2));
     } else {
+      // A whole body's blood, all ways.
+      this.gush(chest, _v2.copy(blastDir).multiplyScalar(0.6).addScaledVector(_up, 0.5).normalize(), 1, few ? 18 : 26, clamp(launch * 0.85, 5, 9.5), 0.041, 1.35, 1.6, 0.16);
+      this.gush(hips, _up, 1, few ? 6 : 10, 3.4, 0.045, 1.25, 0.8, 0.14);
       if (this.gibCone?.cloud !== false) fx.gibBurst(chest, blastDir, clamp(push / 40, 6, 20));
       // Three spurts away from the blast, each slightly off the others, as the first game fired them.
       for (let i = 0; i < 3; i++) {
@@ -5852,6 +5904,7 @@ export class Gore implements GoreSystem {
     this.stopStumpsFor(char.root);
     this.fire.forget(char);
     this.surfaceBlood.forget(char);
+    this.spills.close(char.root);
     this.spurts.forget(char.root, sweep);
     this.blood.forget(char);
     this.charBleed.delete(char);
@@ -6995,10 +7048,12 @@ export class Gore implements GoreSystem {
       // A severed crawling torso totally gibbed: full billowing blood detonation like a pasted body.
       this.ctx.fx.bloodPuff?.(c, damage.dir, 1, 1.15, 'gib');
       this.ctx.fx.bloodHit(c, damage.dir, 1.8);
+      this.gush(c, damage.dir, 1, 18, 7, 0.04, 1.2, 1.6, 0.14);
     } else if (!limb.machine) {
       const isHead = limb.info.rig.bones[limb.rootBone]?.region === 'head';
       this.ctx.fx.bloodPuff?.(c, damage.dir, 0.75, 1.05, isHead ? 'headburst' : 'limb');
       this.ctx.fx.bloodHit(c, damage.dir, 1.4);
+      this.gush(c, damage.dir, 1, 8, 5.4, 0.029, 0.95, 1.1, 0.06);
     }
     this.chunks.char = burn;
     const parts = limb.machine ? 0 : this.throwParts(limb, damage, burn);
@@ -7647,6 +7702,7 @@ export class Gore implements GoreSystem {
     this.fire.update(dt);
     this.ropes.update(dt);
     this.surfaceBlood.update(dt);
+    this.spills.update(dt);
     this.pours.update(dt);
     this.blood.update(dt);
     this.tracks.update(dt);
@@ -8127,6 +8183,7 @@ export class Gore implements GoreSystem {
     }
     this.landings.clear();
     this.surfaceBlood.clear();
+    this.spills.clear();
     this.pours.clear();
     this.blood.clear();
     this.tracks.clear();

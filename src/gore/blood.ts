@@ -17,6 +17,7 @@ import { Gore4 } from '../core/gore4';
 import { Gore6 } from '../core/gore6';
 import { WetContacts } from './wetContact';
 import { DevFlags } from '../core/devflags';
+import { BloodFlow, Gore14 } from '../core/gore14';
 import { clamp, lerp, TAU, randomInCone, SeededRandom } from '../core/math';
 import type { BigKind, SplatHow } from '../render/decalSheet';
 import { isSmallArm, shredOf } from './wounds';
@@ -297,6 +298,11 @@ export class BloodField {
     return this.rays < BloodTuning.raysPerFrame;
   }
 
+  /** True when globs are there to be seen flying to a stain, which then waits for them (gore 14). */
+  private get seen(): boolean {
+    return Gore14.carried && BloodFlow.globs > 0 && !!this.ctx.fx.globBurst;
+  }
+
   /** A single flying drop that stains what it lands on. Oldest-out when the ring is full. */
   droplet(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, checkPhase = Math.random()): void {
     this.flying = true;
@@ -318,7 +324,9 @@ export class BloodField {
     for (let i = 0; i < count; i++) {
       randomInCone(dir, spread, this.t);
       const s = speed * (0.55 + Math.random() * 0.6);
-      this.droplet(origin.x, origin.y, origin.z, this.t.x * s, this.t.y * s, this.t.z * s, size * (0.5 + Math.random()));
+      const w = size * (0.5 + Math.random());
+      this.droplet(origin.x, origin.y, origin.z, this.t.x * s, this.t.y * s, this.t.z * s, w);
+      if (Gore14.globs) this.ctx.fx.globDrop?.(origin, this.t.multiplyScalar(s), w, BloodTuning.dropletGravity);
     }
   }
 
@@ -576,7 +584,8 @@ export class BloodField {
       this.burstPoint.copy(at);
       this.burstAt = now;
     }
-    this.bigRay('burst', at, DOWN, 3.5, s, dir);
+    // Under a burst the floor is stained as the blood comes down on it, not on the frame of the blast.
+    this.bigRay('burst', at, DOWN, 3.5, s, dir, this.seen ? 0.34 : 0);
   }
 
   /**
@@ -585,6 +594,7 @@ export class BloodField {
    */
   fan(at: THREE.Vector3, dir: THREE.Vector3, size: number, delay = 0): void {
     const s = size * BloodTuning.amount;
+    if (this.seen && !delay) delay = 0.26;
     this.bigRay('fan', at, DOWN, 3.5, s, dir, delay);
     this.bigRay('sheet', at, dir, 1.2 + s * 2, s, dir, delay);
   }
@@ -896,7 +906,9 @@ export class BloodField {
         const v = BloodTuning.queuedSpeed;
         // Blood flew down the ray to get here, so it stretches along it and can run down a wall.
         if (q.kind === 'blood') {
-          this.ctx.render.decals.splat(this.hit.point, this.hit.normal, q.size * fall, _splat.set(q.dx * v, q.dy * v, q.dz * v));
+          // Seen to get there: a glob leaves the wound now and the stain is laid as it lands (gore 14).
+          const carried = Gore14.carried && q.dy > -0.98 && this.ctx.fx.globTo?.(this.o.set(q.ox, q.oy, q.oz), this.hit.point, this.hit.normal, q.size * fall);
+          if (!carried) this.ctx.render.decals.splat(this.hit.point, this.hit.normal, q.size * fall, _splat.set(q.dx * v, q.dy * v, q.dz * v));
           // Enough of it on a ceiling comes back down, a drop at a time.
           if (this.hit.normal.y < -0.6 && q.size * fall > 0.3) this.dripFrom(_at.copy(this.hit.point).addScaledVector(this.hit.normal, 0.02), 6 + 8 * Math.random(), 0.7);
         } else {

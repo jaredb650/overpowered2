@@ -8,12 +8,15 @@
 import * as THREE from 'three';
 import { clamp, rand } from '../core/math';
 import type {
-  BeamKind, BloodPuffKind, CharacterInstance, Ctx, EmitterHandle, EmitterPreset, ExplosionOptions, FxSystem, GameEvents, GlassRegion, MuzzleKind, MuzzleOptions, SlashKind,
+  BeamKind, BloodPuffKind, CharacterInstance, Ctx, EmitterHandle, EmitterPreset, ExplosionOptions, FxSystem, GameEvents, GlassRegion, GlobBurst, MuzzleKind, MuzzleOptions, SlashKind,
   ImpactSurface, PenetrationFace, RayHit, SliceFxKind, TracerKind, WoundAttachment, WoundHit,
 } from '../core/contracts';
 import type { Rag } from '../gore/rag';
 import type { OrganPress, PressedPiece } from '../gore/organSqueeze';
+import { Gore14 } from '../core/gore14';
 import { FxCore } from './core';
+import type { FallTip } from './layers/falls';
+import { bloodFall, globBurst, globDrop, globSeam, globTo } from './recipes/globs';
 import { ContactFlecks } from './recipes/contactFlecks';
 import { EmitterPool } from './emitters';
 import { hot, hotInto, type Rgb } from './layers/shared';
@@ -363,6 +366,7 @@ class Fx implements FxSystem {
 
   sliceSeamSpray(segments: readonly number[], normal: THREE.Vector3, kind?: SliceFxKind, scale?: number): void {
     sliceSeamSpray(this.core, segments, normal, kind, scale);
+    if (Gore14.globs && (kind ?? 'blood') === 'blood') globSeam(this.core, segments, normal, scale ?? 1);
   }
 
   beginFlurryStains(origin: THREE.Vector3, pieceCount: number): void {
@@ -391,6 +395,22 @@ class Fx implements FxSystem {
 
   gibBurst(position: THREE.Vector3, dir: THREE.Vector3, force: number): void {
     gibBurst(this.core, position, dir, force);
+  }
+
+  globBurst(position: THREE.Vector3, dir: THREE.Vector3, burst: GlobBurst): void {
+    if (Gore14.globs) globBurst(this.core, position, dir, burst);
+  }
+
+  bloodFall(tip: FallTip, at: THREE.Vector3, v: THREE.Vector3, across: THREE.Vector3, width: number, thick: number, tone = 0.2): void {
+    bloodFall(this.core, tip, at, v, across, width, thick, tone);
+  }
+
+  globTo(from: THREE.Vector3, point: THREE.Vector3, normal: THREE.Vector3, size: number): boolean {
+    return Gore14.carried && globTo(this.core, from, point, normal, size);
+  }
+
+  globDrop(position: THREE.Vector3, velocity: THREE.Vector3, size: number, gravity: number): void {
+    if (Gore14.globs) globDrop(this.core, position, velocity, size, gravity);
   }
 
   bloodSpray(position: THREE.Vector3, dir: THREE.Vector3, weight: number, radial?: boolean, random?: () => number): void {

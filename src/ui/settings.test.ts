@@ -293,6 +293,24 @@ describe('blood puff size settings', () => {
   });
 });
 
+describe('blood out of big wounds', () => {
+  it('starts at 100%, keeps saved values inside 0..200%, and reaches the effects', async () => {
+    const { applySettings } = await import('./settings');
+    const { BloodFlow } = await import('../core/gore14');
+    expect([DEFAULTS.bloodGlobs, DEFAULTS.bloodStreams]).toEqual([1, 1]);
+    store({ bloodGlobs: -3, bloodStreams: 9 });
+    const loaded = loadSettings();
+    expect([loaded.bloodGlobs, loaded.bloodStreams]).toEqual([0, 2]);
+    const ctx = { player: {}, weapons: {}, camera: {}, audio: {}, render: {}, hud: {} } as never;
+    try {
+      applySettings(ctx, { ...loaded, bloodGlobs: 0.3 });
+      expect(BloodFlow).toEqual({ globs: 0.3, streams: 2 });
+    } finally {
+      applySettings(ctx, { ...DEFAULTS });
+    }
+  });
+});
+
 describe('vehicle enemy vision setting', () => {
   it('defaults to on, loads saved off state, and syncs VehicleVision.enabled', async () => {
     const { applySettings } = await import('./settings');

@@ -8,6 +8,8 @@ Update this file when the state below changes.
 - **Gore 13, solid flesh (2026-12-30): pushed on the 30th; the owner has approved the look ("this is beautiful") from films.** Skin, fat, muscle and clothes have real
   thickness, no black round wounds, heavy flaps hang and swing, a chest is destroyed in stages, scalps peel past the break. Single player.
   **Open: phase two, co-op.** The co-op proofs have not been run on it. `docs/notes/gore13/README.md`.
+- **Gore 14, blood with a body (2026-12-30): pushed on the 30th at the owner's word, seen by the owner in films, not yet played.** Heavy 3D globs burst and spill out of opened
+  chests, heads, limbs and cuts, big holes pour in streams and pool, two sliders in Settings (Gore) set how much, and the big floor stains wait for the blood that makes them. Single player checked, co-op not run. `docs/notes/gore14.md`.
 - **The Commander, version 2 (2026-12-27): pushed on the 27th, not yet played by the owner.** Endless
   Humans rounds 1 to 10. New words in his own recorded voice, one line and a short overheard order between rounds; red smoke thrown by a man, a sapper
   squad that sets every trap and pays when you defuse one, a man with a jammer box, cloaked ambushers, a door ambush on the Office, suicide runners, whole-radio
