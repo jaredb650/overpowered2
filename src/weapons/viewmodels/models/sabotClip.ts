@@ -1,6 +1,7 @@
 /**
  * The Sabot's side clip: darts stacked in an open steel frame off its left flank, so every brass case, amber petal and black point is in
- * the open. It leans out from the gun as it goes down, so the stack is fanned at the player's eye. Each shot the stack climbs one place.
+ * the open. It hangs straight down (owner, 2026-12-31: "just vertical, then feeding into the side"). Each shot the bolt takes the top dart
+ * sideways into the receiver and the stack climbs one place.
  */
 import type { Mesher, V3 } from '../kit/mesher';
 import { circle, poly, rect, slot } from '../kit/shapes';
@@ -12,7 +13,7 @@ import { F } from '../kit/finishes';
 
 /** The top dart's middle, the clip's lean off the vertical, and the step between two darts. */
 export const CLIP: V3 = [-0.0465, 0.0545, -0.1000];
-export const LEAN = -0.34;
+export const LEAN = 0;
 export const STEP = 0.0242;
 export const STD_ROUNDS = 5;
 export const BIG_ROUNDS = 9;
@@ -133,16 +134,24 @@ export function feed(m: Mesher): void {
 
 type Parts = Record<string, { visible: boolean; position: { x: number; y: number } }>;
 
-/** Stands `n` darts against the top of a clip of `size`. `behind` is what is left of the last shot's climb, 1 to 0. */
-export function stack(P: Parts, big: boolean, n: number, behind: number): void {
+/** How far the bolt shoves the top dart, sideways into the receiver. */
+const TAKE = 0.0440;
+
+/**
+ * Stands `n` darts against the top of a clip of `size`. `behind` is what is left of the last shot's climb, 1 to 0; until the climb is over
+ * the dart the bolt is taking is still seen, `taken` of its way into the gun.
+ */
+export function stack(P: Parts, big: boolean, n: number, behind: number, taken: number): void {
   const size = big ? BIG_ROUNDS : STD_ROUNDS;
   const spent = size - n;
   const up = (spent - behind) * STEP;
   const move = (p: { position: { x: number; y: number } }): void => { p.position.x -= CLIP_OUT[0] * up; p.position.y -= CLIP_OUT[1] * up; };
   for (let i = 0; i < size; i++) {
     const r = P[roundName(big, i)]!;
-    r.visible = i >= spent;
+    const going = i === spent - 1 && behind > 0 && taken < 1;
+    r.visible = i >= spent || going;
     move(r);
+    if (going) r.position.x += TAKE * taken;
   }
   move(P[big ? 'followBig' : 'followStd']!);
 }

@@ -117,14 +117,12 @@
 
 /* --- The Sabot's glass (hud/sabotScope.ts): one eyepiece, three pictures. `--open` is 1 with the bolt back and 0 when it is home --- */
 
-.sabot-scope { display: none; position: absolute; inset: 0; --open: 0; --etch: rgba(226, 232, 230, 0.86); --lit: #ff9a3c; color: var(--etch); }
+.sabot-scope { display: none; position: absolute; inset: 0; --open: 0; --etch: rgba(214, 226, 230, 0.9); --lit: #ff8a2a; color: var(--etch); }
 .ss-mask {
   position: absolute;
   inset: -4rem;
-  background: radial-gradient(circle at 50% 50%, transparent 24.5rem, rgba(3, 5, 7, 0.16) 26.4rem, rgba(3, 5, 7, 0.6) 28.6rem, #030507 29.8rem);
-  transform: translateY(calc(var(--open) * var(--open) * 0.9rem)) scale(calc(1 - var(--open) * var(--open) * 0.035));
+  background: radial-gradient(circle at 50% 50%, transparent 27.4rem, rgba(3, 5, 7, 0.22) 28.6rem, rgba(3, 5, 7, 0.7) 29.6rem, #030507 30.1rem);
 }
-/* The last of the light round the edge of the glass, and the machined lip outside it. */
 .ss-rim {
   position: absolute;
   left: calc(50% - 30.6rem);
@@ -132,9 +130,11 @@
   width: 61.2rem;
   height: 61.2rem;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 0.16rem rgba(120, 138, 150, 0.2), inset 0 0.5rem 1.2rem rgba(150, 175, 190, 0.07), 0 0 0 0.5rem #0a0d10, 0 0 0 0.62rem rgba(130, 145, 155, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(120, 138, 150, 0.3), 0 0 0 0.5rem #0a0d10, 0 0 0 0.56rem rgba(130, 145, 155, 0.16);
 }
-.ss-tint { position: absolute; inset: 0; }
+.ss-tint, .ss-marks { position: absolute; inset: 0; }
+/* What follows the world is cut off at the edge of the glass. */
+.ss-marks { clip-path: circle(29.4rem at 50% 50%); }
 .ss-ret {
   display: none;
   position: absolute;
@@ -144,35 +144,62 @@
   height: 60rem;
   overflow: hidden;
   border-radius: 50%;
-  filter: drop-shadow(0 0 0.1rem rgba(0, 0, 0, 0.95));
 }
 .sabot-scope[data-glass="std"] .ss-std, .sabot-scope[data-glass="long"] .ss-long, .sabot-scope[data-glass="reader"] .ss-reader { display: block; }
-.ss-hair { stroke-width: 1; }
-.ss-dim { opacity: 0.45; }
-.ss-post { fill: currentColor; opacity: 0.82; }
-.ss-lit { fill: var(--lit); filter: drop-shadow(0 0 0.35rem var(--lit)); }
-.ss-ring { opacity: calc(1 - var(--open) * 0.55); }
-.ss-arc { stroke: var(--lit); stroke-width: 1.7; transform: translateY(calc(var(--open) * -26px)); }
-.ss-num { fill: currentColor; font: 700 8px var(--mono, monospace); text-anchor: middle; opacity: 0.8; }
-.ss-lead { stroke: var(--lit); stroke-width: 0.9; opacity: 0; }
-.sabot-scope[data-glass="long"]:has(.ss-sheet[style*="flex"]) .ss-lead { opacity: 0.75; }
-.ss-big { font: 2.1rem/1 var(--display); color: var(--etch); text-shadow: 0 0 0.3rem #000; }
-.ss-small { font-size: 1.05rem; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(190, 204, 210, 0.82); text-shadow: 0 0 0.3rem #000; }
-.ss-range { position: absolute; left: calc(50% - 21.4rem); top: calc(50% + 2.2rem); display: flex; align-items: baseline; gap: 0.3rem; }
-.ss-zoom { position: absolute; left: calc(50% - 21.4rem); top: calc(50% + 4.6rem); }
-/* The appraiser's sheet hangs off the end of its leader line. */
-.ss-sheet { display: none; position: absolute; left: calc(50% + 6.2rem); top: calc(50% + 7.9rem); width: 15rem; flex-direction: column; gap: 0.45rem; }
-.ss-name { font: 1.7rem/1.1 var(--display); text-transform: uppercase; color: var(--etch); text-shadow: 0 0 0.35rem #000; }
-.ss-bar { height: 0.28rem; background: rgba(226, 232, 230, 0.2); }
+/* One pixel at any size, with a dark edge so it reads on snow and at night alike. */
+.ss-ret path, .ss-ret circle { vector-effect: non-scaling-stroke; }
+.ss-ret { filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9)); }
+.ss-hair { stroke-width: 1px; }
+.ss-post { stroke-width: 2.5px; opacity: 0.85; }
+.ss-dim { opacity: 0.4; }
+.ss-arm { transform: translateX(calc(var(--open) * 20px)); }
+.ss-point { fill: var(--lit); stroke: none; }
+.ss-num { fill: currentColor; stroke: none; font: 600 6.5px var(--mono, monospace); text-anchor: middle; opacity: 0.6; }
+.ss-big { font: 1.9rem/1 var(--display); color: var(--etch); text-shadow: 0 0 0.3rem #000; }
+.ss-small { font-size: 1rem; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(190, 204, 210, 0.82); text-shadow: 0 0 0.3rem #000; }
+.ss-range { position: absolute; left: calc(50% - 22rem); top: calc(50% + 2.4rem); display: flex; align-items: baseline; gap: 0.3rem; }
+.ss-zoom { position: absolute; left: calc(50% - 22rem); top: calc(50% + 4.6rem); }
+/* The analyser's sheet, low on the right, clear of the man. */
+.ss-sheet { display: none; position: absolute; left: calc(50% + 11.4rem); top: calc(50% + 3rem); width: 12.4rem; flex-direction: column; gap: 0.34rem; padding: 0.7rem 0.9rem 0.8rem; background: rgba(4, 8, 11, 0.62); border-left: 1px solid var(--lit); }
+.ss-name { font: 1.6rem/1.1 var(--display); text-transform: uppercase; color: var(--etch); }
+.ss-bar { height: 0.24rem; margin-bottom: 0.15rem; background: rgba(226, 232, 230, 0.2); }
 .ss-fill { height: 100%; background: var(--lit); transform-origin: left; }
-.ss-cost { font: 1.7rem/1 var(--display); text-transform: uppercase; color: var(--lit); text-shadow: 0 0 0.35rem #000; }
+.ss-row { display: flex; justify-content: space-between; font-size: 1.05rem; line-height: 1.15; }
+.ss-k { text-transform: uppercase; letter-spacing: 0.05em; color: rgba(190, 204, 210, 0.7); }
+.ss-v { color: var(--etch); }
+.sabot-scope.on-head .ss-row:nth-of-type(2) .ss-v { color: var(--lit); }
+.sabot-scope.on-machine .ss-row { display: none; }
+.ss-line { font: 1.35rem/1.2 var(--display); text-transform: uppercase; color: var(--lit); }
+.ss-line:empty { display: none; }
+.ss-box, .ss-weak, .ss-head { display: none; position: absolute; left: 0; top: 0; }
+/* Four corners and nothing across him. */
+.ss-box {
+  --b: rgba(200, 216, 222, 0.55);
+  background:
+    linear-gradient(var(--b) 0 0) 0 0 / 22% 1px, linear-gradient(var(--b) 0 0) 0 0 / 1px 12%,
+    linear-gradient(var(--b) 0 0) 100% 0 / 22% 1px, linear-gradient(var(--b) 0 0) 100% 0 / 1px 12%,
+    linear-gradient(var(--b) 0 0) 0 100% / 22% 1px, linear-gradient(var(--b) 0 0) 0 100% / 1px 12%,
+    linear-gradient(var(--b) 0 0) 100% 100% / 22% 1px, linear-gradient(var(--b) 0 0) 100% 100% / 1px 12%;
+  background-repeat: no-repeat;
+}
+.ss-box.ss-first { --b: var(--lit); }
+/* Those behind him: his number and the top of his head, no more, so the first man stays clear. */
+.ss-box:not(.ss-first) { background-size: 12% 1px, 1px 4%, 12% 1px, 1px 4%, 0 0, 0 0, 0 0, 0 0; }
+.ss-n { position: absolute; font: 600 1.05rem/1 var(--mono, monospace); color: var(--etch); text-shadow: 0 0 0.25rem #000; white-space: nowrap; }
+.ss-box .ss-n { left: calc(100% + 0.4rem); top: 0; }
+.ss-head { width: 0; height: 0; }
+.ss-head::before, .ss-head::after { content: ""; position: absolute; top: -0.5px; width: 0.8rem; height: 1px; background: var(--lit); }
+.ss-head::before { right: 1.1rem; }
+.ss-head::after { left: 1.1rem; }
+.ss-weak svg { position: absolute; left: -0.9rem; top: -0.9rem; width: 1.8rem; height: 1.8rem; fill: none; stroke: var(--lit); stroke-width: 1.2; }
+.ss-weak .ss-n { left: 1.2rem; top: -0.5rem; color: var(--lit); text-transform: uppercase; }
 /* Darts left, stacked by the edge of the glass as they are on the gun. */
-.ss-clip { position: absolute; left: calc(50% + 15.2rem); top: calc(50% - 13.6rem); display: flex; flex-direction: column; gap: 0.34rem; transform: rotate(-4deg); }
-.ss-pip { display: block; width: 4.1rem; height: 0.85rem; fill: rgba(214, 190, 128, 0.9); transform: scaleX(-1); }
+.ss-clip { position: absolute; left: calc(50% + 17.6rem); top: calc(50% - 13.4rem); display: flex; flex-direction: column; gap: 0.3rem; }
+.ss-pip { display: block; width: 3.5rem; height: 0.72rem; fill: rgba(214, 190, 128, 0.85); transform: scaleX(-1); }
 .ss-pip .ss-petal { fill: var(--lit); }
 .ss-pip.spent, .ss-pip.spent .ss-petal { fill: rgba(200, 210, 214, 0.16); }
 /* The wall reader: a square screen, warm and faintly lined, nothing round about it. */
-.sabot-scope[data-glass="reader"] { --etch: rgba(255, 214, 160, 0.9); --lit: #ffb14a; }
+.sabot-scope[data-glass="reader"] { --etch: rgba(255, 220, 172, 0.92); --lit: #ffb14a; }
 .sabot-scope[data-glass="reader"] .ss-mask {
   inset: -5rem;
   background: #040302;
@@ -182,15 +209,23 @@
 }
 .sabot-scope[data-glass="reader"] .ss-rim {
   left: calc(50% - 34rem); top: calc(50% - 25rem); width: 68rem; height: 50rem; border-radius: 1.2rem;
-  box-shadow: inset 0 0 0 0.12rem rgba(255, 180, 90, 0.22), inset 0 0 7rem rgba(10, 6, 2, 0.75);
+  box-shadow: inset 0 0 0 1px rgba(255, 180, 90, 0.26), inset 0 0 5rem rgba(10, 6, 2, 0.6);
 }
 .sabot-scope[data-glass="reader"] .ss-tint {
-  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.13) 0 0.12rem, transparent 0.12rem 0.36rem), rgba(96, 52, 12, 0.2);
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.1) 0 0.12rem, transparent 0.12rem 0.36rem), rgba(96, 52, 12, 0.16);
 }
-.sabot-scope[data-glass="reader"] .ss-ret { border-radius: 0; }
-.ss-wall { display: none; position: absolute; left: calc(50% + 8.4rem); top: calc(50% + 6.6rem); flex-direction: column; gap: 0.3rem; }
-.ss-wall .ss-small { font-size: 1.3rem; color: var(--lit); }
-.sabot-scope[data-wall="through"] .ss-reader .ss-post { stroke: var(--lit); stroke-width: 3; }
+.sabot-scope[data-glass="reader"] .ss-ret { border-radius: 0; clip-path: inset(5.1rem 0); }
+.ss-wall { display: none; position: absolute; left: calc(50% + 12rem); top: calc(50% + 4rem); flex-direction: column; gap: 0.3rem; }
+.ss-wall .ss-small { font-size: 1.25rem; color: var(--lit); }
 .sabot-scope[data-wall="stops"] .ss-wall .ss-small { color: #8fb0c4; }
-.sabot-scope[data-wall="stops"] .ss-lit, .sabot-scope[data-wall="stops"] .ss-arc { fill: none; stroke: #8fb0c4; }
-.ss-reader .ss-post { fill: none; stroke-width: 1.6; }
+.sabot-scope[data-wall="stops"] .ss-point { fill: #8fb0c4; }
+
+/* Where a seeking dart will go: one hair, over the glass or the open sight. */
+.seek-line { display: none; position: absolute; inset: 0; }
+.sk-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; }
+.sk-back { stroke: rgba(0, 0, 0, 0.55); stroke-width: 3px; }
+.sk-line { stroke: #ff8a2a; stroke-width: 1.25px; stroke-dasharray: 7 4; animation: sk-run 0.5s linear infinite; }
+@keyframes sk-run { to { stroke-dashoffset: -11; } }
+.sk-head { display: none; position: absolute; left: 0; top: 0; }
+.sk-head::before { content: ""; position: absolute; left: -0.55rem; top: -0.55rem; width: 1.1rem; height: 1.1rem; border: 1px solid #ff8a2a; transform: rotate(45deg); }
+.sk-n { position: absolute; left: 0.95rem; top: -1.15rem; font: 600 1.05rem/1 var(--mono, monospace); color: #ffb27a; text-shadow: 0 0 0.25rem #000; }

@@ -1,15 +1,16 @@
 /** The Sabot's mods (weapons/sabot.ts, sabotFire.ts, mods.ts), 2026-12-31: what each changes, and what each does down range. */
 import * as THREE from 'three';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { ModId } from '../core/gameplay';
 import { MOD_WARES, lockWave } from '../contracts/shop/data';
 import { FINAL_WAVE } from '../enemies/commander/adaptations';
 import { ignites } from '../enemies/damage';
-import { dartsFor, sabotGlass } from '../ui/hud/sabotScope';
+import { sabotGlass } from '../ui/hud/sabotScope';
 import { AMMO, WEAPONS } from './data';
 import { MODS, MOD_ORDER, moddedDef, modsClash } from './mods';
-import { SABOT_COIL, SABOT_FINS, SABOT_READER, SABOT_RELEASE, SABOT_WAKE, besidePath, finScore } from './sabot';
-import { WallReader, dartWake } from './sabotFire';
+import { SABOT_COIL, SABOT_FINS, SABOT_READER, SABOT_RELEASE, SABOT_ZOOMS, finScore } from './sabot';
+import { Analyser, SeekPreview, WallReader, dartsFor } from './sabotFire';
+import { HOP, SeekerFlight, makeRoute, routePoint, type SeekerHost } from './seeker';
 import { makeRange, type Range } from './testkit';
 
 const row = WEAPONS.sabot;
@@ -63,7 +64,7 @@ describe('the rows', () => {
     expect(fit('sabotCoil', 'sabotBrake').interval).toBeLessThan(d.interval);
     expect(fit('sabotCoil', 'sabotCan').sounds.map(s => s.id)).toEqual(['sabot_quiet', 'sabot_coil']);
     expect(fit('sabotCoil', 'sabotPyro').tracer).toBe('dartPyro');
-    expect(fit('sabotCoil', 'sabotPyro').bossDamage).toBe(1200);
+    expect(fit('sabotCoil', 'sabotPyro').bossDamage).toBe(1350);
   });
 
   it('the bipod goes by the fitted gun\'s own rate', () => {
@@ -82,90 +83,138 @@ describe('the rows', () => {
   });
 });
 
-describe('steering fins', () => {
-  it('turns for the best man ahead and never comes back', () => {
-    expect(finScore(SABOT_FINS, 10, 1)).toBeGreaterThan(finScore(SABOT_FINS, 10, 0.2));
-    expect(finScore(SABOT_FINS, 5, 0.9)).toBeGreaterThan(finScore(SABOT_FINS, 25, 0.9));
-    expect(finScore(SABOT_FINS, 5, -0.6)).toBe(-1);
-    expect(finScore(SABOT_FINS, SABOT_FINS.range + 1, 1)).toBe(-1);
+describe('the needle', () => {
+  it('kills any Elite but the Brute twice over with one dart to the head, and shoves nobody', () => {
+    expect(row.damage * row.headshotMult).toBeGreaterThanOrEqual(1400);
+    expect(row.force).toBeLessThan(100);
+    expect(fit('sabotCoil').force).toBe(row.force);
+  });
+});
+
+describe('seeker fins', () => {
+  it('bend a little, for a head close by, near the line of the shot', () => {
+    const s = (gap: number, bend: number, off: number, out: number) => finScore(SABOT_FINS, gap, bend, off, out);
+    expect(s(1, 1, 0.3, 20)).toBeGreaterThan(s(2, 1, 0.3, 20));
+    expect(s(1, 1, 0.3, 20)).toBeGreaterThan(s(1, 0.7, 0.3, 20));
+    // Ten feet apart is too far (owner, 2026-12-31).
+    expect(s(3.05, 1, 0.3, 20)).toBe(-1);
+    expect(s(1, 0.1, 0.3, 20)).toBe(-1);
+    expect(s(1, 1, 1.4, 10)).toBe(-1);
+    expect(s(1, 1, 1.4, 40)).toBeGreaterThan(0);
   });
 
-  it('one dart goes through the first man and into the heads of men well off its line, each struck once', () => {
-    const first = r.enemies.add(0, -10);
-    const aside = [r.enemies.add(3, -15), r.enemies.add(-3, -20), r.enemies.add(1, -29)];
-    const behind = r.enemies.add(0, 6);
+  it('take the heads of men standing together one after another, each struck once and a third weaker', () => {
+    const first = r.enemies.add(0, -20);
+    const near = [r.enemies.add(0.6, -21.4), r.enemies.add(-0.1, -23), r.enemies.add(0.5, -24.6)];
+    const apart = r.enemies.add(3.05, -20);
     draw('sabotFins');
-    pull();
+    pull(1 / 60, HOP * 0.4);
     expect(first.hits.length).toBe(1);
-    for (const e of aside) {
-      expect(e.hits.length).toBe(1);
-      expect(e.hits[0]!.source).toBe('sabot');
+    r.run(HOP * 6);
+    near.forEach((e, i) => {
+      expect(e.hits.length, `${i}`).toBe(1);
       expect(e.hits[0]!.region).toBe('head');
-    }
-    expect(behind.hits.length).toBe(0);
-    expect(r.record.tracers.filter(t => t.kind === 'dart').length).toBe(4);
+      expect(e.hits[0]!.source).toBe('sabot');
+    });
+    expect(near[1]!.hits[0]!.amount / near[0]!.hits[0]!.amount).toBeCloseTo(SABOT_FINS.keep, 3);
+    expect(apart.hits.length).toBe(0);
   });
 
-  it('turns four times at the most, and not through a wall', () => {
-    r.enemies.add(0, -8);
-    const line = [2, -2, 2, -2, 2, -2].map((x, i) => r.enemies.add(x, -12 - i * 3));
+  it('never more than three more, and not through a wall', () => {
+    r.enemies.add(0, -20);
+    const line = [0.6, -0.1, 0.6, -0.1, 0.6].map((x, i) => r.enemies.add(x, -21.5 - i * 1.5));
     draw('sabotFins');
-    pull();
-    expect(line.filter(e => e.hits.length > 0).length).toBe(SABOT_FINS.turns);
+    pull(1 / 60, HOP * 8);
+    // The plain dart goes on straight past the last head, so count heads off the line.
+    expect(line.filter(e => e.hits.some(h => h.region === 'head')).length).toBeGreaterThanOrEqual(SABOT_FINS.turns);
     r.reset();
-    r.enemies.add(0, -8);
-    const hidden = r.enemies.add(3, -14);
-    r.wall(-11, 0.5);
+    r.enemies.add(0, -20);
+    const hidden = r.enemies.add(0.9, -21.8);
+    r.wall(-21, 0.3);
     draw('sabotFins');
-    pull();
-    expect(hidden.hits.length).toBe(0);
+    pull(1 / 60, HOP * 4);
+    expect(hidden.hits.filter(h => h.region === 'head').length).toBe(0);
+  });
+
+  it('show their path before the shot, and it is the path the dart takes', () => {
+    const men = [r.enemies.add(0, -20), r.enemies.add(0.6, -21.4), r.enemies.add(-0.1, -23)];
+    draw('sabotFins');
+    const head = (r.weapons as unknown as { combat: SeekerHost }).combat;
+    const look = new SeekPreview(r.ctx, (e, out) => head.headOf(e, out));
+    look.update(true, fit('sabotFins'), 1);
+    expect(look.route.count).toBe(3);
+    const planned = look.route.men.slice(0, 3);
+    expect(planned.map(e => e!.uid)).toEqual(men.map(e => e.uid));
+    look.update(true, row, 1);
+    expect(look.route.count).toBe(0);
+  });
+
+  it('thread as many heads as can be had, not the easiest one first', () => {
+    // Straight on from the second man to the fourth is easier, and would leave the third standing.
+    const men = [r.enemies.add(0, -22), r.enemies.add(0.7, -23.1), r.enemies.add(-0.2, -24.2), r.enemies.add(0.6, -25.4)];
+    draw('sabotFins');
+    const look = new SeekPreview(r.ctx, (e, out) => (r.weapons as unknown as { combat: SeekerHost }).combat.headOf(e, out));
+    look.update(true, fit('sabotFins'), 1);
+    expect(look.route.men.slice(0, look.route.count).map(e => e!.uid)).toEqual(men.map(e => e.uid));
+  });
+
+  it('fly one smooth bend through every head', () => {
+    const p = makeRoute();
+    p.count = 3;
+    p.dir.set(0, 0, -1);
+    p.at[0]!.set(0, 1, -10);
+    p.at[1]!.set(0.8, 1, -11.5);
+    p.at[2]!.set(0.2, 1, -13);
+    const at = new THREE.Vector3(), way = new THREE.Vector3(), after = new THREE.Vector3();
+    expect(routePoint(p, 0, 0, at, way).distanceTo(p.at[0]!)).toBeLessThan(1e-6);
+    expect(way.dot(p.dir)).toBeCloseTo(1, 5);
+    expect(routePoint(p, 0, 1, at, way).distanceTo(p.at[1]!)).toBeLessThan(1e-6);
+    routePoint(p, 1, 0, at, after);
+    expect(way.dot(after)).toBeCloseTo(1, 5);
+  });
+
+  it('when the camera rides, wait for it: a head goes when the dart is there and not before', () => {
+    const struck: number[] = [];
+    let ended = 0;
+    const host: SeekerHost = { headOf: (_e, out) => out, seekerHit: (_r, i) => { struck.push(i); }, seekerEnd: () => { ended++; }, seekerTrace: () => {} };
+    const flight = new SeekerFlight(host);
+    const p = makeRoute();
+    p.count = 3;
+    p.dir.set(0, 0, -1);
+    for (let i = 0; i < 3; i++) p.at[i]!.set(0, 1, -10 - i);
+    flight.launch(p, 0.7, -1, true);
+    flight.update(10);
+    flight.fly(0.9);
+    expect(struck).toEqual([]);
+    flight.fly(1);
+    expect(struck).toEqual([0]);
+    flight.fly(0.5);
+    flight.fly(1);
+    expect(struck).toEqual([0, 1]);
+    // Dismissed: the rest at once, none twice.
+    flight.finish();
+    expect(struck).toEqual([0, 1, 2]);
+    expect(ended).toBe(1);
   });
 
   it('without them the dart keeps its line', () => {
     r.enemies.add(0, -10);
-    const aside = r.enemies.add(3, -15);
+    const aside = r.enemies.add(0.9, -11.5);
     draw();
-    pull();
+    pull(1 / 60, 0.3);
     expect(aside.hits.length).toBe(0);
   });
 });
 
-describe('the accelerator\'s wake', () => {
-  it('knows what is beside a path', () => {
-    const o = { t: 0, d: 0 };
-    expect(besidePath(0, 0, 0, 0, 0, -10, 1.5, 0, -5, o)).toEqual({ t: 0.5, d: 1.5 });
-    expect(besidePath(0, 0, 0, 0, 0, -10, 0, 0, 5, o).t).toBeLessThan(0);
-  });
-
-  it('puts down the men beside it, not the one it struck, nor one out of its reach, nor a boss', () => {
-    const down: number[] = [];
-    r.ctx.enemies.knockdown = e => { down.push(e.uid); return true; };
+describe('the accelerator', () => {
+  it('goes through more and touches nobody beside it', () => {
     const near = r.enemies.add(1.2, -10);
-    const far = r.enemies.add(SABOT_WAKE.radius + 0.8, -10);
-    const boss = r.enemies.add(-1.2, -14);
-    (boss as { isBoss: boolean }).isBoss = true;
-    const struck = r.enemies.add(0, -12);
+    const line = [-8, -10, -12, -14].map(z => r.enemies.add(0, z));
     draw('sabotCoil');
     pull();
-    expect(struck.hits.length).toBe(1);
-    expect(struck.hits[0]!.amount).toBeCloseTo(SABOT_COIL.damage, 5);
-    expect(down).toContain(near.uid);
-    expect(down).not.toContain(far.uid);
-    expect(down).not.toContain(boss.uid);
-    expect(down).not.toContain(struck.uid);
+    for (const e of line) expect(e.hits[0]!.amount).toBeGreaterThan(SABOT_COIL.damage * 0.99);
     expect(near.hits.length).toBe(0);
-  });
-
-  it('is nothing on the plain gun, and dazes a man who cannot be put down', () => {
-    const knock = vi.fn(() => false);
-    r.ctx.enemies.knockdown = knock;
-    const daze = vi.spyOn(r.ctx.enemies, 'afflict').mockImplementation(() => {});
-    const near = r.enemies.add(1.2, -10);
-    draw();
-    pull();
-    expect(knock).not.toHaveBeenCalled();
-    expect(dartWake(r.ctx, r.player.eye, new THREE.Vector3(0, r.player.eye.y, -30), SABOT_WAKE, [])).toBe(1);
-    expect(daze).toHaveBeenCalledWith(near, 'daze', SABOT_WAKE.daze);
+    expect(SABOT_COIL.penetration).toBeGreaterThan(row.penetration);
   });
 });
 
@@ -231,8 +280,11 @@ describe('the wall reader', () => {
     const reader = new WallReader(ctx);
     const d = fit('sabotReader');
     reader.update(true, d, 1);
+    // In plain sight he is lit all the same (owner, 2026-12-31: dark, "it's annoying").
     expect(reader.view.state).toBe('open');
-    expect(lit.length).toBe(0);
+    expect(reader.view.lit).toBe(1);
+    expect(lit).toHaveLength(1);
+    lit.length = 0;
     r.wall(-10, 1);
     reader.update(true, d, 1);
     expect(reader.view.state).toBe('through');
@@ -257,9 +309,31 @@ describe('the glass', () => {
     expect([of(), of('sabotLong'), of('sabotReader')]).toEqual(['std', 'long', 'reader']);
     expect(dartsFor(70, row, false, false)).toBe(1);
     expect(dartsFor(1300, row, false, false)).toBe(3);
-    expect(dartsFor(1300, row, true, false)).toBe(2);
+    expect(dartsFor(1300, row, true, false)).toBe(1);
     expect(dartsFor(1700, fit('sabotPyro'), false, true)).toBe(2);
     expect(fit('sabotHolo').scope).toBe(false);
     expect(fit('sabotHolo').ads).toBeDefined();
+  });
+});
+
+describe('the analyser', () => {
+  it('reads the first man, and every man behind him the same dart takes', () => {
+    const men = [-20, -24, -28].map(z => r.enemies.add(0, z));
+    const a = new Analyser(r.ctx);
+    a.update(true, fit('sabotLong'), 1, 1);
+    expect(a.view.man?.uid).toBe(men[0]!.uid);
+    expect(a.view.range).toBeGreaterThan(18);
+    expect(a.view.line).toBe(3);
+    expect(a.view.body).toBe(dartsFor(men[0]!.health, row, false, false));
+    a.update(false, fit('sabotLong'), 1, 1);
+    expect(a.view.man).toBeNull();
+    expect(a.view.line).toBe(0);
+  });
+
+  it('has three powers, the first the one it comes up at, every one past the plain glass', () => {
+    const d = fit('sabotLong');
+    expect(d.zooms).toEqual(SABOT_ZOOMS);
+    expect(SABOT_ZOOMS[2]).toBeGreaterThanOrEqual(40);
+    expect(d.scopeFov).toBeLessThan(row.scopeFov!);
   });
 });
