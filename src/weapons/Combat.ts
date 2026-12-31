@@ -27,7 +27,8 @@ import { closestOnSegment, closestSegmentPoints } from './geometry';
 import { canPassBody, damageKept, loadBudget, makeBudget, passBody, passWall, perWall, wallExit, type Budget } from './penetration';
 import { Spall } from './augerFire';
 import { AUGER } from './auger';
-import { finScore, type FinsSpec } from './sabot';
+import type { FinsSpec } from './sabot';
+import { SeekerFlight, makeRoute, planRoute, type Route } from './seeker';
 import { PressureWaves, waveReach, type WaveTally } from './pressure';
 import { Projectiles } from './Projectiles';
 import { spotterReset, spotterUpdate } from './quiverSpotter';
@@ -298,9 +299,16 @@ export class Combat implements CombatSystem {
   private readonly blastCenter = new THREE.Vector3();
   private readonly playPosition = { position: undefined as THREE.Vector3 | undefined, volume: 1, pitch: 1, pitchJitter: 0 };
 
-  private readonly finAt = new THREE.Vector3();
-  private readonly finWay = new THREE.Vector3();
-  private readonly finHit = new THREE.Vector3();
+  /** The seeking dart (the Sabot's `sabotFins`, seeker.ts), and what the shot that threw it was. */
+  readonly seeker = new SeekerFlight(this);
+  private readonly finRoute = makeRoute();
+  private readonly finSpec: ShotSpec = { damage: 0, source: '', team: 'player' };
+  private readonly finFirst: HitSlot = { enemy: null as unknown as EnemyInstance, distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), bone: 0, region: 'chest' };
+  private readonly finFrom = new THREE.Vector3();
+  private readonly finEnd = new THREE.Vector3();
+  private readonly finContact = new THREE.Vector3();
+  private finResult: CombatShotResult | null = null;
+  private readonly headAt = (e: EnemyInstance, out: THREE.Vector3): THREE.Vector3 => this.headOf(e, out);
 
   constructor(ctx: Ctx) {
     this.ctx = ctx;
@@ -372,6 +380,7 @@ export class Combat implements CombatSystem {
     this.projectiles.update(dt);
     this.flames.update(dt);
     this.needles.update();
+    this.seeker.update(dt);
     spotterUpdate(this.ctx);
   }
 
@@ -381,6 +390,7 @@ export class Combat implements CombatSystem {
     this.bursts.reset();
     this.spall.reset();
     this.needles.clear();
+    this.seeker.drop();
     spotterReset();
     this.feel.reset();
     this.flight.reset();
@@ -564,7 +574,7 @@ export class Combat implements CombatSystem {
         return result;
       }
       if (!quiet) {
-        c.fx.impact(point, normal, 'armor');
+        this.platePop(point, normal);
         this.play(augerRound ? 'auger_impact_armor' : 'impact_armor', point, 0.9, 0.05);
         // A pellet the plate turned: it glances off where it can be seen, with a whine.
         if (d.type === 'pellet' && result.armour === 'stopped') {
@@ -578,7 +588,7 @@ export class Combat implements CombatSystem {
 
     if (!quiet) {
       const kit = d.surface && d.surface.part !== -1;
-      if (kit) c.fx.impact(point, normal, 'armor');
+      if (kit) this.platePop(point, normal);
       // Armour that broke or let the round through has its own marker; the 2D armour sound comes from audio's enemy:hit.
       const armour = result.armour === 'broken' ? 'armorBroken' : result.armour === 'through' ? 'armorThrough' : null;
       // A dart through a plate flashes white off it; an incendiary round spits fire where it goes in.
@@ -656,12 +666,12 @@ export class Combat implements CombatSystem {
     const normal = this.vRemote.copy(d.dir).negate();
     kitImpactNormal(enemy.char, d.bone, d.surface, normal);
     if (d.surface && d.surface.part !== -1 && !result.blocked) {
-      c.fx.impact(point, normal, 'armor');
+      this.platePop(point, normal);
       this.play(augerRound ? 'auger_impact_armor' : 'impact_armor', point, 0.9, 0.05);
       return;
     }
     if (result.blocked) {
-      c.fx.impact(point, normal, 'armor');
+      this.platePop(point, normal);
       this.play(augerRound ? 'auger_impact_armor' : 'impact_armor', point, 0.9, 0.05);
       if (d.type === 'pellet' && result.armour === 'stopped') {
         c.fx.sparks(point, normal, 8, 0xffd9a0);
@@ -724,6 +734,7 @@ export class Combat implements CombatSystem {
     st.origin.copy(origin);
     st.corpseAt = undefined;
     st.dir.copy(dir).normalize();
+    if (spec.fins) this.finFrom.copy(origin);
     st.from.copy(spec.tracerFrom ?? origin);
     const r = st.result;
     r.hitEnemy = r.headshot = r.killed = r.hitWorld = false;
@@ -1287,62 +1298,110 @@ export class Combat implements CombatSystem {
   }
 
   /**
-   * The Sabot's steering fins: out of the back of `first` the dart bends for the best man ahead of it that it can see, through him, and for
-   * the next, `fins.turns` of them, each a hit of its own. False when there is nobody to turn for, and it flies on as any dart does.
+   * The Sabot's seeker fins: past the man it was aimed at, the dart bends for the heads close by him (seeker.ts). False when there is
+   * nobody it can bend to, and it flies on as any dart does. Alone it takes its time, a head every twentieth of a second; in co-op, and
+   * for a friend's dart drawn here, the whole route is struck at once.
    */
   private steer(st: RayState, first: HitSlot, damage: number, spec: ShotSpec, fins: FinsSpec): boolean {
+    const r = planRoute(this.ctx, this.headAt, fins, this.finFrom, st.dir, first.enemy, first.point, this.finRoute);
+    if (r.count < 2) return false;
+    this.takeSeeker(spec, damage);
+    this.exitBody(first.point, st.dir, first.enemy.machine);
+    this.finResult = st.result;
+    this.seeker.launch(r, fins.keep, 0, false);
+    if (this.watching > 0 || this.ctx.coop) this.seeker.finish();
+    this.finResult = null;
+    return true;
+  }
+
+  /**
+   * A seeking dart the bullet camera can ride from the muzzle through every head (player/bulletDirector.ts `guide`). True when it has
+   * taken the shot: nothing has been struck yet, each man is when it gets to him. Else the caller fires the round as usual.
+   */
+  seek(origin: THREE.Vector3, dir: THREE.Vector3, spec: ShotSpec): boolean {
     const c = this.ctx;
-    const seen = this.hopHit;
-    seen.length = 0;
-    seen.push(first.enemy);
-    const at = this.finAt.copy(first.point);
-    const way = this.finWay.copy(st.dir);
-    const head = this.vE;
-    let dealt = damage;
-    let turned = false;
-    for (let i = 0; i < fins.turns; i++) {
-      const n = c.enemies.query(at, fins.range, this.hopList) || 0;
-      let target: EnemyInstance | null = null;
-      let best = 0;
-      for (let j = 0; j < n; j++) {
-        const e = this.hopList[j]!;
-        if (!e.alive || e.scriptedNpc || seen.includes(e)) continue;
-        this.headOf(e, head);
-        const dist = at.distanceTo(head);
-        if (dist < 0.3) continue;
-        const dir = this.vB.subVectors(head, at).divideScalar(dist);
-        const score = finScore(fins, dist, dir.dot(way));
-        if (score <= best || this.blockedByWorld(at, dir, dist)) continue;
-        best = score;
-        target = e;
-      }
-      if (!target) break;
-      this.exitBody(at, way, false);
-      turned = true;
-      seen.push(target);
-      dealt *= fins.keep;
-      this.headOf(target, head);
-      const dir = this.vF.subVectors(head, at).normalize();
-      way.copy(dir);
-      if (spec.tracer) c.fx.tracer(at, head, spec.tracer);
-      this.play('bullet_flyby', at, 0.9, 0.06, 1.3);
-      const o = this.strikeOptions(spec.type ?? 'bullet', spec.source);
-      o.force = spec.force ?? 0;
-      o.severMult = spec.severMult ?? 1;
-      o.headshotMult = spec.headshotMult ?? 2;
-      o.killStop = spec.killStop ?? 0;
-      o.pierces = spec.armorPiercing ?? false;
-      o.shieldMode = spec.shieldMode;
-      o.load = spec.load;
-      o.bossDamage = spec.bossDamage;
-      o.throughBody = true;
-      o.trick = 'headHop';
-      const struck = this.finHit.copy(head);
-      const res = this.strike(target, struck, this.vA.copy(dir).negate(), dir, this.boneIndex(target, 'head'), 'head', dealt, o);
-      if (toldKill(res)) { st.result.killed = true; st.result.kills++; }
-      at.copy(struck);
-    }
-    return turned;
+    const cam = c.bulletCam;
+    if (!spec.fins || !cam || c.coop) return false;
+    const h = c.enemies.raycast(origin, dir, 250, true, piercesShields(spec.source, spec.armorPiercing, spec.load, spec.shieldMode));
+    if (!h || !h.enemy.alive || this.blockedByWorld(origin, dir, h.distance)) return false;
+    const r = planRoute(c, this.headAt, spec.fins, origin, dir, h.enemy, h.point, this.finRoute);
+    if (r.count < 2 || !cam.guideable(r.men, r.count)) return false;
+    this.takeSeeker(spec, spec.damage);
+    const s = this.finFirst;
+    s.enemy = h.enemy;
+    s.surface = h.surface;
+    s.normal.copy(h.normal);
+    s.bone = h.bone;
+    s.region = h.region;
+    r.from.copy(spec.tracerFrom ?? origin);
+    this.seeker.launch(r, spec.fins.keep, -1, true);
+    cam.guide(this.seeker);
+    return true;
+  }
+
+  /** What the dart in flight needs of the shot that threw it: the caller's spec is scratch and will be another round's by then. */
+  private takeSeeker(from: ShotSpec, damage: number): void {
+    const s = this.finSpec;
+    s.damage = damage;
+    s.source = from.source;
+    s.type = from.type;
+    s.force = from.force;
+    s.severMult = from.severMult;
+    s.headshotMult = from.headshotMult;
+    s.killStop = from.killStop;
+    s.armorPiercing = from.armorPiercing;
+    s.shieldMode = from.shieldMode;
+    s.load = from.load;
+    s.bossDamage = from.bossDamage;
+    s.tracer = from.tracer;
+    s.impactScale = from.impactScale;
+    s.impactCaliber = from.impactCaliber;
+    s.wallSource = from.wallSource;
+  }
+
+  seekerHit(r: Route, i: number, point: THREE.Vector3, dir: THREE.Vector3, share: number): void {
+    const e = r.men[i];
+    if (!e?.alive) return;
+    const s = this.finSpec;
+    const o = this.strikeOptions(s.type ?? 'bullet', s.source);
+    o.force = s.force ?? 0;
+    o.severMult = s.severMult ?? 1;
+    o.headshotMult = s.headshotMult ?? 2;
+    // Riding along, the world is all but stopped as it is.
+    o.killStop = this.seeker.guided ? 0 : s.killStop ?? 0;
+    o.pierces = s.armorPiercing ?? false;
+    o.shieldMode = s.shieldMode;
+    o.load = s.load;
+    o.bossDamage = s.bossDamage;
+    o.throughBody = true;
+    if (i > 0) o.trick = 'headHop';
+    const f = this.finFirst;
+    const aimed = i === 0;
+    const res = this.strike(e, point, aimed ? f.normal : this.vA.copy(dir).negate(), dir, aimed ? f.bone : this.boneIndex(e, 'head'), aimed ? f.region : 'head',
+      s.damage * share, o, aimed ? f.surface : undefined);
+    if (this.finResult && toldKill(res)) { this.finResult.killed = true; this.finResult.kills++; }
+    if (i > 0) this.play('bullet_flyby', point, 0.7, 0.06, 1.5);
+  }
+
+  /** A round on a plate. Not with the camera a metre off and the world all but stopped: its three frames of light would fill the picture for a second. */
+  private platePop(point: THREE.Vector3, normal: THREE.Vector3): void {
+    if (!(this.seeker.live && this.seeker.guided)) this.ctx.fx.impact(point, normal, 'armor');
+  }
+
+  seekerTrace(from: THREE.Vector3, to: THREE.Vector3): void {
+    if (this.finSpec.tracer) this.ctx.fx.tracer(from, to, this.finSpec.tracer);
+  }
+
+  /** Past the last of them it goes on into whatever stands behind him, spent. */
+  seekerEnd(_r: Route, from: THREE.Vector3, dir: THREE.Vector3): void {
+    const c = this.ctx;
+    const wall = c.physics.raycast(from, dir, 80, CG.World);
+    const end = this.finEnd.copy(from).addScaledVector(dir, wall ? wall.distance : 80);
+    this.seekerTrace(from, end);
+    if (!wall) return;
+    const material = bulletSurface(c, wall, dir, this.finContact);
+    bulletImpact(c, wall, this.finSpec, 1, material);
+    if (material) c.fx.impact(this.finContact, wall.normal, material, this.finSpec.impactScale ?? 1);
   }
 
   private nearestVisible(from: THREE.Vector3, range: number, skip: EnemyInstance[], scratch: THREE.Vector3): EnemyInstance | null {

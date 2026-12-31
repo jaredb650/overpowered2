@@ -116,8 +116,8 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
   },
   sabot: {
     name: 'Sabot', key: '4',
-    role: `Anti-armour sniper rifle firing darts. ${def.sabot.damage} damage, no blast, through armour`,
-    note: `${SLOT4_OLD ? 'Press 4 again to swap with the autocannon. ' : ''}Right click scopes; the ring round the point closes when the next dart is ready. Goes through walls up to ${PENETRATION.maxWall} m thick, ${def.sabot.penetration} m of them in all, and everyone in line. The clip on its side shows what is left. In Procurement: three sights, burning and steering darts, an accelerator, a nine-dart clip.`,
+    role: `Sharpshooter\'s rifle firing tungsten needles. ${def.sabot.damage} damage, ${def.sabot.headshotMult}x to the head, straight through armour`,
+    note: `${SLOT4_OLD ? 'Press 4 again to swap with the autocannon. ' : ''}Right click scopes; the hairs close on the point when the next dart is ready. Goes through walls up to ${PENETRATION.maxWall} m thick, ${def.sabot.penetration} m of them in all, and everyone in line, and breaks riot shields. The clip on its side shows what is left. In Procurement: three sights, burning and steering darts, an accelerator, a nine-dart clip.`,
   },
   autocannon: {
     name: 'Autocannon', key: '4',

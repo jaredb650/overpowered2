@@ -14,7 +14,7 @@ import { LANCE_MODS, type LanceFit } from './lanceMods';
 import { SLUG, pumpCues } from './mattock';
 import { AUGER_BRACE, AUGER_SCAB_SPALL, AUGER_TUNGSTEN_SPALL } from './auger';
 import { SPRIG } from './sprig';
-import { SABOT_BRACE, SABOT_BRACE_RATE, SABOT_COIL, SABOT_FINS, SABOT_MAG, SABOT_RELEASE, SABOT_WAKE } from './sabot';
+import { SABOT_BRACE, SABOT_BRACE_RATE, SABOT_COIL, SABOT_FINS, SABOT_MAG, SABOT_RELEASE, SABOT_ZOOMS } from './sabot';
 
 export interface ModDef {
   id: ModId;
@@ -432,16 +432,17 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   // The rest of the Sabot's (weapons/sabot.ts has the numbers and what each does). Three sights: a close one that aims down the gun, a
   // twelve-power that prices what it looks at, and one that sees through as much wall as a dart does.
   sabotHolo: { id: 'sabotHolo', weapon: 'sabot', name: 'Holographic sight', slot: 'sight', patch: { scope: false, ads: { zoom: 0.3, time: 0.2 } } },
-  sabotLong: { id: 'sabotLong', weapon: 'sabot', name: 'Appraiser scope', slot: 'sight', patch: { scopeFov: 2 * Math.atan(1 / 12) * 180 / Math.PI } },
+  sabotLong: { id: 'sabotLong', weapon: 'sabot', name: 'Analyser scope', slot: 'sight', patch: { scopeFov: 2 * Math.atan(1 / SABOT_ZOOMS[0]) * 180 / Math.PI, zooms: SABOT_ZOOMS } },
   sabotReader: { id: 'sabotReader', weapon: 'sabot', name: 'Wall reader', slot: 'sight', patch: { scopeFov: 20, reader: true } },
   // Everyone the dart goes through burns, and so does what stood behind the wall. Half as hard again on armour.
   sabotPyro: { id: 'sabotPyro', weapon: 'sabot', name: 'Pyrophoric darts', slot: 'ammo', patch: { load: 'pyro', tracer: 'dartPyro', bossDamage: 900 } },
-  sabotFins: { id: 'sabotFins', weapon: 'sabot', name: 'Steering fins', slot: 'ammo', patch: { fins: SABOT_FINS } },
+  sabotFins: { id: 'sabotFins', weapon: 'sabot', name: 'Seeker fins', slot: 'ammo', patch: { fins: SABOT_FINS } },
+  // Faster still: deeper, harder, a man costs it next to nothing. Nothing else happens to anyone (owner: no shoving people about).
   sabotCoil: {
     id: 'sabotCoil', weapon: 'sabot', name: 'Accelerator coils', slot: 'barrel',
-    patch: { damage: SABOT_COIL.damage, penetration: SABOT_COIL.penetration, wake: SABOT_WAKE },
+    patch: { damage: SABOT_COIL.damage, penetration: SABOT_COIL.penetration, bodyCost: SABOT_COIL.bodyCost },
     adjust: d => ({
-      interval: d.interval * SABOT_COIL.interval, kick: d.kick * SABOT_COIL.kick, recoil: d.recoil * SABOT_COIL.kick, shake: d.shake * SABOT_COIL.kick,
+      interval: d.interval * SABOT_COIL.interval,
       ...(d.bossDamage ? { bossDamage: d.bossDamage * SABOT_COIL.damage / WEAPONS.sabot.damage } : {}),
       ...(d.tracer === 'dart' ? { tracer: 'dartFast' } : {}),
       sounds: [...d.sounds, { id: 'sabot_coil', pitchJitter: 0.02 }],

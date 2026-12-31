@@ -37,7 +37,6 @@ import { ventFlame } from './quiverEndings';
 import { flashBurst, slugWave } from './mattockFire';
 import { AUGER } from './auger';
 import { AUGER_WATCHED, augerWave } from './augerFire';
-import { dartWake } from './sabotFire';
 import { THROWBACK } from './throwback';
 import { RoundPacer } from './trommelSound';
 import { spinupOffset } from '../audio/minigun';
@@ -260,7 +259,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   sabotHolo: { look: 'none', sees: SIGHT }, sabotLong: { look: 'none', sees: SIGHT }, sabotReader: { look: 'none', sees: SIGHT },
   sabotPyro: { look: 'round', sees: 'the white-hot dart, its spray of burning metal on both sides of what it goes through, and the men it lights' },
   sabotFins: { look: 'round', sees: 'the dart bending from one man to the next' },
-  sabotCoil: { look: 'round', sees: 'the coils\' crack over the report, the faster dart with its shock rings, and the men its wake throws down' },
+  sabotCoil: { look: 'round', sees: 'the coils\' zip over the report and the faster dart' },
   sabotCan: { look: 'report', sees: 'the suppressed report and the small dim flash' },
   sabotMag: { look: 'none', sees: MAG }, sabotBinary: { look: 'rate', sees: 'the second dart as the trigger is let go' },
   sabotBipod: { look: 'rate', sees: 'the faster braced rate only' }, ultramagLam: { look: 'rate', sees: 'the faster rate only' },
@@ -635,8 +634,7 @@ export class Watcher {
           ? (def.sear ? randomInConeExact(dir, note.cone, this.dir, random) : randomInSpread(dir, note.cone, def.ellipse, this.dir, random))
           : dir;
         if (raufoss) {
-          const end = (this.raufoss ??= new Raufoss(this.ctx, combat)).fire(origin, d, shot);
-          if (def.wake && this.ctx.coop?.hosting) dartWake(this.ctx, origin, end, def.wake, this.found);
+          (this.raufoss ??= new Raufoss(this.ctx, combat)).fire(origin, d, shot);
           WATCHED.raufoss++;
         } else {
           const res = combat.fireRay(origin, d, shot);
@@ -650,7 +648,6 @@ export class Watcher {
             WATCHED.slugWaves++;
             slugWave(this.ctx, origin, res.end, d, this.found, 'watcher');
           }
-          if (def.wake && this.ctx.coop?.hosting) dartWake(this.ctx, origin, res.end, def.wake, this.found);
           // A teammate's AUGER: the crack beside its path is the host's to give (augerFire.ts `augerWave`).
           if (def.spall && this.ctx.coop?.hosting) {
             WATCHED.augerWaves++;

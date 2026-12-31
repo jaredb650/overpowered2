@@ -14,7 +14,7 @@ import { tangents } from './bursts';
  * - Behind it the air is torn, not painted: a hair of heat that cools to vapour and breaks up, bent light down the path, and bent hoops
  *   that snap open one after the other where it went by.
  *
- * `dartFast` is the accelerator's: quicker, hotter, its hoops wide enough to see what the wake does. `dartPyro` burns all the way: it drops
+ * `dartFast` is the accelerator's: near instant, a longer, whiter needle, more hoops and closer. `dartPyro` burns all the way: it drops
  * sparks along its path. A shot that goes on past a wall, or bends to the next man, is one shot: its later pieces start when it gets there.
  */
 export type DartKind = Extract<TracerKind, 'dart' | 'dartFast' | 'dartPyro'>;
@@ -44,12 +44,11 @@ export const DARTS: Record<DartKind, DartFx> = {
   dart: plain,
   dartFast: {
     thread: hot(0xffb878, 2.2),
-    bolt: { ...plain.bolt, speed: 2400, length: 15, width: 0.017, color: hot(0xfff0dc, 3.2), core: 9 },
-    nose: { ...plain.nose, length: 0.9, width: 0.032 },
-    vapor: { ...plain.vapor, linger: 0.75, width: 0.036, wander: 0.15, alpha: 0.7, heat: hot(0xffd9b0, 2.6) },
-    shimmer: { radius: 0.13, linger: 0.38, strength: 1 },
-    // As wide as the wake throws men (weapons/sabot.ts `SABOT_WAKE`).
-    hoops: { first: 3, every: 4.5, most: 9, radius: 1.7, life: 0.26, strength: 1.1 },
+    bolt: { ...plain.bolt, speed: 3000, length: 18, width: 0.013, color: hot(0xfff0dc, 3.2), core: 9 },
+    nose: { ...plain.nose, length: 0.9, width: 0.026 },
+    vapor: { ...plain.vapor, linger: 0.75, width: 0.022, wander: 0.07, alpha: 0.7, heat: hot(0xffd9b0, 2.6) },
+    shimmer: { radius: 0.07, linger: 0.38, strength: 0.9 },
+    hoops: { first: 3, every: 3.5, most: 10, radius: 0.34, life: 0.2, strength: 0.9 },
   },
   dartPyro: {
     ...plain,
@@ -66,7 +65,9 @@ const PETAL_CODE = 4;
 const AMBER = hot(0xc8701c, 0.95);
 const EMBER = hot(0xffa040, 3.4);
 
-const chain = { core: null as FxCore | null, now: -1, end: new THREE.Vector3(), arrive: 0, left: 0 };
+/** Seconds after one piece that the next may still be the same dart's, if it starts where that ended. */
+const CHAIN = 0.2;
+const chain = { core: null as FxCore | null, at: -1, end: new THREE.Vector3(), arrive: 0, left: 0 };
 const _dir = new THREE.Vector3();
 const _t = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -79,14 +80,15 @@ export function dart(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, kind:
   if (dist < 1e-3) return;
   _dir.multiplyScalar(1 / dist);
   const now = core.now;
-  const on = chain.core === core && chain.now === now && chain.end.distanceToSquared(from) < 4;
-  const birth = on ? chain.arrive : now;
+  // A seeking dart's later legs come a few frames apart (weapons/seeker.ts): still the one dart, with its petals long gone.
+  const on = chain.core === core && now >= chain.at && now - chain.at < CHAIN && chain.end.distanceToSquared(from) < (now === chain.at ? 4 : 0.25);
+  const birth = on ? Math.max(now, chain.arrive) : now;
   if (!on) {
     chain.left = f.hoops.most;
     petals(core, from, dist);
   }
   chain.core = core;
-  chain.now = now;
+  chain.at = now;
   chain.end.copy(to);
   const { speed } = f.bolt;
   chain.arrive = birth + dist / speed;
