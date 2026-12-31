@@ -449,6 +449,7 @@ The owner's five. They stack with everything else on the gun; only the two sight
 
 - Aimed with either sight the flash is drawn at 0.32 of its size (`aimFlash`), with no muzzle smoke, and the brass drops out and down: at full size both filled the picture.
 - Co-op: the burning round goes on the fire event's `tc` (`PERK_TRACERS`, appended); the round's direction is already sent, so the wider cone needs nothing. `limitsOf` reads the 80 a second from the rows. `trommel_shot` has 12 voices and `RoundPacer` keeps 96 arrivals.
+- A round that bursts on somebody throws no wall dust, chips or scorch (`fx.burst`'s `onBody`, from `Bursts.at`'s `struck`; owner, 2026-12-31): a flash 0.7 of the size and four sparks. At 80 a second the dust was a tan cloud that hid him and his blood. The world's is as it was. The door gun and the Raufoss rounds go by the same line.
 - Filmed (`tools/scripts/trommel-crowd-film.mjs`: twin, both rate mods, one 3 s hip burst into 20 packed men, seven takes each, mean killed): plain rounds 15.4 of armoured men and 17.7 of bare ones, AP 18.0 of either, 12 mm 19.9 of armoured ones.
 - Tests: `src/weapons/trommelMods2.test.ts`. Pictures: `tools/scripts/trommel-mods2-shots.mjs`; live rates and frames: `trommel-mods2-live.mjs`; co-op rows `trommel-gear` and `trommel-twin`.
 

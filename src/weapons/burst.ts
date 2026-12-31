@@ -58,7 +58,8 @@ export class Bursts {
     const c = this.ctx;
     const scale = burst.scale ?? 1;
     this.stats.bursts++;
-    c.fx.burst?.(point, normal, scale);
+    // A body gives off no wall dust (owner, 2026-12-31: at eighty a second it hid him and his blood in a tan cloud).
+    c.fx.burst?.(point, normal, scale, struck !== null);
 
     const s = this.sound;
     s.position = point;

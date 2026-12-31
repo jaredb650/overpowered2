@@ -209,6 +209,21 @@ describe('a burst', () => {
     expect(r.combat.bursts.stats.fragments).toBe(1);
   });
 
+  it('says whether it went off on somebody, so only the world throws wall dust', () => {
+    const told: (boolean | undefined)[] = [];
+    // The range's fx answers every call with a stand-in of its own, so this one goes in front of it.
+    const ctx = r.ctx as { fx: typeof r.ctx.fx };
+    const fx = ctx.fx;
+    const burst: NonNullable<typeof fx.burst> = (_p, _n, _s, onBody) => { told.push(onBody); };
+    ctx.fx = new Proxy(fx, { get: (t, k) => (k === 'burst' ? burst : Reflect.get(t, k)) });
+    r.wall(-10, 1);
+    r.combat.fireRay(EYE, DOWN_RANGE, round());
+    r.enemies.add(0, -8);
+    r.combat.fireRay(EYE, DOWN_RANGE, round());
+    ctx.fx = fx;
+    expect(told).toEqual([false, true]);
+  });
+
   it('is stopped by cover between it and a body', () => {
     // A burst wide enough to reach the man behind a thin wall, which it lands on the front of.
     r.wall(-10, 0.2);

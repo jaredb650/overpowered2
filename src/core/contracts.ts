@@ -1611,9 +1611,10 @@ export interface FxSystem extends GameSystem {
   heatShimmer(position: THREE.Vector3, radius: number, seconds: number): void;
   /**
    * A small cannon round going off on `normal`: a hot star, a pop of fire the size of a grapefruit, sparks and a puff of dust.
-   * A few dozen particles and one short light, made to be fired tens of times a second. Optional so a stand-in need not have it.
+   * A few dozen particles and one short light, made to be fired tens of times a second. `onBody`: it struck somebody,
+   * so there is no dust, no chips and no scorch, only a smaller flash and a few sparks. Optional so a stand-in need not have it.
    */
-  burst?(position: THREE.Vector3, normal: THREE.Vector3, scale?: number): void;
+  burst?(position: THREE.Vector3, normal: THREE.Vector3, scale?: number, onBody?: boolean): void;
   /** Energy drawn in: `count` hot slivers from up to `reach` metres all round `to`, each arriving there as it dies. */
   inhale?(to: THREE.Vector3, reach: number, count: number, color?: THREE.ColorRepresentation): void;
   /**

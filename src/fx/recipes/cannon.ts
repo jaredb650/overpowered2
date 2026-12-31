@@ -24,8 +24,9 @@ const LIGHT_EVERY = 2;
 
 let serial = 0;
 
-export function burst(core: FxCore, position: THREE.Vector3, normal: THREE.Vector3, scale = 1): void {
-  const k = scale;
+/** `onBody`: it struck somebody and not the world. A smaller pop of fire and a few sparks: what a wall throws off is a wall's. */
+export function burst(core: FxCore, position: THREE.Vector3, normal: THREE.Vector3, scale = 1, onBody = false): void {
+  const k = onBody ? scale * 0.7 : scale;
   // Stood a hand off the surface, so the sprites are not cut by the wall they lie against.
   const x = position.x + normal.x * 0.06 * k;
   const y = position.y + normal.y * 0.06 * k;
@@ -48,6 +49,12 @@ export function burst(core: FxCore, position: THREE.Vector3, normal: THREE.Vecto
   }
   s.begin(HEART, 1, birth, 0.075, 0.06 * k, 0.11 * k, 7, 0, 0.03, SmokeMode.Fire);
   s.add(x, y, z, normal.x * push * 0.5, normal.y * push * 0.5, normal.z * push * 0.5, rand(-1.5, 1.5));
+
+  if (onBody) {
+    sparkCone(core, x, y, z, normal.x, normal.y, normal.z, SPARK.amber, Math.round(4 * scale), floor, 13, 0.4, 0.009, 0.32);
+    if (serial++ % LIGHT_EVERY === 0) core.ctx.render.lights.flash(position, 0xffb060, 3.6 * k, 4.5 * k, 0.07);
+    return;
+  }
 
   // What it hit, thrown off the face as dust, and a few pieces of it.
   s.begin(SMOKE.dust, 0.5, birth, rand(0.4, 0.65), 0.14 * k, 0.42 * k, 5, 0.35, 0.14, SmokeMode.Lit);

@@ -543,8 +543,8 @@ class Fx implements FxSystem {
     this.core.shimmer.add(position.x, position.y, position.z, radius, this.core.now, seconds, 1, 0);
   }
 
-  burst(position: THREE.Vector3, normal: THREE.Vector3, scale?: number): void {
-    cannonBurst(this.core, position, normal, scale);
+  burst(position: THREE.Vector3, normal: THREE.Vector3, scale?: number, onBody?: boolean): void {
+    cannonBurst(this.core, position, normal, scale, onBody);
   }
 
   inhale(to: THREE.Vector3, reach: number, count: number, color?: THREE.ColorRepresentation): void {
