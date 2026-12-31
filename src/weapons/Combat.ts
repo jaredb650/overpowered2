@@ -748,7 +748,9 @@ export class Combat implements CombatSystem {
         // round's result is not overwritten (augerFire.ts `Spall`).
         this.spall.begin();
         this.playerRay(st, spec);
+        if (depth === 0) this.ctx.bulletCam?.wallFragments();
         this.spall.flush(spec);
+        if (depth === 0) this.ctx.bulletCam?.wallDone();
       } else this.playerRay(st, spec);
     } finally {
       this.rayDepth = depth;
@@ -981,6 +983,9 @@ export class Combat implements CombatSystem {
       }
 
       const atWall = damage * damageKept(budget);
+      // The gun's own round, not one a hit set off. The camera may follow it through.
+      const film = this.rayDepth === 1 && budget.left > 0 ? c.bulletCam : undefined;
+      film?.wallHit(spec.source);
       if (!r.hitWorld) {
         r.hitWorld = true;
         r.worldSurface = wall.surface;
@@ -1021,7 +1026,8 @@ export class Combat implements CombatSystem {
         if (spec.impactFx === 'slug' && !penetrated) c.fx.slugImpact(st.contact, wall.normal, material);
         else c.fx.impact(st.contact, wall.normal, material, scale, penetrated ? 'entry' : undefined);
       }
-      if (penetrated) {
+      if (!penetrated) film?.wallDone();
+      else {
         throughWall = true;
         const thickness = st.exit.distanceTo(wall.point);
         if (spec.struck) spec.struck.walls++;
@@ -1032,7 +1038,9 @@ export class Combat implements CombatSystem {
           c.fx.impact(st.contact, wall.normal, material, scale, 'entry');
           this.play(AUGER_IMPACT_SOUND[wall.surface], wall.point, 0.78, 0.05);
         }
+        film?.wallPass(wall.point, wall.normal, st.exit, st.exitNormal, material ?? 'wood', scale);
         if (material) this.exitWall(st.exit, st.dir, st.exitNormal, material, scale, wall.collider);
+        film?.wallDone();
         if (spec.spall) this.spall.note(spec.spall, 'wall', st.exit, st.dir, null);
         if (spec.load === 'pyro') {
           // What it scraped off going through comes out alight.

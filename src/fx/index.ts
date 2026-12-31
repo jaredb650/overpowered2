@@ -15,6 +15,7 @@ import type { Rag } from '../gore/rag';
 import type { OrganPress, PressedPiece } from '../gore/organSqueeze';
 import { Gore14 } from '../core/gore14';
 import { FxCore } from './core';
+import { FilmFx } from './film';
 import type { FallTip } from './layers/falls';
 import { bloodFall, globBurst, globDrop, globSeam, globTo } from './recipes/globs';
 import { ContactFlecks } from './recipes/contactFlecks';
@@ -185,6 +186,7 @@ class Fx implements FxSystem {
   }
 
   glassBreak(center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3, impact?: THREE.Vector3, region?: GlassRegion): void {
+    this.core.noteGlass(center, rotation, half, impact, region);
     glassBreak(this.core, center, rotation, half, impact, region);
   }
 
@@ -642,6 +644,24 @@ class Fx implements FxSystem {
 
   despawnImpactCapture(tag: number): number {
     return this.core.despawnImpactCapture(tag);
+  }
+
+  beginWallCapture(more?: number): number {
+    return this.core.beginWallCapture(more);
+  }
+
+  endWallCapture(): void {
+    this.core.endWallCapture();
+  }
+
+  dropWallCapture(tag: number): void {
+    this.core.dropWallCapture(tag);
+  }
+
+  private filmFx?: FilmFx;
+  /** The bullet camera's own dust and chips, built on the first round it follows through a wall. */
+  get film(): FilmFx {
+    return this.filmFx ??= new FilmFx(this.core);
   }
 
   fadeImpactRings(tag: number, fadeDuration: number): number {

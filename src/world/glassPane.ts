@@ -137,6 +137,8 @@ export class PiercedGlass {
     this.mesh.add(this.cracks);
 
     if (live) {
+      // The bullet camera keeps a pane whole until its own round gets there.
+      this.cracks.userData.wallFrame = ctx.time?.frame;
       const at = point(x, y, depth * side).applyQuaternion(rotation).add(center);
       ctx.fx?.glassBreak?.(center, rotation, half, at, { rim });
       ctx.audio?.play?.('glass_break', { position: at, volume: 0.42, pitch: 1.35, pitchJitter: 0.07 });

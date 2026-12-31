@@ -1,5 +1,5 @@
 import { MathUtils, Mesh, Quaternion, Vector3, type Material, type Object3D } from 'three';
-import type { CharacterInstance, Ctx, DamageInfo } from '../core/contracts';
+import type { CharacterInstance, Ctx, DamageInfo, ImpactSurface } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import { classifyError } from '../core/errors';
 import { recordError } from '../core/diagnostics';
@@ -11,8 +11,9 @@ import { SeekerCam } from './seekerCam';
 import { ImpactReveal } from '../characters/anatomy/impactReveal';
 import { BulletImpact } from './bulletImpact';
 import { BulletPose } from './bulletPose';
+import type { ShotWear } from '../world/objects';
 import { BulletSound } from './bulletSound';
-import { BulletCam, ENTRY, STRETCH } from './bulletCam';
+import { BulletCam, ENTRY, STRETCH, type WallSpan } from './bulletCam';
 import type { RoundFinish } from './bulletVisual';
 import { models, shapeOf, ShotVisual, type FollowUp, type PelletRay, type ProjectileShape, type Shape } from './shotVisual';
 
@@ -21,7 +22,33 @@ const HANDS = 'bulletCamHands';
 /** The world while the camera rides a seeking dart. */
 const GUIDED_SCALE = 0.05;
 
+/** A wall the round went through, with what the shot already did to it so the replay can hold that back. */
+interface WallPass extends WallSpan {
+  surface: ImpactSurface;
+  scale: number;
+  /** The last mark in the world before the round struck, and before it came out. */
+  before: number;
+  between: number;
+  /** The shot's own dust and chips (`fx.beginWallCapture`). */
+  tag: number;
+  /** Plaster and tile it knocked off the near face and the far one. */
+  near: ShotWear;
+  far: ShotWear;
+}
+
+const wear = (from?: ShotWear): ShotWear => ({ cells: from?.cells.slice() ?? [], pieces: from?.pieces.slice() ?? [] });
+
+const passOf = (from?: WallPass): WallPass => ({
+  entry: new Vector3(), normal: new Vector3(), exit: new Vector3(), exitNormal: new Vector3(),
+  surface: 'concrete', scale: 1, before: 0, between: 0, tag: 0,  ...(from && { ...from, entry: from.entry.clone(), normal: from.normal.clone(), exit: from.exit.clone(), exitNormal: from.exitNormal.clone() }),
+  near: wear(from?.near), far: wear(from?.far),
+});
+
+/** A kill off the round's own line is a fragment's or a hop's, and has no flight to show. */
+const OFF_LINE = 0.25;
+
 interface Finish {
+  wall?: WallPass;
   pose: BulletPose;
   frame: number;
   uid: number;
@@ -54,17 +81,20 @@ export class BulletDirector {
   private readonly hideUntilHit: Object3D[] = [];
   private readonly hidden: Object3D[] = [];
   private readonly origin = new Vector3();
-  private readonly rays: (PelletRay & { hits: Map<number, BulletImpact> })[] = [];
+  private readonly rays: (PelletRay & { hits: Map<number, BulletImpact>; walls: number; wall: WallPass })[] = [];
+  private readonly wallParts: Object3D[] = [];
   private readonly surfaces = new Map<number, NonNullable<Finish['surface']>>();
   private readonly surfacePool: ImpactReveal[] = [];
   private contact?: BulletImpact;
   private readonly sound: BulletSound;
   private count = 0;
+  private capturing = false;
+  private readonly struck = { before: 0, tag: 0, near: wear() };
   private lethalIndex = -1;
   private encounter = -1;
   private clearFrame = -1;
   private blockedFrame = -1;
-  private live: { shot: Finish; cam: BulletCam; seconds: number } | null = null;
+  private live: { shot: Finish; cam: BulletCam; seconds: number; stage: number } | null = null;
   private readonly visual = new ShotVisual();
   private readonly position = new Vector3();
   private readonly rotation = new Quaternion();
@@ -87,10 +117,11 @@ export class BulletDirector {
       this.discardPending();
       if (this.live) return;
       const def = this.volley;
-      if (!def || d.source !== def.id || d.throughWall || d.trick === 'bank'
+      if (!def || d.source !== def.id || (d.throughWall && !this.wallTo(d.point)) || d.trick === 'bank'
         || (d.type !== 'bullet' && d.type !== 'pellet')) return;
       this.lethalIndex = this.count - 1;
       this.record(shapeOf(def), this.origin, d.point, d.dir, enemy, this.finish);
+      if (d.throughWall && this.pending) this.pending.wall = passOf(this.wallTo(d.point)!);
     });
     events.on('wave:clear', () => { this.clearFrame = time.frame; });
     events.on('wave:start', () => this.cancel());
@@ -119,7 +150,7 @@ export class BulletDirector {
     if (this.poses.has(enemy.uid) || !this.eligible() || enemy.isBoss || enemy.machine) return;
     // Never recapture a damaged body mid-volley if a later pellet clears a threat.
     this.poses.set(enemy.uid, null);
-    if (hit.throughWall || hit.trick === 'bank' || underThreat(this.ctx, enemy)) return;
+    if ((hit.throughWall && !this.wallTo(hit.point)) || hit.trick === 'bank' || underThreat(this.ctx, enemy)) return;
     try {
       this.poses.set(enemy.uid, new BulletPose(enemy.char, threatensPlayer(this.ctx, enemy), this.ctx.render.decals?.markSequence));
     } catch (error) {
@@ -247,6 +278,64 @@ export class BulletDirector {
     return true;
   }
 
+  /** The round struck a wall it has the budget for. Everything it throws and marks from here is the wall's. */
+  wallHit(source: string): void {
+    const ray = this.rays[this.count - 1];
+    if (this.live || this.volley?.id !== source || !ray) return;
+    const { fx, render } = this.ctx;
+    this.struck.before = render.decals?.markSequence ?? 0;
+    this.struck.tag = fx?.beginWallCapture?.() ?? 0;
+    this.ctx.world?.objects?.noteWear?.(this.struck.near);
+    this.capturing = true;
+  }
+
+  /** It is going through. Called between the marks on the near face and those on the far one. */
+  wallPass(entry: Vector3, normal: Vector3, exit: Vector3, exitNormal: Vector3, surface: ImpactSurface, scale: number): void {
+    if (!this.capturing) return;
+    const ray = this.rays[this.count - 1];
+    // It can go on through the body and into the next wall. Only the first is on the way to anyone the camera follows.
+    const objects = this.ctx.world?.objects;
+    if (ray.walls++) { objects?.noteWear?.(null); return; }
+    const { wall } = ray;
+    wall.before = this.struck.before;
+    wall.tag = this.struck.tag;
+    const spare = wall.near;
+    wall.near = this.struck.near;
+    this.struck.near = spare;
+    objects?.noteWear?.(wall.far);
+    wall.entry.copy(entry);
+    wall.normal.copy(normal);
+    wall.exit.copy(exit);
+    wall.exitNormal.copy(exitNormal);
+    wall.surface = surface;
+    wall.scale = scale;
+    wall.between = this.ctx.render.decals?.markSequence ?? 0;
+  }
+
+  /** What the round breaks off as it leaves is thrown once it has stopped. It belongs to the same wall. */
+  wallFragments(): void {
+    const ray = this.rays[this.count - 1];
+    if (this.live || !this.volley || !ray?.walls || !ray.wall.tag) return;
+    this.ctx.fx?.beginWallCapture?.(ray.wall.tag);
+    this.capturing = true;
+  }
+
+  wallDone(): void {
+    if (!this.capturing) return;
+    this.capturing = false;
+    this.ctx.fx?.endWallCapture?.();
+    this.ctx.world?.objects?.noteWear?.(null);
+  }
+
+  /** The one wall between the muzzle and `point`, if the round in flight went straight there. Two walls stay in first person. */
+  private wallTo(point: Vector3): WallPass | null {
+    const ray = this.rays[this.count - 1];
+    if (!this.volley || !ray || ray.walls !== 1) return null;
+    const along = this.offset.subVectors(point, ray.origin).dot(ray.dir);
+    if (along <= ray.wall.exit.distanceTo(ray.origin)) return null;
+    return this.offset.addScaledVector(ray.dir, -along).lengthSq() < OFF_LINE * OFF_LINE ? ray.wall : null;
+  }
+
   beginVolley(def: WeaponDef, start: Vector3, raufoss = def.raufoss): void {
     this.clearPoses();
     this.volley = undefined;
@@ -293,9 +382,10 @@ export class BulletDirector {
     this.contact = undefined;
     if (this.live || !this.volley) return;
     const ray = this.rays[this.count++] ??= {
-      origin: new Vector3(), dir: new Vector3(), stop: Infinity, hits: new Map<number, BulletImpact>(),
+      origin: new Vector3(), dir: new Vector3(), stop: Infinity, hits: new Map<number, BulletImpact>(), walls: 0, wall: passOf(),
     };
     ray.hits.clear();
+    ray.walls = 0;
     ray.origin.copy(this.origin);
     ray.dir.copy(dir).normalize();
     ray.stop = Infinity;
@@ -405,7 +495,7 @@ export class BulletDirector {
     const cam = BulletCam.replay(shot.start, shot.point, shot.dir, models[shot.kind],
       (a, b) => !c.physics.sweepCapsule(a, 0.1, 0, delta.subVectors(b, a)), shot.hand, shot.chestY, contacts,
       !!shot.impact && shot.impact.material !== 'plate' && (shot.impact.exitDepth > 0 || (shot.stop ?? 0) > shot.start.distanceTo(shot.point) + 1e-5),
-      shot.impact?.exitDepth);
+      shot.impact?.exitDepth, shot.wall);
     if (!cam) { this.discardPending(); return; }
     this.pending = null;
     if (shot.impact) shot.stop = shot.impact.resolve(shot.kind, shot.dir, cam.distance, shot.stop ?? cam.distance, c.physics);
@@ -423,9 +513,10 @@ export class BulletDirector {
       if (/^fx\.(lines|vapor|trailRings|waves)$/.test(part.name)) this.traces.push(part);
       if (part.userData.detachedFrame === shot.frame || /^fx\.(blood|bloodHose|puffs|streaks|flashes|chips|hose|smoke)(\.|$)/.test(part.name)) this.hideUntilHit.push(part);
     }
-    c.render.decals?.replayMarks?.(shot.pose.marks);
+    if (shot.wall) this.stageWall(shot.wall, shot, cam);
+    c.render.decals?.replayMarks?.(shot.wall ? shot.wall.before : shot.pose.marks);
     c.gore?.chunks?.replayChunks(shot.frame);
-    this.live = { shot, cam, seconds: 0 };
+    this.live = { shot, cam, seconds: 0, stage: 0 };
     this.hud = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('#ui .hud') : null;
     if (this.hud) {
       this.visibility = this.hud.style.visibility;
@@ -433,6 +524,51 @@ export class BulletDirector {
     }
     c.time.pushScale(SCALE, 0, 0, 0, true);
     this.sound.start();
+  }
+
+  /** Take back the dust the shot itself threw off the wall and book it again for when the camera's round gets there. */
+  private stageWall(wall: WallPass, shot: Finish, cam: BulletCam): void {
+    const { fx, render } = this.ctx;
+    const objects = this.ctx.world?.objects;
+    // The far side first. On a thin wall both can touch the same cells.
+    objects?.showWear?.(wall.far, true);
+    objects?.showWear?.(wall.near, true);
+    fx?.dropWallCapture?.(wall.tag);
+    // A heavy round lights the far face as it leaves. On the frozen clock that would burn there before it has come through.
+    render.lights?.quench?.(wall.exit, 0.6);
+    // Fired this close, the muzzle flash would stand on the near face too.
+    if (wall.entry.distanceTo(shot.start) < 5) render.lights?.quench?.(shot.start, 2.5);
+    const film = fx?.film;
+    if (film) {
+      film.start([cam.enter, cam.burst]);
+      film.shatter(cam.enter, wall.tag);
+      film.burst(cam.enter, wall.entry, wall.normal, shot.dir, wall.surface, wall.scale, 'entry', cam.sample(cam.enter).eye);
+      film.burst(cam.burst, wall.exit, wall.exitNormal, shot.dir, wall.surface, wall.scale, 'exit', cam.sample(cam.burst).eye);
+      cam.sample(0);
+    }
+    // The cracks of a pane this shot holed.
+    if (wall.surface === 'glass') render.scene.traverse(part => { if (part.userData.wallFrame === shot.frame) this.wallParts.push(part); });
+  }
+
+  private wallAsIs(wall?: WallPass): void {
+    const objects = wall && this.ctx.world?.objects;
+    objects?.showWear?.(wall!.near, false);
+    objects?.showWear?.(wall!.far, false);
+  }
+
+  /** Marks come up as the round makes them: the near face, then the far one, then the body. */
+  private showWall(live: NonNullable<BulletDirector['live']>): void {
+    const { cam, shot: { wall, pose }, seconds } = live;
+    if (!wall) return;
+    const stage = seconds >= cam.burst ? 2 : seconds >= cam.enter ? 1 : 0;
+    if (stage === live.stage) return;
+    live.stage = stage;
+    this.wallParts.length = 0;
+    this.ctx.render.decals?.replayMarks?.(stage === 2 ? pose.marks : wall.between);
+    // The loose pieces hang still until the world moves again, so they wait for the strike.
+    const objects = this.ctx.world?.objects;
+    objects?.showWear?.(wall.near, false, false);
+    if (stage === 2) objects?.showWear?.(wall.far, false, false);
   }
 
   /** Hold the resolved frame during the flyby. On impact, run the real player and
@@ -456,14 +592,16 @@ export class BulletDirector {
     }
     if (live.seconds >= live.cam.duration) { this.cancel(); return false; }
     if (flying) live.seconds = Math.min(live.seconds, live.cam.contact);
-    this.sound.advance(live.seconds, live.cam.cut, live.cam.contact, live.shot.impact, live.shot.mixedPlate);
+    this.sound.advance(live.seconds, live.cam.cut, live.cam.contact, live.shot.impact, live.shot.mixedPlate, live.shot.wall && live.cam, live.shot.wall?.surface);
     if (live.seconds < live.cam.contact) {
+      this.showWall(live);
       c.input.consumeLook();
       return true;
     }
     if (flying) {
       c.render.decals?.replayMarks?.();
       c.gore?.chunks?.replayChunks();
+      this.wallAsIs(live.shot.wall);
     }
     // Scale both clocks together when stretching so holding the key grants no extra shots.
     const world = live.cam.reactionScale(live.seconds);
@@ -503,6 +641,8 @@ export class BulletDirector {
       ? this.visual.place(shot.kind, cam, shot.spread, seconds, shot.finish, showLead) : null;
     const burst = this.followUps.length ? this.visual.follow(this.followUps, seconds) : null;
     const fragments = this.visual.spentRounds();
+    const dust = shot.wall && this.ctx.fx?.film;
+    dust?.show(seconds);
     const surface = age >= 0 && age < 0.65 ? shot.surface : undefined;
     const drift = render.post.bulletDrift;
     const spray = this.spray?.material as Material | undefined;
@@ -525,6 +665,7 @@ export class BulletDirector {
       for (const part of this.traces) this.hide(part);
       if (flying) {
         for (const part of this.hideUntilHit) this.hide(part);
+        for (const part of this.wallParts) this.hide(part);
         this.hide(shot.pose.original);
         render.scene.add(shot.pose.copy);
       }
@@ -535,6 +676,7 @@ export class BulletDirector {
       if (model) render.scene.add(model);
       if (fragments) render.scene.add(fragments);
       if (burst) render.scene.add(burst);
+      if (dust) render.scene.add(dust.root);
       viewScene.visible = false;
       camera.position.copy(cam.eye);
       camera.lookAt(cam.look);
@@ -553,6 +695,7 @@ export class BulletDirector {
       this.hidden.length = 0;
       shot.pose.remove();
       burst?.removeFromParent();
+      dust?.root.removeFromParent();
       model?.removeFromParent();
       viewScene.visible = visible;
       camera.position.copy(this.position);
@@ -578,6 +721,7 @@ export class BulletDirector {
     this.live?.shot.pose.dispose();
     this.spray = this.film = undefined;
     this.hideUntilHit.length = 0;
+    this.wallParts.length = 0;
     this.traces.length = 0;
     this.stretch = false;
     this.followUps.length = 0;
@@ -587,6 +731,8 @@ export class BulletDirector {
     this.ctx.render.decals?.replayMarks?.();
     this.ctx.gore?.chunks?.replayChunks();
     this.sound.cancel();
+    if (this.live.shot.wall) this.ctx.fx?.film?.clear();
+    if (this.live.seconds < this.live.cam.contact) this.wallAsIs(this.live.shot.wall);
     this.live = null;
     this.ctx.time.popScale(SCALE);
     this.ctx.time.popScale(HANDS);

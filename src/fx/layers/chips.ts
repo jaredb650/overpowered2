@@ -149,8 +149,10 @@ export class ChipLayer {
 
   private readonly deflection?: ChipDeflection;
 
-  constructor(scene: THREE.Scene, uniforms: FxUniforms, ctx?: Ctx) {
+  /** `film`: the bullet camera's own chips. The same program as the game's, with nothing to deflect off. */
+  constructor(scene: THREE.Scene, uniforms: FxUniforms, ctx?: Ctx, film = false) {
     if (Gore6.deflect && ctx) this.deflection = new ChipDeflection(ctx);
+    const deflect = Gore6.deflect && (film || !!ctx);
     const shared = {
       ...uniforms,
       uFacet: { value: 0.16 },
@@ -159,12 +161,12 @@ export class ChipLayer {
       // Peak stays near 1.4: higher and Neutral lifts blue enough to turn a big close chip salmon.
       uGlintGain: { value: 1.2 },
       uEject: { value: CHIP_EJECT },
-      uDeflect: { value: this.deflection?.replies },
+      uDeflect: { value: this.deflection?.replies ?? (deflect ? Array.from({ length: MAX_DEFLECTIONS }, () => new THREE.Vector4()) : undefined) },
     };
     // Opaque output, but drawn in the transparent pass: fire sprites do not write depth, so this
     // puts chips on top of the fireball they burst out of, and after the fog so heat stays legible.
     const params = {
-      defines: this.deflection ? { GEAR_DEFLECT: 1 } : {},
+      defines: deflect ? { GEAR_DEFLECT: 1 } : {},
       vertexShader: VERT, fragmentShader: FRAG, uniforms: shared, transparent: true, depthWrite: true, blending: THREE.NoBlending,
     };
     const material = new THREE.ShaderMaterial(params);

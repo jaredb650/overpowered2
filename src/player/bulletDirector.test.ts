@@ -547,3 +547,103 @@ describe('projectile presentation', () => {
     expect(BulletCam.replay(from, from, dir, 1.6, () => true)).toBeNull();
   });
 });
+
+describe('through a wall', () => {
+  const normal = new Vector3(0, 0, 1), away = new Vector3(0, 0, -1);
+  const through: KillEvent = { ...kill, damage: { ...kill.damage, throughWall: true } };
+  const at = (d: number) => from.clone().addScaledVector(dir, d);
+
+  function wallSetup() {
+    const s = setup();
+    const film = { root: new Group(), start: vi.fn(), burst: vi.fn(), shatter: vi.fn(), show: vi.fn(), clear: vi.fn() };
+    let tag = 0;
+    const fx = { film, beginWallCapture: vi.fn((more?: number) => more || ++tag), endWallCapture: vi.fn(), dropWallCapture: vi.fn() };
+    const decals = { markSequence: 10, replayMarks: vi.fn() };
+    const objects = { noteWear: vi.fn(), showWear: vi.fn() };
+    Object.assign(s.c, { fx, world: { objects } });
+    Object.assign(s.render, { decals });
+    /** What Combat tells the camera as a round meets a wall `near` metres out. */
+    const wall = (near: number, thick = 0.5) => {
+      s.director.wallHit('smg');
+      decals.markSequence++;
+      s.director.wallPass(at(near), normal, at(near + thick), away, 'concrete', 1);
+      decals.markSequence++;
+      s.director.wallDone();
+    };
+    const shoot = (walls: number[], event = through, after: number[] = []) => {
+      s.director.beginVolley(WEAPONS.smg, from);
+      s.director.ray(dir);
+      for (const w of walls) wall(w);
+      s.director.beforeHit(enemy, event.damage);
+      s.events.emit('enemy:killed', event);
+      for (const w of after) wall(w);
+      s.director.endVolley();
+      s.clear();
+    };
+    const run = (seconds: number) => { for (let t = 0; t < seconds; t += 1 / 120) { s.time.tick(1 / 120); s.director.advance(); } };
+    return { ...s, film, fx, decals, objects, shoot, run };
+  }
+
+  it('follows a round through one wall and brings its marks up in the order it makes them', () => {
+    const { shoot, run, director, render, decals, film, fx } = wallSetup();
+    shoot([6]);
+    // Before anything the shot did to the wall.
+    expect(decals.replayMarks).toHaveBeenLastCalledWith(10);
+    expect(fx.dropWallCapture).toHaveBeenCalledExactlyOnceWith(1);
+    expect(film.burst.mock.calls.map(c => [c[1].z, c[6]])).toEqual([[-6, 'entry'], [-6.5, 'exit']]);
+    render.render.mockImplementationOnce(() => expect(render.scene.children).toContain(film.root));
+    expect(director.draw()).toBe(true);
+    expect(render.scene.children).not.toContain(film.root);
+    run(0.5);
+    expect(decals.replayMarks).toHaveBeenLastCalledWith(11);
+    run(0.35);
+    expect(decals.replayMarks).toHaveBeenLastCalledWith(12);
+    run(1);
+    expect(decals.replayMarks).toHaveBeenLastCalledWith();
+    run(2);
+    expect(film.clear).toHaveBeenCalled();
+    expect(director.draw()).toBe(false);
+  });
+
+  it('keeps to the wall in front of him when the round goes on into the one behind', () => {
+    const { shoot, film, fx, decals, director } = wallSetup();
+    shoot([6], through, [14]);
+    expect(director.draw()).toBe(true);
+    expect(film.burst.mock.calls[0][1].z).toBe(-6);
+    expect(fx.dropWallCapture).toHaveBeenCalledExactlyOnceWith(1);
+    expect(decals.replayMarks).toHaveBeenLastCalledWith(10);
+  });
+
+  it('stays in first person for two walls, and for a fragment that left the line of the shot', () => {
+    const two = wallSetup();
+    two.shoot([4, 8]);
+    expect(two.director.draw()).toBe(false);
+    const stray = wallSetup();
+    stray.shoot([6], { ...through, damage: { ...through.damage, point: new Vector3(1, 1.5, -12) } });
+    expect(stray.director.draw()).toBe(false);
+    expect(stray.film.start).not.toHaveBeenCalled();
+  });
+
+  it('puts the wall back as it is when the player leaves before the strike', () => {
+    const { shoot, run, objects, pressed, director, time } = wallSetup();
+    shoot([6]);
+    expect(objects.showWear.mock.calls.map(c => c[1])).toEqual([true, true]);
+    run(0.2);
+    pressed.add('jump');
+    time.tick(1 / 60);
+    director.advance();
+    expect(objects.showWear.mock.calls.slice(-2).map(c => c.slice(1))).toEqual([[false], [false]]);
+    expect(director.draw()).toBe(false);
+  });
+
+  it('a press jumps past the wall to the last cut with the wall already broken', () => {
+    const { shoot, run, pressed, director, decals, time } = wallSetup();
+    shoot([6]);
+    run(0.1);
+    pressed.add('fire');
+    time.tick(1 / 120);
+    director.advance();
+    pressed.delete('fire');
+    expect(decals.replayMarks).toHaveBeenLastCalledWith(12);
+  });
+});

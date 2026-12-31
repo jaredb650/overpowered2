@@ -17,7 +17,8 @@ import { Carriers, type CarrierSource } from './carriers';
 import { Cars } from './cars';
 import { Cradles } from './cradles';
 import { NUKE_SWEEP_SPEED, DestructionManager } from './destruction';
-import { Facing } from './facing';
+import type { Piece } from './debris';
+import { Facing, type CellWear } from './facing';
 import type { FloorFinish } from './map/spec';
 import { colliderFinishes } from './wallFinish';
 import { FireSim } from './fire';
@@ -134,6 +135,12 @@ interface Gantry extends GantrySpec {
   deckY: number;
   /** m/s along X this frame. */
   vx: number;
+}
+
+/** One round's work on one side of a wall (`noteWear`). */
+export interface ShotWear {
+  cells: CellWear;
+  pieces: Piece[];
 }
 
 export class Objects implements WorldObjects {
@@ -578,6 +585,19 @@ export class Objects implements WorldObjects {
       this.destruction.shatterGlassInRadius(hitPoint, adjacentRadius, source);
     }
     return true;
+  }
+
+  /** Writes down what a round does to a wall from here on, until `noteWear(null)`. */
+  noteWear(wear: ShotWear | null): void {
+    if (wear) wear.cells.length = wear.pieces.length = 0;
+    this.facing.noting = wear && wear.cells;
+    this.props.debris.noting = wear && wear.pieces;
+  }
+
+  /** Shows a wall as it was before that round, or after. What it knocked loose comes back only with `pieces`. */
+  showWear(wear: ShotWear, whole: boolean, pieces = !whole): void {
+    this.facing.show(wear.cells, whole);
+    this.props.debris.show(wear.pieces, pieces);
   }
 
   damageExplosive(

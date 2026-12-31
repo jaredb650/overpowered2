@@ -111,7 +111,12 @@ function hash(a: number, b: number, c: number): number {
 const plate = (a: number, b: number, id: number): number => hash(Math.floor((a + (b >> 1) % 3) / 3), Math.floor((b + (a >> 2) % 2) / 3), id + 5);
 const BESIDE = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 
+/** Cells one round changed, as texels: where, what was there, what is now. For the bullet camera, which shows the wall before the round gets to it. */
+export type CellWear = number[];
+
 export class Facing {
+  /** Set while a round is at a wall: `set` writes down what it changes. */
+  noting: CellWear | null = null;
   readonly root: THREE.Mesh;
   readonly stats = { hits: 0, off: 0, tiles: 0, healed: 0 };
   private readonly surfaces: Surface[];
@@ -434,6 +439,11 @@ export class Facing {
       const inside = x >= 0 && y >= 0 && x < N && y < N;
       const other = inside ? t : this.at(s, a, b);
       this.data[o + 2] = other ? other.cells[((b % N) + N) % N * N + ((a % N) + N) % N]! : 0;
+      // A border drawn from a cell this same round has already changed goes back with it.
+      if (this.noting && other && other !== t) {
+        const from = this.texel(other.slot, ((a % N) + N) % N, ((b % N) + N) % N) + 2;
+        for (let k = 0; k < this.noting.length; k += 3) if (this.noting[k] === from) { this.noting.push(o + 2, this.noting[k + 1]!, this.data[o + 2]!); break; }
+      }
       this.data[o + 3] = 255 * hash(a, b, s.id + 71);
     }
     this.place(t);
@@ -484,7 +494,7 @@ export class Facing {
     if (v === OFF && t.cells[i] !== OFF) { t.off++; if (this.tracking) this.changed.add(t); }
     t.cells[i] = v;
     const x = i % N, y = Math.floor(i / N);
-    this.data[this.texel(t.slot, x, y) + 2] = v;
+    this.draw(this.texel(t.slot, x, y) + 2, v);
     if (x > 0 && y > 0 && x < N - 1 && y < N - 1) return;
     // The neighbours' borders carry this cell too.
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -492,8 +502,29 @@ export class Facing {
       const nx = x - dx * N, ny = y - dy * N;
       if (nx < -1 || ny < -1 || nx > N || ny > N || t.tu + dx < 0 || t.tv + dy < 0) continue;
       const other = this.tiles.get(this.key(t.surface, t.tu + dx, t.tv + dy));
-      if (other) this.data[this.texel(other.slot, nx, ny) + 2] = v;
+      if (other) this.draw(this.texel(other.slot, nx, ny) + 2, v);
     }
+  }
+
+  private draw(o: number, v: number): void {
+    this.noting?.push(o, this.data[o]!, v);
+    this.data[o] = v;
+  }
+
+  /** Draws the face as it was before `wear` (`whole`) or as it is. The cells themselves do not change. */
+  show(wear: CellWear, whole: boolean): void {
+    if (!wear.length) return;
+    // A cell can be written twice in one hit: backwards to undo, forwards to do again.
+    let lo = HEIGHT, hi = -1;
+    for (let k = 0; k < wear.length; k += 3) {
+      const i = whole ? wear.length - 3 - k : k, o = wear[i]!, row = Math.floor(o / (WIDTH * 4));
+      this.data[o] = wear[i + (whole ? 1 : 2)]!;
+      lo = Math.min(lo, row);
+      hi = Math.max(hi, row);
+    }
+    // Beside the rows this frame's hits are still waiting to send, not instead of them.
+    for (let row = lo; row <= hi; row++) this.texture.addUpdateRange(row * WIDTH * 4, WIDTH * 4);
+    this.texture.needsUpdate = true;
   }
 
   /** Once a frame, after the hits. */

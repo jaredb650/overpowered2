@@ -156,6 +156,13 @@ export class DynamicLightPool implements DynamicLights {
     this.left[i] = this.total[i] = Math.max(seconds, 1e-3);
   }
 
+  /** Puts out the flashes within `reach` of a point. */
+  quench(position: THREE.Vector3, reach: number): void {
+    for (let i = 0; i < MAX_REQUESTS; i++) {
+      if (this.left[i]! > 0 && Math.hypot(this.px[i]! - position.x, this.py[i]! - position.y, this.pz[i]! - position.z) < reach) this.left[i] = 0;
+    }
+  }
+
   /** Registers a persistent fixture light and returns a stable handle ID. */
   addFixture(spec: FixtureLightSpec): number {
     let slot: number;

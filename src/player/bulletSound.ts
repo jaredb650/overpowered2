@@ -1,5 +1,8 @@
 import type { AudioPlayHandle, Ctx, LoopHandle, PlayOptions } from '../core/contracts';
 import { mulberry32 } from '../core/math';
+import type { ImpactSurface } from '../core/contracts';
+import { FINISH, SURFACE_SOUND } from '../weapons/data';
+import type { BulletCam } from './bulletCam';
 import type { BulletImpact } from './bulletImpact';
 
 type Strike = Pick<BulletImpact, 'material' | 'outcome' | 'exitAge' | 'headshot' | 'severed'>;
@@ -87,7 +90,8 @@ export class BulletSound {
     this.play('bullet_flyby', 0.3, 1.1 + 0.08 * n, { variant: n % 3 });
   }
 
-  advance(seconds: number, cut: number, contact: number, hit?: Strike, mixedPlate = false): void {
+  advance(seconds: number, cut: number, contact: number, hit?: Strike, mixedPlate = false,
+    wall?: Pick<BulletCam, 'enter' | 'through' | 'burst'>, surface: ImpactSurface = 'concrete'): void {
     const prev = this.last;
     if (!(seconds > prev)) return;
     this.last = seconds;
@@ -101,6 +105,7 @@ export class BulletSound {
       if (prev < contact - 0.21 && seconds >= contact - 0.21 && left > 0.07) {
         this.play('katana_whoosh_low', 0.29, 0.73 * this.airPitch, { variant: this.flight % 3 });
       }
+      if (wall && this.passWall(prev, seconds, wall, surface)) return;
       const rush = Math.min(seconds / cut, 1);
       this.air?.setPitch((0.62 + 0.25 * rush) * this.airPitch, 0.055);
       this.air?.setVolume((0.13 + 0.17 * rush) * Math.min(1, left / 0.32), 0.045);
@@ -152,6 +157,28 @@ export class BulletSound {
     const wind = outcome === 'through' ? 0.1 : 0.05;
     this.air?.setVolume(wind * (1 - u) ** 2, 0.024);
     this.air?.setPitch((0.72 - 0.2 * u) * this.airPitch, 0.035);
+  }
+
+  /** Into the wall, a held breath, and out of it. True while the round is buried and there is no air to hear. */
+  private passWall(prev: number, seconds: number, { enter, through, burst }: Pick<BulletCam, 'enter' | 'through' | 'burst'>, surface: ImpactSurface): boolean {
+    const f = FINISH[surface as keyof typeof FINISH];
+    const id = f ? f.pack === 'wood' ? 'impact_heavy_wood' : SURFACE_SOUND[f.as] : SURFACE_SOUND[surface as keyof typeof SURFACE_SOUND];
+    const pitch = (f?.pitch ?? 1) * this.airPitch;
+    // A press that jumps to the last cut has gone past both.
+    if (prev < enter && seconds >= enter && seconds < through) {
+      this.fadeShots();
+      this.play(id, 0.8, 0.72 * pitch);
+      this.play('impact_heavy_concrete', 0.34, 0.5 * this.airPitch, { duration: 0.3 });
+    }
+    if (prev < burst && seconds >= burst && seconds < burst + 0.12) {
+      this.play(id, 1, 0.58 * pitch);
+      if (surface !== 'glass') this.play('concrete_crumble', 0.42, 1.25 * this.airPitch, { duration: 0.55 });
+      this.play('bullet_flyby', 0.3, 0.6 * this.airPitch, { variant: (this.flight + 2) % 3 });
+    }
+    if (seconds < enter || seconds >= burst) return false;
+    this.air?.setVolume(0.012, 0.03);
+    this.air?.setPitch(0.42 * this.airPitch, 0.05);
+    return true;
   }
 
   private stopAir(): void {

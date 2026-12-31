@@ -25,6 +25,26 @@ describe('breakaway facing', () => {
     expect(f.facing.stats.tiles).toBeLessThanOrEqual(4);
   });
 
+  it('draws a face as it was before a round, then as it is, and never changes the cells', () => {
+    const data = () => [...(f.facing as unknown as { data: Uint8Array }).data];
+    f.facing.hit(p(2, 1.5), 12);
+    const before = data();
+    const wear: number[] = f.facing.noting = [];
+    // Across the line between two tiles, where neighbours carry each other's cells.
+    f.facing.hit(p(2.4, 1.2), 90);
+    f.facing.noting = null;
+    const after = data();
+    f.facing.show(wear, true);
+    const shown = data(), off = after.map((v, i) => (i % 4 === 2 && v === 255 ? i : -1)).filter(i => i >= 0);
+    expect(off.length).toBeGreaterThan(0);
+    expect(off.every(i => shown[i] !== 255)).toBe(true);
+    // Everything the first round left is as it left it.
+    before.forEach((v, i) => { if (i % 4 === 2 && v) expect(shown[i]).toBe(v); });
+    expect(f.facing.bare(p(2.4, 1.2))).toBe('block');
+    f.facing.show(wear, false);
+    expect(data()).toEqual(after);
+  });
+
   it('adds up: rounds too weak alone open a hole together', () => {
     let hits = 0, off = 0;
     while (!off && hits < 20) { off = f.facing.hit(p(3, 1), 8); hits++; }

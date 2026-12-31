@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { SeededRandom } from '../core/math';
-import { CG, type Ctx, type RayHit, type SurfaceKind } from '../core/contracts';
+import { CG, type Ctx, type GlassRegion, type RayHit, type SurfaceKind } from '../core/contracts';
 import { buildPuffAtlas } from './gpu/atlas';
+import type { InstanceRing } from './gpu/ring';
 import { ArcLayer } from './layers/arcs';
 import { BloodLayer, type BloodWall } from './layers/blood';
 import { ChipLayer, type ChipShape } from './layers/chips';
@@ -170,11 +171,13 @@ export class FxCore {
   private nextImpactTag = 1;
   private activeImpactTag = 0;
 
+  readonly atlas: THREE.Texture;
+
   constructor(readonly ctx: Ctx) {
     const { scene, viewScene, materials } = ctx.render;
     for (let i = 0; i < EVENT_CAP; i++) this.events.push({ at: 0, live: false, x: 0, y: 0, z: 0, value: 0 });
     const u = (this.uniforms = makeUniforms());
-    const atlas = buildPuffAtlas();
+    const atlas = this.atlas = buildPuffAtlas();
     if (Gore6.contact && DevFlags.compression && ctx.render.beforeDraw) {
       const contacts = this.contacts = new ContactVisibility(u);
       ctx.render.beforeDraw.add(() => {
@@ -487,6 +490,42 @@ export class FxCore {
     killed += this.streaks.ring.killTag(tag);
     for (const k in this.chips.rings) killed += this.chips.rings[k as ChipShape].killTag(tag);
     return killed;
+  }
+
+  /**
+   * What a round throws off a wall it may go through, tagged so the bullet camera can take it back and throw it again when its own
+   * round gets there. `more` adds to an earlier capture. 0 when another kind is running.
+   */
+  beginWallCapture(more = 0): number {
+    if (this.activeImpactTag !== 0) return 0;
+    const tag = more || this.nextImpactTag++;
+    if (this.nextImpactTag >= 0x7fffffff) this.nextImpactTag = 1;
+    for (const ring of this.wallRings()) ring.setAllocTag(tag);
+    this.wallTag = tag;
+    return tag;
+  }
+
+  endWallCapture(): void {
+    if (this.activeImpactTag !== 0) return;
+    for (const ring of this.wallRings()) ring.setAllocTag(0);
+    this.wallTag = 0;
+  }
+
+  dropWallCapture(tag: number): void {
+    if (tag > 0) for (const ring of this.wallRings()) ring.killTag(tag);
+  }
+
+  private wallTag = 0;
+  /** The last pane a round broke on its way through, for the bullet camera to break again. */
+  brokenPane?: { tag: number; center: THREE.Vector3; rotation: THREE.Quaternion; half: THREE.Vector3; impact?: THREE.Vector3; region?: GlassRegion };
+
+  noteGlass(center: THREE.Vector3, rotation: THREE.Quaternion, half: THREE.Vector3, impact?: THREE.Vector3, region?: GlassRegion): void {
+    if (this.wallTag) this.brokenPane = { tag: this.wallTag, center: center.clone(), rotation: rotation.clone(), half: half.clone(), impact: impact?.clone(), region };
+  }
+
+  private walled?: InstanceRing[];
+  private wallRings(): InstanceRing[] {
+    return this.walled ??= [this.smoke.ring, this.puffs.ring, this.streaks.ring, this.flashes.ring, this.glass.ring, ...Object.values(this.chips.rings)];
   }
 
   /** Smoothly fades out real-time impact shock rings and refraction hoops tagged with `tag` over `fadeDuration` seconds. */

@@ -49,7 +49,7 @@ interface Batch {
   colorDirty: boolean;
 }
 
-interface Piece {
+export interface Piece {
   batch: Batch;
   mat: DebrisMat;
   slot: number;
@@ -98,6 +98,8 @@ function orient(c: Piece, q: THREE.Quaternion, half: THREE.Vector3): void {
 export class Debris {
   /** Its own group: the map adds it beside the structures' chunks. */
   readonly root = new THREE.Group();
+  /** Set while a round is at a wall: what it knocks loose is listed here. */
+  noting: Piece[] | null = null;
   private readonly batches = new Map<DebrisMat, Batch[]>();
   private readonly free = new Map<DebrisMat, Piece[]>();
   /** Optional map-supplied shapes. All variants share one capacity and body budget. */
@@ -371,6 +373,7 @@ export class Debris {
     wet?.bind(collider, c.p, c.q);
     if (again) wet?.release(c, collider);
     c.body = body;
+    this.noting?.push(c);
     c.alive = true;
     c.born = this.time;
     c.sequence = ++this.sequence;
@@ -474,6 +477,12 @@ export class Debris {
     const mesh = c.batch.mesh;
     mesh.setMatrixAt(c.slot, _m);
     this.markDirty(c.batch, c.slot);
+  }
+
+  /** Hides pieces, or puts them back, without touching how they move. */
+  show(pieces: readonly Piece[], on: boolean): void {
+    for (const c of pieces) if (c.alive && c.slot >= 0) this.write(c, on ? 1 : 0);
+    if (pieces.length) this.flushDirty();
   }
 
   update(dt: number): void {

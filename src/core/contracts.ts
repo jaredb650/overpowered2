@@ -293,6 +293,8 @@ export interface PostFx {
 export interface DynamicLights {
   /** A short-lived point light from a pool. The brightest few are live at once. */
   flash(position: THREE.Vector3, color: THREE.ColorRepresentation, intensity: number, radius: number, seconds: number): void;
+  /** Puts out the flashes within `reach` of a point. */
+  quench?(position: THREE.Vector3, reach: number): void;
   /** Persistent fixture lights (ceiling lamps, sconces, emergency beacons) that can be toggled or shot out. */
   addFixture?(spec: { position: THREE.Vector3; color: THREE.ColorRepresentation; intensity: number; radius: number; enabled?: boolean }): number;
   setFixtureEnabled?(id: number, enabled: boolean): void;
@@ -1424,6 +1426,11 @@ export interface FxSystem extends GameSystem {
   star?(at: THREE.Vector3, size: number, seconds: number, color: THREE.ColorRepresentation, gain?: number, points?: number): void;
   tracer(from: THREE.Vector3, to: THREE.Vector3, kind: TracerKind): void;
   impact(position: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface, scale?: number, face?: PenetrationFace): void;
+  /** Tags what a round throws off a wall, so the bullet camera can take it back (`dropWallCapture`) and show it on its own clock (`film`). */
+  beginWallCapture?(more?: number): number;
+  endWallCapture?(): void;
+  dropWallCapture?(tag: number): void;
+  readonly film?: import('../fx/film').FilmFx;
   /** Local fibres, grit or embers. The hit is temporary. The optional attachment follows recoil. */
   castFlecks?(hit: WoundHit, body?: WoundAttachment): void;
   /** A nearby mark is being made under the centre of the screen on this tick. */
@@ -2409,6 +2416,9 @@ export interface WorldObjects {
   bumpProp?(collider: RAPIER.Collider | null, velocity: THREE.Vector3, rush: boolean): boolean;
   /** A round someone else fired, replayed here, met this collider: if it is a car it is marked, and nothing more. */
   markCar?(collider: RAPIER.Collider | null, at: THREE.Vector3): void;
+  /** What a round does to the facing of a wall, written down and shown before or after (the bullet camera). */
+  noteWear?(wear: import('../world/objects').ShotWear | null): void;
+  showWear?(wear: import('../world/objects').ShotWear, whole: boolean, pieces?: boolean): void;
   /** Moving timber makes its own splinters and dust instead of fixed marks and sparks. */
   isWoodenDoor?(collider: RAPIER.Collider | null): boolean;
   /** Timber panels, shacks and stalls share collision surfaces with dirt and masonry. */

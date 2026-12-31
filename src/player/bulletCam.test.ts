@@ -162,3 +162,60 @@ describe('bullet camera blocking', () => {
     }
   });
 });
+
+describe('through a wall', () => {
+  const dir = end.clone().sub(start).normalize();
+  const span = (near: number, thick: number, normal = new Vector3(0, 0, 1)) => ({
+    entry: start.clone().addScaledVector(dir, near), normal, exit: start.clone().addScaledVector(dir, near + thick), exitNormal: normal.clone().negate(),
+  });
+  const film = (near: number, thick: number, normal?: Vector3, clear: CameraClear = open) => {
+    const wall = span(near, thick, normal);
+    return { wall, cam: BulletCam.replay(start, end, dir, 0.24, clear, 1, undefined, [], true, 0.25, wall) };
+  };
+  const off = (p: Vector3, face: Vector3, normal: Vector3) => p.clone().sub(face).dot(normal);
+
+  // A wall far off, at arm's length, a thick one, a man hugging it, and one met at a slant.
+  it.each([[8, 0.3, 0], [0.8, 0.6, 0], [10, 1.6, 0], [15.2, 0.6, 0], [15.75, 0.2, 0], [9, 0.7, 0.9]])(
+    'keeps the lens out of a wall at %f m, %f m thick, turned %f, and the round moving on', (near, thick, turn) => {
+      const { wall, cam } = film(near, thick, new Vector3(Math.sin(turn), 0, Math.cos(turn)));
+      expect(cam).not.toBeNull();
+      const c = cam!;
+      expect(c.enter).toBeGreaterThan(0.3);
+      expect(c.contact).toBeLessThan(2);
+      let travel = 0;
+      const eye = new Vector3(NaN);
+      for (let i = 0; i <= c.duration * 240; i++) {
+        const t = i / 240;
+        c.sample(t);
+        expect(c.travel).toBeGreaterThanOrEqual(travel);
+        travel = c.travel;
+        if (t < c.through) expect(off(c.eye, wall.entry, wall.normal)).toBeGreaterThan(0.2);
+        else expect(off(c.eye, wall.exit, wall.exitNormal)).toBeGreaterThan(0.2);
+        // Two cuts and no other jump.
+        const cut = [c.through, c.cut].some(at => t >= at && t - 1 / 240 < at);
+        if (i && !cut) expect(c.eye.distanceTo(eye)).toBeLessThan(0.3);
+        eye.copy(c.eye);
+      }
+      expect(c.sample(c.enter).bullet.distanceTo(wall.entry)).toBeLessThan(1e-6);
+      expect(c.sample(c.burst).bullet.distanceTo(wall.exit)).toBeLessThan(1e-6);
+      expect(c.sample(c.contact).bullet.distanceTo(end)).toBeLessThan(1e-6);
+    });
+
+  it('checks both rooms and never the wall between them', () => {
+    // Solid between the faces: any sweep that touches it is refused.
+    const solid: CameraClear = (a, b) => Math.max(a.z, b.z) < -10.7 || Math.min(a.z, b.z) > -9.9;
+    expect(film(10, 0.6, undefined, solid).cam).not.toBeNull();
+    // The far room is shut on both sides.
+    expect(film(10, 0.6, undefined, (a, b) => solid(a, b) && (a.z > -10 || Math.abs(a.x) < 0.3)).cam).toBeNull();
+  });
+
+  it('comes in closer in a narrow room', () => {
+    const narrow: CameraClear = (a, b) => a.z > -10 || Math.max(Math.abs(a.x), Math.abs(b.x)) < 1.05;
+    expect(plan(start, end, (a, b) => Math.max(Math.abs(a.x), Math.abs(b.x)) < 1.05)).toBeNull();
+    expect(film(10, 0.6, undefined, narrow).cam).not.toBeNull();
+  });
+
+  it('refuses a wall that is not between the muzzle and the man', () => {
+    expect(film(16.2, 0.4).cam).toBeNull();
+  });
+});

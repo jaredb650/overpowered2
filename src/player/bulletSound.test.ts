@@ -254,3 +254,36 @@ describe('bullet camera sound', () => {
     }
   });
 });
+
+describe('a wall on the way', () => {
+  const wall = { enter: 0.3, through: 0.5, burst: 0.6 };
+  const surfaces = ['concrete', 'metal', 'grate', 'dirt', 'glass', 'wood', 'drywall', 'stone', 'plaster', 'carpet', 'sheet', 'electronics', 'paper', 'upholstery', 'car'] as const;
+
+  it.each(surfaces)('plays %s going in and coming out, once each, from sounds that exist', surface => {
+    const { sound, ids, hit } = setup('flesh', 'through');
+    const to = (t: number) => sound.advance(t, cut, contact, hit, false, wall, surface);
+    to(0.29);
+    expect(ids()).toEqual(['bullet_whizz']);
+    to(0.31);
+    const into = ids().slice(1);
+    expect(into.length).toBeGreaterThan(0);
+    to(0.45);
+    to(0.59);
+    expect(ids()).toHaveLength(1 + into.length);
+    to(0.61);
+    expect(ids()).toContain(into[0]);
+    expect(ids().length).toBeGreaterThan(1 + into.length);
+    const count = ids().length;
+    to(0.7);
+    expect(ids()).toHaveLength(count);
+    for (const id of ids()) expect(lookup(id), id).toBeTruthy();
+  });
+
+  it('says nothing of the wall when a press jumps past it', () => {
+    const { sound, ids, hit } = setup('flesh', 'through');
+    sound.advance(0.1, cut, contact, hit, false, wall, 'concrete');
+    sound.advance(cut, cut, contact, hit, false, wall, 'concrete');
+    expect(ids().filter(id => id.startsWith('impact_'))).toEqual([]);
+  });
+});
+
