@@ -77,6 +77,8 @@ export class Person {
   /** He is out of it, on his knees: the man to kill. */
   private pilotUid = -1;
   private shoutAt = 0;
+  /** Takes the marker off him. */
+  private unmark: (() => void) | null = null;
   private readonly said = new Set<string>();
   /** A mission's mark for him. Null drops him from the sky. */
   private stagedAt: THREE.Vector3 | null = null;
@@ -106,6 +108,8 @@ export class Person {
     this.fallTo = null;
     this.overtime = false;
     this.exo?.hide();
+    this.unmark?.();
+    this.unmark = null;
     this.pilotUid = -1;
     this.shoutAt = 0;
     this.said.clear();
@@ -134,7 +138,8 @@ export class Person {
       blocked: (a, b) => {
         _d.subVectors(b, a);
         const far = _d.length();
-        return far > 0.5 && physics.raycast(a, _d.multiplyScalar(1 / far), far - 0.3, CG.World) !== null;
+        // His own armour is world too, and the look starts inside it: without `owns` he is blind, and only ever calls mortars.
+        return far > 0.5 && physics.raycast(a, _d.multiplyScalar(1 / far), far - 0.3, CG.World, c => !this.exo?.owns(c)) !== null;
       },
     });
     this.exo.warmModels();
@@ -256,6 +261,11 @@ export class Person {
     e.face = 'player';
     s.corner = 'cower';
     pose(e, 'cower');
+    // He lands already folded up: no blend from the pool's standing pose (as in the mission, campaign/outpost/director.ts).
+    e.char.root.rotation.y = e.yaw;
+    e.char.anim.update(0.24, 0);
+    this.unmark?.();
+    this.unmark = w.ctx.hud.follow(e.center, 'COMMANDER', '#ffb448');
     this.pilotUid = e.uid;
     this.body = e;
     this.shout('cmd.beg.surrender', true);
@@ -274,6 +284,10 @@ export class Person {
     const e = this.body;
     if (!e) return;
     if (!e.alive || (this.pilotUid >= 0 && e.uid !== this.pilotUid)) {
+      this.unmark?.();
+      this.unmark = null;
+      // His last words wait for the end of an execution.
+      if (c.o.executions?.active) return;
       this.fall();
       return;
     }
@@ -320,6 +334,11 @@ export class Person {
         this.shoutAt = w.now + 4;
         w.ctx.audio.play('boss_alarm');
         w.ctx.events.emit('commander:person', { arrived: true });
+        return;
+      }
+      // No way in just now: he is late, never somebody else. The Juggernaut in a cap is only for a mission that stages him.
+      if (MISSION_ID === null) {
+        this.dueAt = w.now + 2;
         return;
       }
     }

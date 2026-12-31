@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import type { Ctx } from '../core/contracts';
 import { mulberry32 } from '../core/math';
 import { DevFlags } from '../core/devflags';
+import { Gore13 } from '../core/gore13';
 import { Gore4 } from '../core/gore4';
 import { Gore6 } from '../core/gore6';
 import { RESPONSE_BEGIN, RESPONSE_FIND, RESPONSE_FRAGMENT, RESPONSE_SKIN, RESPONSE_VERTEX, ROAD_SKIN } from './anatomy/materialResponse';
@@ -64,6 +65,7 @@ varying float vWoundNear;
 #define OP2_WEARS
 varying vec4 vWear;
 flat varying int vRegion;
+${Gore13.solid ? 'flat varying int vCutLayer;' : ''}
 ${OPENS ? 'varying float vOpenNear;' : ''}
 #endif
 `;
@@ -104,6 +106,7 @@ const VERT_MAIN = /* glsl */ `
 #ifdef OP2_WEARS
 vWear = op2Wear();
 vRegion = op2Region();
+${Gore13.solid ? '// Cloth and plate are torn wider than the skin under them.\nvCutLayer = mod(floor(aMat.a * 255.0 + 0.5), 4.0) < 0.5 ? 1 : 0;' : ''}
 ${CHAR_LOOK ? 'transformed += op2BurnShrink(position, normal, aMat.g);' : ''}
 #define OP2_RESPONSE_PARAMS ${EXTRA_PARAMS}
 ${HEAT_BUCKLE}
@@ -217,6 +220,7 @@ ${RESPONSE_FRAGMENT}
 #define OP2_WEARS
 varying vec4 vWear;
 flat varying int vRegion;
+${Gore13.solid ? 'flat varying int vCutLayer;' : ''}
 ${OPENS ? `varying float vOpenNear;
 ${Gore6.punctures ? `#ifdef OP2_WOUNDS
 #define OP2_OLD_MOUTH
@@ -380,7 +384,7 @@ ${Gore6.history ? `        if (opn.w < 0.0) {
           shredGone = -1.0;
         }` : ''}
         // Darker than the shredded pass first drew it (the owner, 2 Dec 2026: the old wounds' blood was darker and spread wider).
-        sAlb = mix(sAlb, mix(vec3(0.13, 0.005, 0.006), vec3(0.055, 0.002, 0.003), soak * soak) * sDried, soak * 0.94);
+        sAlb = mix(sAlb, mix(${Gore13.solid ? 'vec3(0.165, 0.0055, 0.0065), vec3(0.125, 0.0038, 0.0046)' : 'vec3(0.13, 0.005, 0.006), vec3(0.055, 0.002, 0.003)'}, soak * soak) * sDried, soak * 0.94);
         sRough = mix(sRough, mix(0.22, 0.62, sDry), soak);
         sMetal *= 1.0 - soak * 0.85;
         sH *= 1.0 - soak * 0.8;
@@ -419,7 +423,7 @@ const SHRED = /* glsl */ `
       float gap = smoothstep(0.42, 0.22, fib * 0.65 + fine * 0.35);
       vec3 meat = mix(vec3(0.17, 0.012, 0.011), vec3(0.36, 0.11, 0.095), strands);
       sAlb = mix(sAlb, meat * sDried, sShred * 0.75);
-      sAlb = mix(sAlb, vec3(0.06, 0.004, 0.005), sShred * gap * 0.6);
+      sAlb = mix(sAlb, ${Gore13.solid ? 'vec3(0.145, 0.008, 0.009)' : 'vec3(0.06, 0.004, 0.005)'}, sShred * gap * 0.6);
       sRough = mix(sRough, mix(mix(0.3, 0.14, strands), 0.6, sDry), sShred);
       sMetal *= 1.0 - sShred;
       sWoundH += ((strands - gap) * 0.0022 - 0.002) * sShred;
@@ -503,7 +507,7 @@ ${CHAR_LOOK ? `      float skullHollow = 0.0;
       under = mix(under, vec3(0.006, 0.005, 0.005), skullHollow);
       // Dried: not for bone, which only loses the wet on it.
       under *= mix(vec3(1.0), sDried, 1.0 - bone * 0.6);
-      sAlb = mix(sAlb, vec3(0.04, 0.005, 0.009), bruise * 0.72 * (1.0 - sMetal * 0.5));
+      sAlb = mix(sAlb, ${Gore13.solid ? 'mix(vec3(0.150, 0.0075, 0.0085), vec3(0.04, 0.005, 0.009), sChar)' : 'vec3(0.04, 0.005, 0.009)'}, bruise * 0.72 * (1.0 - sMetal * 0.5));
       sAlb = mix(sAlb, under, raw);
       sRough = mix(sRough, mix(mix(mix(0.24, 0.4, streak), 0.52, bone), 0.62, sDry * 0.8), raw);
       sMetal *= 1.0 - raw;
@@ -523,6 +527,48 @@ ${CHAR_LOOK ? `      float skullHollow = 0.0;
       sRough = mix(sRough, 0.86 - blisterWet, raw * sChar * (1.0 - bone));
       sRough = mix(sRough, 0.72, raw * sChar * bone);
     }
+`;
+
+/**
+ * Round a solid opening (gore 13, anatomy/flesh): the surface stops on the shared edge, under the lip built there. Outside
+ * it, it is wet with blood, thinning out unevenly and running down; it is never ringed with black. Where no hole can be cut
+ * (far off) what lies in the hole is painted.
+ */
+const SOLID_EDGE = /* glsl */ `
+  #ifdef OP2_WEARS
+  float op2SolidNear = vOpenNear;
+  #ifdef OP2_WOUNDS
+  op2SolidNear = max(op2SolidNear, vWoundNear);
+  #endif
+  if (op2SolidNear > 0.0) {
+    float fe = op2FleshEdge(vBind, vRegion, vCutLayer);
+    // What his clothes hide of each other (the top of the trousers under a jacket) went with what lay over it.
+    if (fe >= 0.0 && op2Nested(vBind, normalize(vBindN), vRegion)) fe = -0.03;
+    if (fe < 0.0) {
+      #if defined(OP2_WOUND_DISCARD) && !defined(OP2_FAR)
+      discard;
+      #else
+      float deepIn = smoothstep(0.0, 0.035, -fe), strand = texture2D(tDetail, vec2(vBind.x * 13.0 + vBind.z * 9.0, vBind.y * 2.4)).a;
+      vec3 meat = mix(vec3(0.21, 0.013, 0.014), vec3(0.47, 0.07, 0.055), smoothstep(0.3, 0.7, strand));
+      float bar = smoothstep(0.35, 0.8, sin((vBind.y + abs(vBind.x) * 0.22) * 150.0)) * smoothstep(0.03, 0.05, -fe) * step(0.5, float(vRegion == 1));
+      sAlb = mix(mix(vec3(0.72, 0.42, 0.26), meat, deepIn), vec3(0.68, 0.55, 0.40), bar * 0.8);
+      sRough = 0.3; sMetal = 0.0; sH = 0.0; sBare = max(sBare, 0.9);
+      sWoundH -= 0.004 * deepIn;
+      #endif
+    } else if (fe < 0.13) {
+      float run = texture2D(tDetail, vec2(vBind.x * 4.1 + vBind.z * 3.3, vBind.y * 0.25)).a;
+      float reach = 0.016 + 0.05 * macro.r + 0.055 * smoothstep(0.42, 0.7, run);
+      float soak = (1.0 - smoothstep(reach * 0.25, reach, fe + (micro.a - 0.5) * 0.010)) * (1.0 - smoothstep(0.35, 0.55, min(burn, 1.0)));
+      float thick = 1.0 - smoothstep(0.0, 0.017, fe + (macro.a - 0.5) * 0.012);
+      vec3 red = sAlb * vec3(0.42, 0.055, 0.05) + mix(vec3(0.105, 0.0026, 0.0034), vec3(0.17, 0.0045, 0.005), thick);
+      sAlb = mix(sAlb, red * sDried, soak * 0.94);
+      sRough = mix(sRough, mix(mix(0.36, 0.16, thick), 0.62, sDry), soak);
+      sMetal *= 1.0 - soak * 0.85;
+      sH *= 1.0 - soak * 0.6;
+      sBare = max(sBare, soak * mix(0.4, 0.75, thick) * (1.0 - sDry * 0.5));
+    }
+  }
+  #endif
 `;
 
 /**
@@ -795,6 +841,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
   }
   #endif
 
+  ${Gore13.solid ? SOLID_EDGE : ''}
   #ifdef OP2_WOUNDS
   ${CONTACT_FOLD}
   if (vWoundNear > 0.0${Gore6.punctures && OPENS ? ' || op2OldMouth.w > 0.0' : ''}) {
@@ -874,7 +921,9 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       float past = op2SlotEnds(along, OP2_SKIN_ABOVE, op2SkinBelow(t1.w));
       if (past > t0.w) continue;
       ${RESPONSE_FIND}
+      ${Gore13.solid ? '// The weapon\'s own print is for a mark on the surface. A solid edge has torn that surface away.\n      if (!op2IsFlesh(code, t1.w + float(code >> OP2_TEAR_SHIFT) * OP2_TEAR_STEP)) {' : ''}
       ${IMPRINT_FIND}
+      ${Gore13.solid ? '}' : ''}
       // Fire and the energy blade seal what they burn: no blood stain round a sear or burn.
       if (kind != OP2_DENT && kind != OP2_BURN && kind != OP2_SEAR) {
         // Below the wound it runs in rivulets on fallback bodies without a dynamic UV blood map.
@@ -896,6 +945,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
         if (kind == OP2_SEAR) {
           scorch = max(scorch, smoothstep(1.8, 0.85, (dist + past * 2.0) / max(radius, 0.008) + tear * 0.25));
         }
+        ${Gore13.solid ? '// Cut and drawn by its solid edge (SOLID_EDGE).\n        if (op2IsFlesh(code, t1.w + float(code >> OP2_TEAR_SHIFT) * OP2_TEAR_STEP)) continue;' : ''}
         float wander = mix(tear, tearBig, smoothstep(0.02, 0.06, t1.w));
         float m = dist + past * 2.0 - radius * (1.0 + wander * mix(0.1, 0.55, ragged)) + tearFine * mix(0.3, 1.0, ragged);
         if (kind == OP2_CRATER) m -= radius * op2Lobes(off, axis, t0.xyz) * smoothstep(0.035, 0.055, radius);
@@ -1034,8 +1084,8 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     if (edge < 0.0) {
       float inner = clamp(-edge / max(funnel, 1e-4), 0.0, 1.0);
       float streak = macro.a * 0.5 + micro.a * 0.5;
-      vec3 meat = mix(mix(vec3(0.3, 0.04, 0.035), vec3(0.12, 0.009, 0.012), smoothstep(0.38, 0.62, streak)), vec3(0.02, 0.0015, 0.002), pow(inner, 1.4));
-      vec3 gashMeat = mix(mix(vec3(0.44, 0.032, 0.028), vec3(0.18, 0.009, 0.011), smoothstep(0.32, 0.66, streak)), vec3(0.028, 0.0015, 0.002), pow(inner, 1.15));
+      vec3 meat = mix(mix(vec3(0.3, 0.04, 0.035), vec3(0.12, 0.009, 0.012), smoothstep(0.38, 0.62, streak)), ${Gore13.solid ? 'vec3(0.105, 0.0062, 0.0070)' : 'vec3(0.02, 0.0015, 0.002)'}, pow(inner, 1.4));
+      vec3 gashMeat = mix(mix(vec3(0.44, 0.032, 0.028), vec3(0.18, 0.009, 0.011), smoothstep(0.32, 0.66, streak)), ${Gore13.solid ? 'vec3(0.13, 0.0078, 0.0085)' : 'vec3(0.028, 0.0015, 0.002)'}, pow(inner, 1.15));
       sAlb = mix(meat, gashMeat, edgeGash);
       // Charred: the crust's wall, cooked meat in its splits, black deep in.
       sAlb = mix(sAlb, mix(mix(vec3(0.04, 0.022, 0.014), vec3(0.012, 0.009, 0.008), smoothstep(0.35, 0.65, streak)), vec3(0.004), pow(inner, 1.4)), max(wCooked, edgeSear));
@@ -1050,9 +1100,9 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     } else if (ring > 0.0) {
       // Bruised, then torn.
       float cookedRim = max(wCooked, edgeSear);
-      vec3 ringTint = mix(mix(vec3(0.035, 0.004, 0.008), vec3(0.014, 0.01, 0.009), edgeSear), vec3(0.14, 0.005, 0.006), edgeGash * (1.0 - cookedRim));
+      vec3 ringTint = mix(mix(${Gore13.solid ? 'vec3(0.150, 0.0055, 0.0065)' : 'vec3(0.035, 0.004, 0.008)'}, vec3(0.014, 0.01, 0.009), edgeSear), vec3(0.14, 0.005, 0.006), edgeGash * (1.0 - cookedRim));
       sAlb = mix(sAlb, ringTint, ring * mix(0.8, 0.9, edgeGash));
-      vec3 raw = mix(vec3(0.19, 0.02, 0.016), vec3(0.042, 0.003, 0.003), smoothstep(0.35, 1.0, rim + (micro.g - 0.5) * 0.5));
+      vec3 raw = mix(${Gore13.solid ? 'vec3(0.36, 0.060, 0.047), vec3(0.17, 0.011, 0.011)' : 'vec3(0.19, 0.02, 0.016), vec3(0.042, 0.003, 0.003)'}, smoothstep(0.35, 1.0, rim + (micro.g - 0.5) * 0.5));
       // Charred: the crust broken back to dark cooked meat, not raw.
       raw = mix(raw, mix(vec3(0.05, 0.026, 0.015), vec3(0.014, 0.01, 0.009), smoothstep(0.35, 1.0, rim + (micro.g - 0.5) * 0.5)), cookedRim);
       // A blade's cut (a gash): parted wet crimson-stained lips with a bright raised skin edge.
@@ -1153,7 +1203,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
         float spoke = fract(sin(floor(turn) * 127.1 + 31.7) * 43758.5);
         float spoke2 = fract(sin(floor(turn) * 311.7 + 7.3) * 24634.6);
         float across = abs(fract(turn) - 0.5 - (spoke2 - 0.5) * 0.4);
-        vec3 hole = vec3(0.012, 0.007, 0.007);
+        vec3 hole = ${Gore13.solid ? 'vec3(0.105, 0.0065, 0.0072)' : 'vec3(0.012, 0.007, 0.007)'};
         if (vDetailW.y > 0.5) {
           // Cloth tears: threads frayed out over the cut and into the hole, pale where the dye is broken, and a ring of grey
           // where the round wiped through the weave.

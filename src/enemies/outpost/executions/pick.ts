@@ -39,11 +39,16 @@ export function bodyOffered(scenes: readonly ExecScene[], body: Body, weapon?: W
   return false;
 }
 
+/** Lying, or half way up off the floor. */
+export const isGrounded = (body: Body): boolean => body === 'downed' || body === 'floor' || body === 'fours';
+
 /** The scenes a man allows: on his body, and the scene's own condition (head whole, arm on, a lane). */
 export function allowedScenes(scenes: readonly ExecScene[], f: PickFacts, out: ExecScene[] = []): ExecScene[] {
   out.length = 0;
   for (const s of scenes) {
     if (!s.bodies.includes(f.body)) continue;
+    // A grounded Elite is not finished with a stomp: his own slow scenes, whatever is in hand, and nobody else gets them.
+    if ((s.grip === true) !== (f.elite === true && isGrounded(f.body))) continue;
     // A weapon's own scene, with another weapon in hand: never.
     if (s.weapons && !s.weapons.includes(f.weapon)) continue;
     if (s.allowed && !s.allowed(f)) continue;

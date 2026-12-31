@@ -8,6 +8,9 @@ import { EXTRA_BEND, EXTRA_DRAW, EXTRA_WOUNDS } from './glsl';
 import { fitTears, tearGeometry } from './tears';
 import { MAX_WOUNDS, newWoundSpec, TEAR_SHIFT, WOUND_TEXELS, WoundKind, WoundRegion } from './wounds';
 
+// The lining and loose chips from before gore 13, which `?gore13=0` still draws.
+vi.mock('../../core/gore13', () => ({ Gore13: { solid: false, flaps: false, chest: false, head: false } }));
+
 const first = 12, stride = WOUND_TEXELS * 4;
 const hit = { ...newWoundSpec(), regions: WoundRegion.trunk, nz: -1, radius: 0.013, limit: 0.03 };
 const second = { ...hit, cx: 0.021 };

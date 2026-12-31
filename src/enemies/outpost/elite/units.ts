@@ -9,7 +9,7 @@ import type { PlatePaint, PlateSpec } from '../../armor';
 import type { AttackDef } from '../../brain';
 import type { EnemyDef } from '../../data';
 import { CARRIER, HELMET } from '../../wounds/armour';
-import { ELITE_IDS, ELITES, type EliteId, type ElitePlateSlot } from './plan';
+import { ELITE_IDS, ELITES, isLightElite, type EliteId, type ElitePlateSlot } from './plan';
 
 /** An Elite's limb and head pools as a share of what the man's rule would give at his health: about 1.8 times a man's. */
 export const LIMB_TRIM = 0.6;
@@ -78,6 +78,8 @@ export function eliteDefs(base: Readonly<Record<'trooper' | 'gunner' | 'brute' |
       sidearm: sheet.kit.sidearm,
       // Heavier than the man: a hit moves him less (stagger by poise).
       poise: man.poise * 1.3,
+      // The share of a kick, a blast or a shoulder his plate swallows (`EnemyDef.mass`).
+      mass: Math.max(man.mass, isLightElite(id) ? 0.2 : 0.45),
       // Limb and head pools are shares of health: at three times the health they are trimmed, so he still comes apart.
       limbFrac: man.limbFrac * LIMB_TRIM,
       headPool: man.headPool * LIMB_TRIM,

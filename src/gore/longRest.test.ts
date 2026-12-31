@@ -19,6 +19,9 @@ import { MESS, MessTuning, stillSkeleton } from './mess';
 import { propContacts } from './restProps';
 import type { Rag } from './rag';
 
+// The lining and loose chips from before gore 13, which `?gore13=0` still draws.
+vi.mock('../core/gore13', () => ({ Gore13: { solid: false, flaps: false, chest: false, head: false } }));
+
 const raw = readFileSync('public/assets/characters/trooper.bin');
 const model = parseModel(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
 const def = archetypeById('trooper'), rig = rigFor(def), material = new MeshBasicMaterial();

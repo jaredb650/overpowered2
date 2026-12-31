@@ -1,7 +1,8 @@
 # The Commander's new lines (Endless Humans, rounds 1 to 10)
 
-Working script, started 2026-12-27. Nothing here is recorded or in the game yet. The owner approves lines; nobody records before
-the tone is agreed.
+Every approved line below is recorded and in the game, batches 1 to 4 live since 2026-12-27. The words are in
+`src/enemies/commander/said.ts` (batch 5 in `lines.ts` beside it) and show
+on screen as he speaks. New lines still need the owner's approval before anybody records them.
 
 ## Who he is
 
@@ -220,6 +221,31 @@ wants the player to leave so he can stop filling in forms, and he is terrified o
 **Rules these lines set for the build**
 - The ambush doors open as soon as anyone in the room dies.
 - The whispered part of the fake left attack is written out in the talk box, and a squad really does come from the right.
+
+## Approved, batch 5 (2026-12-30)
+
+**Intercepted orders**
+- *(running, on a map with no doors to shut)* He won't stand still. Get the cloakers in there. / Cloakers moving.
+- *(air support)* He's calling planes again. Jam his radio. / On it, sir.
+
+**Orders in the middle of a fight** *(each starts with the squad's name)*
+- *(go round)* Stop running at the front of him! That's where the gun is! Go around!
+- *(go round)* Get behind him. And be quiet about it! ...I know I'm shouting!
+- *(grenade, you sit still)* He's not moving. Throw a grenade at him. And pull the pin first this time!
+- *(grenade)* Blow him out of there! And throw it further than last time!
+- *(flashbang)* Flashbang him, then go in. And close YOUR eyes this time!
+- *(flashbang)* Blind him, then shoot him. In that order!
+- *(cut off, you run)* Stop chasing him, you're never going to catch him! Get in front of him!
+- *(cut off, you run)* Get ahead of him and wait. You like standing around, so go stand over there!
+- *(rush)* Everybody in! He can't shoot all of you! ...He can't shoot all of you at once!
+- *(rush)* Charge him! I'm right behind you! ...I'm not, but go!
+- *(pin down)* Keep shooting! I don't care if you hit him, just keep his head down!
+- *(pin down)* Keep him stuck there. If he moves, shoot him. If he doesn't move, shoot him.
+
+**When he dies**
+- Tell Command... it was the boiler.
+- Somebody... cancel my four o'clock.
+- Don't tell them... about the suit.
 
 ## Rejected, and why
 

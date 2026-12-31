@@ -24,7 +24,7 @@ export type EliteKey =
   | 'adaptCamp' | 'adaptAir' | 'adaptShield' | 'advisorKick' | 'advisorDive' | 'advisorSmoke' | 'advisorLast' | 'advisorTeamWiped'
   // The Elite specialists' own calls (elite/specialists.ts).
   | 'preach' | 'preacherDown' | 'directorLock' | 'directorMark' | 'directorDown' | 'gunSetup' | 'gunSet' | 'eyeLock' | 'eyeFlush'
-  | 'eyeDown' | 'twinsLink' | 'twinFrenzy' | 'twinSpent';
+  | 'eyeDown' | 'twinsLink' | 'twinFrenzy' | 'twinSpent' | 'grabbed';
 export type EliteConcept = `el${Capitalize<EliteKey>}`;
 
 export type CommsKind =

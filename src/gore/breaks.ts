@@ -342,6 +342,20 @@ export class BreakGore {
     this.knockOff(char, dir, also);
   }
 
+  /** The pack torn off his back and slung along `dir`. False when he carries none. */
+  knockPack(char: CharacterInstance, dir: THREE.Vector3): boolean {
+    _gear.length = 0;
+    if (!(char as { shedPack?(out: THREE.Object3D[]): number }).shedPack?.(_gear)) return false;
+    this.throwGear(dir, 0.75);
+    return true;
+  }
+
+  /** Gear whose fixing has been shot away: a copy of each flies, his own is hidden until he is reset. */
+  knockGear(dir: THREE.Vector3, worn: readonly THREE.Object3D[]): void {
+    for (const o of worn) { o.visible = false; _gear.push(o); }
+    this.throwGear(dir);
+  }
+
   /** A hit can dislodge the face guard while the helmet underneath still works. */
   knockVisor(char: CharacterInstance, dir: THREE.Vector3): void {
     const visor = char.bones[B.head]?.children.find(o => o.name === BREAKAWAY_VISOR && o.visible);
@@ -369,7 +383,7 @@ export class BreakGore {
     this.throwGear(dir);
   }
 
-  private throwGear(dir: THREE.Vector3): void {
+  private throwGear(dir: THREE.Vector3, force = 1): void {
     const now = this.ctx.time.elapsed;
     let thrown = 0;
     for (const o of _gear) {
@@ -395,6 +409,8 @@ export class BreakGore {
       randomInCone(dir, 0.35, l.vel).multiplyScalar(rand(4.5, 6.5));
       l.vel.y += rand(2.6, 3.8);
       l.spin.set(rand(-9, 9), rand(-5, 5), rand(-9, 9));
+      l.vel.multiplyScalar(force);
+      l.spin.multiplyScalar(force * force);
       l.born = now;
       l.rest = false;
       l.floor = this.ctx.physics.raycastInto(_b.copy(l.mesh.position), _down, 6, CG.World, _hit) ? _hit.point.y : l.mesh.position.y - 2;

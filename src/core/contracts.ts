@@ -12,6 +12,7 @@ import type { GameTime } from './time';
 import type { GoreRegion, RigDef } from '../characters/rig';
 import type { CavityHold } from '../gore/cavitation';
 import type { SeizeOptions } from '../gore/seize';
+import type { FallTip } from '../fx/layers/falls';
 
 // ---------------------------------------------------------------------------------------------
 // Shared vocabulary
@@ -742,6 +743,8 @@ export interface CharacterInstance {
   readonly woundCells?: readonly Readonly<import('../characters/anatomy/damageMemory').DamageCell>[];
   /** Set a persistent facial state on this body. Detached parts also stay hidden when baked for a cut. */
   markFacePart?(id: number): void;
+  /** His own head pressed out of shape against flat faces (characters/headPress.ts), until he is given back. */
+  pressHead?(presses: readonly import('../characters/headPress').HeadPress[]): boolean;
   /** Newly broken parts of a visor or breathing mask baked into the skin. */
   breakFaceGear?(bits: number): number;
   visorAt?(point: THREE.Vector3, radius: number): boolean;
@@ -948,6 +951,39 @@ export interface HeadSplit {
   glow(k: number): void;
 }
 
+/** What one blow does to a man's own head (`GoreSystem.maulHead`). Each is as well as whatever came before. */
+export interface HeadBlow {
+  /** The way it came from, out of the head (world). */
+  from: THREE.Vector3;
+  source: string;
+  teeth?: boolean;
+  /** The jaw broken off one hinge and hanging by the other. */
+  jaw?: boolean;
+  /** Out of their sockets, on their strings. `out`: torn free. */
+  eyes?: 'one' | 'both' | 'out';
+  /** The skull broken open there, a plate of it off and the brain out. */
+  crack?: boolean;
+  /** Every face his head has been pressed against by now, head axes. */
+  press?: readonly import('../characters/headPress').HeadPress[];
+}
+
+/** One bone of a ragdoll in somebody's hands (`GoreSystem.grapple`). World space. */
+export interface GrappleGoal {
+  bone: number;
+  /** Where the bone's joint should be, and the turn it should have. */
+  at?: THREE.Vector3;
+  turn?: THREE.Quaternion;
+  /** Per second: how quickly it closes on them; and the fastest it may go, m/s. */
+  rate: number;
+  max: number;
+  /** 0..1: how firmly it is held. 0 lets it be. */
+  hold: number;
+  /** A knock, m/s, added once this frame. */
+  add?: THREE.Vector3 | null;
+  /** 0..1 of the way there this frame, put there and not driven: a limb wound round something no pull gets it off, a trunk rolled over its own arm. Needs `at` and `turn`; it keeps up to `max` of its speed. */
+  put?: number;
+}
+
 export interface GoreSystem extends GameSystem {
   owns?(char: CharacterInstance): boolean;
   /** The map was put back: blood and loose pieces go, and each body and limb `place` has another spot for (the point under it) is laid there. */
@@ -1034,6 +1070,8 @@ export interface GoreSystem extends GameSystem {
   headPellets(char: CharacterInstance, damage: DamageInfo): number;
   /** Shed cosmetic headgear after a lethal hit clears armour. */
   shedShotGear?(char: CharacterInstance, dir: THREE.Vector3): void;
+  /** The big pack on his back (an Elite's drum, rockets or tanks) torn off and thrown. False when he has none. */
+  knockPack?(char: CharacterInstance, dir: THREE.Vector3): boolean;
   strikeVisor?(char: CharacterInstance, damage: DamageInfo): void;
   /** Nearest ragdoll, corpse or severed limb along a ray. Bodies stay shootable after death. */
   raycastCorpses(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean, pellet?: boolean): CorpseHit | null;
@@ -1088,6 +1126,12 @@ export interface GoreSystem extends GameSystem {
    * Call it every frame it is held. An execution's torn-off arm. False if there is nothing to hold.
    */
   holdPart?(hit: CorpseHit, at: THREE.Vector3 | null, velocity?: THREE.Vector3): boolean;
+  /** A floor or a boot against his own head: gear, teeth, jaw, eyes, skull and shape, whichever the blow names. No stand-in. */
+  maulHead?(char: CharacterInstance, blow: HeadBlow): boolean;
+  /** What was in an opened skull, loose on the floor: `dir` the way it goes, `scale` his size. */
+  spillBrain?(at: THREE.Vector3, dir: THREE.Vector3, scale: number): void;
+  /** One frame of a whole ragdoll in somebody's hands, bone by bone (gore/index.ts `grapple`): the ground executions. */
+  grapple?(char: CharacterInstance, goals: readonly GrappleGoal[], dt: number): boolean;
   /** Late render correction for a loose piece held rigidly between both hands. */
   poseHeldPart?(hit: CorpseHit, at: THREE.Vector3, rotation: THREE.Quaternion): void;
   /**
@@ -1306,6 +1350,35 @@ export interface EmitterHandle {
 }
 
 export type BloodPuffKind = 'bullet' | 'headshot' | 'headburst' | 'shotgun' | 'limb' | 'blowout' | 'gib';
+
+/** What `fx.globBurst` throws. Metres, seconds, metres a second. */
+export interface GlobBurst {
+  count: number;
+  /** Of the small fast ones; the big ones leave at `slow` of it (0.4). */
+  speed: number;
+  slow?: number;
+  /** Radius of a usual glob. */
+  size: number;
+  /** Half angle of the cone, radians. */
+  spread?: number;
+  /** Added upward speed. */
+  up?: number;
+  /** Over how long they leave, and from how wide a place. */
+  seconds?: number;
+  width?: number;
+  /** 0..1: how much slower the back of a rope leaves than its front. Long ropes near 1. */
+  stretch?: number;
+  leave?: number;
+  lobes?: number;
+  /** 0 dark venous .. 1 arterial. */
+  tone?: number;
+  /** How flat and ragged they start. */
+  torn?: number;
+  /** Of the stains, against a drop's own. */
+  stain?: number;
+  /** What the wound itself is moving at. */
+  carry?: THREE.Vector3;
+}
 export type SliceFxKind = 'blood' | 'vaporize' | 'machine' | 'sooted';
 
 /** A live socket for residual smoke. The point returned must be in world space. */
@@ -1413,6 +1486,14 @@ export interface FxSystem extends GameSystem {
    * audio/reactions): a light round mists, a heavy one splashes; `radial` is a blast's burst. See docs/notes/fx.md.
    */
   bloodSpray?(position: THREE.Vector3, dir: THREE.Vector3, weight: number, radial?: boolean, random?: () => number): void;
+  /** Heavy liquid globs out of a wound, real shapes that break up in the air and slap where they land (gore 14). */
+  globBurst?(position: THREE.Vector3, dir: THREE.Vector3, burst: GlobBurst): void;
+  /** Moves the wound end of a pouring stream (`FallTip`, kept by the caller) and lets fall what left it since. Width 0 stops it. */
+  bloodFall?(tip: FallTip, at: THREE.Vector3, v: THREE.Vector3, across: THREE.Vector3, width: number, thick: number, tone?: number): void;
+  /** The glob that flies to a stain already found and lays it on landing. False: nothing flew, lay the stain yourself. */
+  globTo?(from: THREE.Vector3, point: THREE.Vector3, normal: THREE.Vector3, size: number): boolean;
+  /** Draws a drop whose flight and stain are the caller's. */
+  globDrop?(position: THREE.Vector3, velocity: THREE.Vector3, size: number, gravity: number): void;
   /** One drop falling from a wound or gib, leaving a small spot where it lands. `size` 1 is a plain drop. */
   bloodDrip?(position: THREE.Vector3, velocity?: THREE.Vector3, size?: number, released?: boolean, random?: () => number): void;
   /**

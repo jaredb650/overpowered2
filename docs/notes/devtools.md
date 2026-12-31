@@ -463,3 +463,9 @@ for every phase; the damage response update is the natural place.
 - 8, the one-off dead-code report (`knip`): not run.
 - 9, drawing Rapier's `debugRender()` in the lab: that is game code (the lab), outside this job.
 - 10, `threejs-devtools-mcp`'s Playwright helper: not tried.
+
+## Astra's ears (`tools/ear/ear.sh`)
+
+`tools/ear/ear.sh "<question>" clip.mp3 film.mp4 ...` lets `gpt-6.3-astra` hear sounds. Given a file path it can only measure the
+file; `tools/ear/server.mjs` (a small MCP server, for that one run only) hands it the audio itself. Checked blind on 2026-12-27: it
+transcribed a line word for word and named a sound that repeated four times. Needs `codex` logged in; the clips go to OpenAI.

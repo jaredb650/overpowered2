@@ -32,6 +32,9 @@ import { BoneSection } from './boneSections';
 import { KERF_DISCARD } from './kerf';
 import { HEAT_LAYER, HEAT_VERTEX, heatEnabled } from './heat';
 import { DevFlags } from '../../core/devflags';
+import { Gore13 } from '../../core/gore13';
+import { FLESH_LOOK, FLESH_MARK } from './flesh/lookGlsl';
+import { FLESH_SIGHT, WEB_SUB } from './flesh/fieldGlsl';
 
 /** Burnt away (stage 3a, `?burnaway=0`): burnt bone is sootier and keeps charred meat stuck to it. Read once at load. */
 const BURN_AWAY = DevFlags.burnAway;
@@ -97,6 +100,7 @@ varying vec2 vFire;
 flat varying int vPart;
 flat varying int vSub;
 flat varying int vRegion;
+flat varying float vRun;
 `;
 
 const VERT_SKIN_PARS = /* glsl */ `
@@ -151,6 +155,7 @@ const VERT_MAIN = /* glsl */ `
   vBindN = normal;
   vTint = aTint.rgb / 255.0;
   vFibre = aFibre;
+  vRun = aFibre.y > 50.0 ? aFibre.y - 100.0 : 0.0;
   vSk0 = skinMatrix[0].xyz; vSk1 = skinMatrix[1].xyz; vSk2 = skinMatrix[2].xyz;
   vRegion = op2Region();
   vWoundNear = -1.0;
@@ -247,6 +252,8 @@ const VERT_MAIN = /* glsl */ `
       vec4 t2 = op2Extra(base + 2);
       int oc = int(t2.w);
       if ((oc & vRegion & 31) == 0 || t2.x <= OP2_OPEN_MUSCLE) continue;
+      ${Gore13.solid ? `// A solid edge is cut in the muscle as it stands.
+      if ((oc >> 5) <= ${OpenShape.bore}) continue;` : ''}
       vec4 t1 = op2Extra(base + 1);
       vec3 radial;
       float inside = op2OpenInside(position, t0, t1, t2, 1.0, radial);
@@ -334,6 +341,7 @@ varying vec2 vFire;
 flat varying int vPart;
 flat varying int vSub;
 flat varying int vRegion;
+flat varying float vRun;
 uniform mat3 normalMatrix;
 uniform sampler2D tDetail;
 #ifdef OP2_TEAR_HEAT
@@ -347,6 +355,7 @@ ${OPEN_COMMON}
 ${OPEN_PATCHES}
 ${CLING}
 ${SHREDS}
+${Gore13.solid ? FLESH_LOOK + FLESH_SIGHT : ''}
 vec4 op2Tri(vec3 p, vec3 w) {
   return texture2D(tDetail, p.zy) * w.x + texture2D(tDetail, p.xz) * w.y + texture2D(tDetail, p.xy) * w.z;
 }
@@ -409,6 +418,7 @@ if (vWoundNear > 0.0) {
     int code = int(t2.w);
     float ragged = fract(t2.w);
     int kind = code & 7;
+    ${Gore13.solid ? 'if (op2IsFlesh(code, t1.w + float(code >> OP2_TEAR_SHIFT) * OP2_TEAR_STEP)) continue;' : ''}
     ${RESPONSE_INNER_FIND}
     if (kind == OP2_BURN || kind == OP2_GRAZE || kind == OP2_DENT) continue;
     float depth = length(t2.xyz);
@@ -613,6 +623,31 @@ if (vOpenNear > 0.0) {
   sFireO = op2FireOpen(vBind, op2Patches(vBind));
 }
 float sOpen = max(sOpn.x, sFireO);
+${Gore13.solid ? `// Gore 13: seen through a solid opening. Each layer stops on its own edge; what is behind it is all still there.
+bool sSolid = false;
+float sDeep = 1.0, sGive = 0.4;
+if (vPart != ${Part.tear} && vPart != ${Part.shard}) {
+  float skinAt = op2FleshEdge(vBind, vRegion, ${'1'});
+  bool webbed = vPart == ${Part.muscle} && vSub == ${WEB_SUB};
+  int own = webbed ? 3 : isBone ? 4 : 2;
+  bool inner = webbed || isBone || vPart == ${Part.organ} || vPart == ${Part.gut};
+  // Muscle fills the skin so closely that it could come through it: only near the opening. What is inside the cage cannot.
+  if (inner && vRegion == 1) {
+    // Behind a hole he is seen into, to the far wall. What the line of sight does not come to through a hole has his skin
+    // over it: a thin man's collar bones, or his ribs as he bends, would come out through it.
+    vec3 toEye = normalize((vViewPosition * normalMatrix) * mat3(vSk0, vSk1, vSk2));
+    float sight = op2Through(vBind, toEye);
+    // The outer half of a rib lies right under his skin: that is only seen where the skin over it has gone.
+    bool outer = isBone && dot(sN.xz, normalize(vBind.xz + vec2(1e-5, 0.0))) > -0.1;
+    sSolid = outer ? skinAt < 0.003 || (sight < -0.045 && skinAt < 0.03) : skinAt < 0.012 || sight < 0.02;
+  } else sSolid = skinAt < (inner ? 0.05 : 0.03);
+  if (sSolid && vPart != ${Part.organ} && vPart != ${Part.gut} && op2FleshEdge(vBind, vRegion, own) < 0.0) discard;
+  if (sSolid && sHole > 0.0) sHole = 0.0;
+  #ifdef OP2_CUT_BANKS
+  // Down a blade's cut it is the same flesh in the same light.
+  if (!sSolid && sSlit > 0.04 && sHole <= 0.0) { sSolid = true; sDeep = 0.0; }
+  #endif
+}` : ''}
 #ifdef OP2_TORN_SURFACES
 bool oldWall = vSub == 15 && sOpn.w < -1.5 && sOpn.x > sFireO;
 #endif
@@ -631,6 +666,14 @@ if (sOpn.x > OP2_OPEN_MUSCLE && sOpn.w < 0.5 && sFireO == 0.0 && vBind.y > op2Ex
 // How much of what shows here shows through open skin and not down a wound's hole: under an opening as seen down its
 // own line (so the lungs behind an opened chest count), or where fire has taken the skin.
 float sAir = max(smoothstep(-0.012, 0.004, sUnder), smoothstep(OP2_OPEN_SKIN - 0.12, OP2_OPEN_SKIN + 0.04, sFireO));
+${Gore13.solid ? `if (sSolid) {
+  // The light that comes in at the holes in him: full at the skin, a sixth of it on the far wall.
+  bool deepIn = vPart == ${Part.organ} || vPart == ${Part.gut};
+  if (deepIn) sGive = 0.75;
+  sAir = 1.0;
+  sLight = (vPart == ${Part.muscle} && vSub == ${WEB_SUB} ? 0.85 : 1.0) * (gl_FrontFacing || deepIn ? 1.0 : 0.8) * (deepIn ? 1.0 : isBone ? 0.66 : 0.44) * mix(1.0, mix(deepIn ? 0.30 : 0.17, 1.0, pow(op2Sky(vBind), 1.35)), sDeep);
+  sGore = 0.0; sChannel = 0.0;
+}` : ''}
 if ((sOpn.w > 1.5 && sOpn.x > 0.84) || sCore < 0.0 || (liningBone && sChannel <= 0.0)) discard;
 vec4 ex = op2Extra(${EXTRA_PARAMS});
 #ifdef OP2_TORN_SURFACES
@@ -676,7 +719,7 @@ ${Gore6.islands ? `    if (sOpn.w > 2.5) {
 // Bone that has come out through the skin is in the open air, and so is everything where the skin has gone; the far
 // side of a hollow is in its shade.
 if (vPart == ${Part.shard}) sLight = max(sLight, 0.85);
-sLight = max(sLight, sAir * (gl_FrontFacing ? 1.0 : 0.3) * mix(1.0, 0.55, smoothstep(0.03, 0.12, sUnder) * (1.0 - sOpn.w) * step(sFireO, 0.0)));
+${Gore13.solid ? 'if (!sSolid) ' : ''}sLight = max(sLight, sAir * (gl_FrontFacing ? 1.0 : 0.3) * mix(1.0, 0.55, smoothstep(0.03, 0.12, sUnder) * (1.0 - sOpn.w) * step(sFireO, 0.0)));
 
 // How charred what shows is: an opening's own char, fire's opening, or the char on the skin round a wound.
 float sChar = max(sOpn.y * max(step(OP2_OPEN_SKIN - 0.1, sOpn.x), step(0.0, sUnder)), smoothstep(OP2_OPEN_SKIN - 0.12, OP2_OPEN_SKIN, sFireO));
@@ -848,6 +891,17 @@ if (vPart == ${Part.tear}) {
     }
     #endif
     sAir = 0.16;
+    ${Gore13.solid ? `if (vSub != 12) {
+      // The banks of a cut and the shreds in it, in the flesh of the solid edges: fat under the skin, then red, never black.
+      Op2Flesh fl = op2Muscle(vBind.y + 0.4 * t * 0.02, vBind.x + vBind.z + t * 0.02, micro, macro), fat = op2Fat(vec2(vBind.x + vBind.z, vBind.y), micro, macro);
+      float bank = float(vSub == 10 || vSub == 13), fatty = bank * smoothstep(0.16, 0.30, t) * (1.0 - smoothstep(0.42, 0.62, t));
+      vec3 deepRed = mix(fl.alb, fat.alb, fatty);
+      float keep = bank * (1.0 - smoothstep(0.10, 0.24, t));
+      sAlb = mix(deepRed, max(sAlb, vTint * 0.4), keep);
+      sRough = min(sRough, fl.rough);
+      sLight = max(sLight, 0.82 - 0.22 * t);
+      sAir = 0.75;
+    }` : ''}
   } else
   #endif
   if (vSub == 0) {
@@ -999,8 +1053,8 @@ ${Gore6.islands ? `  if (sOpn.w > 2.5) {
     float groove = smoothstep(0.29, 0.77, 0.63 * fibre.a + 0.37 * micro.r);
     float shine = smoothstep(0.58, 0.8, micro.a * 0.48 + macro.a * 0.52);
     float wall = smoothstep(0.0, 0.18, depth);
-    vec3 cut = mix(vec3(0.18,0.004,0.008), vec3(0.014,0.0005,0.002), smoothstep(0.1,0.9,depth));
-    cut *= 0.40 + 0.68 * groove;
+    vec3 cut = ${Gore13.solid ? 'mix(vec3(0.21,0.026,0.024), vec3(0.075,0.0055,0.0068), smoothstep(0.1,0.9,depth))' : 'mix(vec3(0.18,0.004,0.008), vec3(0.014,0.0005,0.002), smoothstep(0.1,0.9,depth))'};
+    cut *= ${Gore13.solid ? '0.66 + 0.48' : '0.40 + 0.68'} * groove;
     cut += vec3(0.19,0.045,0.022) * crest * (0.18 + 0.64 * shine);
     sAlb = mix(max(sAlb, vec3(0.0)), cut, wall);
     sHeight = mix(sHeight, (fibre.a - 0.5) * 0.00135 + (micro.a - 0.5) * 0.0011 + 0.0006 * crest, wall);
@@ -1021,6 +1075,64 @@ ${Gore6.islands ? `  if (sOpn.w > 2.5) {
   sRough = mix(sRough, 0.85, sChar);
   sHeight *= 1.0 + sChar;
 }
+${Gore13.solid ? `if (sSolid && vPart != ${Part.tooth}) {
+  if (vPart == ${Part.muscle}) {
+    // Along the fibres of whichever muscle it is.
+    vec2 run;
+    if (abs(vFibre.x - 0.5) > 1e-4) run = vec2(vFibre.x * 0.3, vFibre.y);
+    else {
+      float ang = vRun;
+      vec2 at = vec2(abs(sN.x) > 0.75 ? vBind.z * sign(sN.x) : vBind.x * sign(sN.z + 1e-4), vBind.y);
+      run = vec2(at.x * cos(ang) + at.y * sin(ang), -at.x * sin(ang) + at.y * cos(ang));
+    }
+    Op2Flesh fl = op2Muscle(run.x, run.y, micro, macro);
+    if (vSub == ${WEB_SUB}) {
+      // Between the ribs: thin red meat outside, the wet lining of the chest inside.
+      fl.alb = gl_FrontFacing ? mix(fl.alb * 0.92, vec3(0.26, 0.070, 0.054), 0.18) : mix(fl.alb * vec3(0.8, 0.9, 1.0), vec3(0.20, 0.034, 0.030), 0.28 * smoothstep(0.35, 0.7, macro.r * 0.6 + micro.a * 0.4));
+      fl.rough = gl_FrontFacing ? fl.rough : 0.24;
+    }
+    sAlb = mix(fl.alb, sAlb, sChar); sRough = mix(fl.rough, sRough, sChar); sHeight = mix(fl.h, sHeight, sChar);
+  } else if (isBone) {
+    // Blood left on it in streaks along the bone and pooled at the edges of what still clings, not in spots.
+    vec4 smear = op2Tri(vBind * vec3(5.0, 3.1, 5.0) + 0.41, tw), fineS = op2Tri(vBind * vec3(17.0, 9.0, 17.0) + 0.17, tw);
+    // Pitted, and streaked along its length, with blood down in the pits and thin on the rest.
+    vec4 pit = op2Tri(vBind * vec3(43.0, 31.0, 43.0) + 0.29, tw);
+    float pits = 1.0 - smoothstep(0.28, 0.52, pit.a * 0.6 + fineS.r * 0.4);
+    float film = smoothstep(0.42, 0.68, smear.a * 0.50 + fineS.a * 0.32 + pit.r * 0.18);
+    vec3 bone = vTint * mix(vec3(0.58, 0.50, 0.40), vec3(0.80, 0.72, 0.60), fineS.r);
+    bone = mix(bone, bone * vec3(0.34, 0.050, 0.042) + vec3(0.040, 0.0011, 0.0013), 0.34 + film * 0.60);
+    bone *= 1.0 - 0.10 * smoothstep(0.4, 0.7, pit.g);
+    bone = mix(bone, vec3(0.105, 0.012, 0.009), pits * 0.72);
+    sHeight = mix((smear.a - 0.5) * 0.0016 + (fineS.a - 0.5) * 0.0009, sHeight, sChar);
+    sAlb = mix(bone, sAlb, sChar); sRough = mix(mix(0.38, 0.15, film), sRough, sChar);
+  } else {
+    float film = smoothstep(0.35, 0.7, macro.a * 0.6 + micro.r * 0.4);
+    // Each organ keeps a colour of its own among the red: pink lungs, a dark heart, a brown liver, a pale stomach.
+    vec3 hue = vec3(1.0);
+    if (vPart == ${Part.organ}) hue = vSub == ${Organ.lungL} || vSub == ${Organ.lungR} ? vec3(1.10, 1.62, 1.60) : vSub == ${Organ.heart} ? vec3(0.72, 0.50, 0.58) : vSub == ${Organ.liver} ? vec3(0.80, 1.55, 1.20) : vSub == ${Organ.stomach} ? vec3(1.30, 1.75, 1.35) : hue;
+    // What each is made of, close to: lobes and a net of fine vessels on a lung, fibres and fat on a heart, grain in a liver.
+    vec4 g1 = op2Tri(vBind * 7.5 + 0.13, tw), g2 = op2Tri(vBind * 21.0 + 0.57, tw), g3 = op2Tri(vBind * vec3(26.0, 4.0, 26.0) + 0.21, tw);
+    // Vessels are drawn as lines, not read from the texture, which is too coarse for them: two sizes, thinning out and joining up.
+    vec3 q1 = vBind * 88.0, q2 = vBind * 215.0 + 1.7;
+    q1 += 0.55 * sin(q1.yzx * 1.7 + 0.4) + (macro.a - 0.5) * 1.6; q2 += 0.6 * sin(q2.zxy * 1.4) + (macro.r - 0.5) * 2.2;
+    float n1 = sin(q1.x + 1.6 * sin(q1.y * 0.62 + q1.z * 0.4)) + 0.8 * sin(q1.y * 1.25 - 1.3 * sin(q1.x * 0.71 - q1.z));
+    float n2 = sin(q2.x + 1.5 * sin(q2.y * 0.7 + q2.z * 0.5)) + 0.8 * sin(q2.y * 1.2 - 1.4 * sin(q2.x * 0.66 - q2.z));
+    float w1 = 0.02 + 0.085 * smoothstep(0.35, 0.75, g1.r), aa1 = fwidth(n1), aa2 = fwidth(n2);
+    float net = max((1.0 - smoothstep(w1, w1 + 0.05 + aa1, abs(n1))) * (1.0 - smoothstep(0.5, 1.6, aa1)) * smoothstep(0.34, 0.60, g1.g * 0.6 + macro.r * 0.4), 0.5 * (1.0 - smoothstep(0.07, 0.14 + aa2, abs(n2))) * smoothstep(0.35, 0.6, g1.a) * (1.0 - smoothstep(0.4, 1.4, aa2)));
+    float grain = smoothstep(0.28, 0.72, g2.r * 0.55 + g1.r * 0.45);
+    if (vPart == ${Part.organ} && sLight > 0.0) {
+      bool isLung = vSub == ${Organ.lungL} || vSub == ${Organ.lungR};
+      hue *= isLung ? 0.76 + 0.44 * grain : 0.66 + 0.62 * grain;
+      if (vSub == ${Organ.heart}) hue *= mix(0.74, 1.20, smoothstep(0.3, 0.7, g3.a));
+      sAlb = mix(sAlb, sAlb * (isLung ? vec3(0.52, 0.15, 0.24) : vec3(0.45, 0.35, 0.40)), net * (isLung ? 0.80 : 0.5));
+      if (vSub == ${Organ.heart} || vSub == ${Organ.stomach}) sAlb = mix(sAlb, vec3(0.33, 0.175, 0.070), smoothstep(0.58, 0.72, macro.a * 0.7 + g1.g * 0.3) * (vSub == ${Organ.heart} ? 0.55 : 0.3));
+      sHeight += (g1.r - 0.5) * 0.0010 + net * 0.0003 + (vSub == ${Organ.heart} ? (g3.a - 0.5) * 0.0002 : 0.0);
+      sRough = mix(sRough + 0.04, sRough + 0.20, grain);
+    }
+    // Blood in streaks and pools over it, not all of it.
+    sAlb = mix(mix(sAlb * hue, sAlb * vec3(0.45, 0.12, 0.12) + vec3(0.045, 0.0012, 0.0016), smoothstep(0.35, 1.0, film) * 0.60), sAlb, sChar);
+  }
+}` : ''}
 // Everything near a wound has blood on it, unless it is burnt.
 sAlb = mix(sAlb, vec3(0.11, 0.005, 0.006), sGore * 0.4 * (isBone ? 0.5 : 1.0) * (1.0 - sChar));
 // Dried (Character.setDry): darker, browner and dull, as on the skin. Not for bone, which only loses the wet on it.
@@ -1088,13 +1200,14 @@ const FRAG_AO = /* glsl */ `
 {
   #ifdef OP2_TORN_SURFACES
   #ifdef OP2_CUT_BANKS
-  if (vPart != ${Part.tear} && sSlit > 0.0) {
+  if (vPart != ${Part.tear} && sSlit > 0.0${Gore13.solid ? ' && !sSolid' : ''}) {
     sLight *= 1.0 - sSlit * (isBone ? 0.76 : 0.78);
     sChannel = max(sChannel, sSlit);
     reflectedLight.directSpecular *= 1.0 - 0.73 * sSlit;
     reflectedLight.indirectSpecular *= 1.0 - 0.76 * sSlit;
   }
   #endif
+  ${Gore13.solid ? 'if (sSolid) sRecess = 0.0;' : ''}
   if (vPart != ${Part.tear}) sLight *= 1.0 - 0.77 * sRecess;
   if (vPart == ${Part.tear} || sRecess > 0.0) {
     float direct = dot(reflectedLight.directDiffuse / max(material.diffuseColor, vec3(0.003)), vec3(0.2126, 0.7152, 0.0722));
@@ -1148,8 +1261,16 @@ const FRAG_AO = /* glsl */ `
   if (sAir > 0.0) {
     vec3 op2Lit = (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) / max(material.diffuseColor, vec3(0.004));
     float op2Lum = min(dot(op2Lit, vec3(0.2126, 0.7152, 0.0722)), OP2_BARE_MOST);
-    reflectedLight.indirectDiffuse += material.diffuseColor * vec3(1.0, 0.8, 0.78) * (op2Lum * sAir * op2Raw * OP2_BARE_GAIN * (0.45 + op2Facing * 0.55));
+    reflectedLight.indirectDiffuse += material.diffuseColor * vec3(1.0, 0.8, 0.78) * (op2Lum * sAir * op2Raw * OP2_BARE_GAIN * ${Gore13.solid ? '(sSolid ? sGive : 1.0) * ' : ''}(0.45 + op2Facing * 0.55));
   }
+  ${Gore13.solid ? `if (sSolid) {
+    // A trace of light gets into flesh and out again: the back of a cavity is the darkest red there is.
+    reflectedLight.indirectDiffuse += material.diffuseColor * vec3(1.0, 0.84, 0.80) * ((0.012 + 0.020 * op2Facing) * op2Raw * (0.45 + 0.55 * sLight));
+    vec3 blood = isBone || sGive > 0.5 ? vec3(1.0, 0.93, 0.90) : vec3(1.10, 0.80, 0.66);
+    reflectedLight.directDiffuse *= blood; reflectedLight.indirectDiffuse *= blood; reflectedLight.indirectSpecular *= vec3(1.0, 0.70, 0.64);
+    float glint = max(reflectedLight.directSpecular.r, max(reflectedLight.directSpecular.g, reflectedLight.directSpecular.b));
+    reflectedLight.directSpecular *= vec3(1.0, 0.74, 0.70) / (1.0 + glint * 0.8);
+  }` : ''}
   // Burnt things are dark whatever is shone on them: what a charred pixel gives back levels off, as on the skin.
   if (sChar > 0.0) {
     vec3 op2All = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + reflectedLight.directSpecular + reflectedLight.indirectSpecular;
@@ -1197,9 +1318,10 @@ export function createInteriorMaterial(ctx: Ctx, detail: THREE.Texture, extraBas
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = 0.0;')
       .replace('#include <normal_fragment_maps>', FRAG_NORMAL)
       .replace('#include <emissivemap_fragment>', FRAG_EMISSIVE)
-      .replace('#include <aomap_fragment>', FRAG_AO);
+      .replace('#include <aomap_fragment>', FRAG_AO)
+      .replace('#include <dithering_fragment>', Gore13.solid ? FLESH_MARK : '#include <dithering_fragment>');
   };
-  material.customProgramCacheKey = () => 'op2interior2';
+  material.customProgramCacheKey = () => Gore13.solid ? 'op2interior13' : 'op2interior2';
   const patched = ctx.render.materials?.patch?.(material);
   return patched ?? material;
 }

@@ -90,6 +90,8 @@ export default async function executions(params: URLSearchParams): Promise<void>
   const waves = ctx.waves as unknown as Waves;
   waves.reset();
   if (creature) await ctx.characters.load?.([ENEMIES[type].archetype ?? type]);
+  // An Elite's own body is loaded on request: without it he stands here as the man he is built on.
+  else if (type.startsWith('elite_')) await ctx.characters.load?.([type]);
   const o = enemies.outpost ?? creatureYard(enemies);
   const x = o.executions;
   if (creature) x.o.scenesFor = (_, all) => all;

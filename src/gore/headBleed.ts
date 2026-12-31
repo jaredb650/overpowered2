@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { HumanoidBone as B } from '../characters/rig';
 import type { CharacterInstance, Ctx } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
+import { Gore14 } from '../core/gore14';
 import type { BloodField } from './blood';
 import { fractureRadii, rimHeight, sectionDistance, type CranialCut } from './cranial';
 import type { PourField } from './pour';
@@ -12,7 +13,7 @@ import type { SpurtField } from './spurt';
 import type { SurfaceBloodField } from './surfaceBlood';
 
 const V = THREE.Vector3;
-const front = new V(0, 0, 1);
+const front = new V(0, 0, 1), up = new V(0, 1, 0);
 const at = new V(), dir = new V(), flow = new V(), local = new V(), side = new V();
 const rotation = new THREE.Quaternion();
 
@@ -103,6 +104,13 @@ export class HeadBleed {
       if (major && !corpse && near) fx.headBurst(at, dir);
       else if (wet >= 0.5 && near) fx.bloodJet(at, dir, wet);
       else fx.bloodHit(at, dir, wet);
+      if (near && power >= 0.55 && Gore14.globs) {
+        // The head's own blood: up and out with the break, and a heavier part that only falls out of it (gore 14).
+        fx.globBurst?.(at, side.copy(dir).addScaledVector(up, 0.45).normalize(), {
+          count: Math.round((major ? 11 : 4) * wet), speed: 5, slow: 0.4, size: major ? 0.023 : 0.017, spread: 0.85, up: 1, width: 0.05, seconds: 0.08, tone: 0.5,
+        });
+        if (major) fx.globBurst?.(at, dir, { count: Math.ceil(6 * wet), speed: 1.7, slow: 0.4, size: 0.026, spread: 1, up: 0.2, width: 0.05, seconds: 0.3, stretch: 0.4, leave: 0.08, lobes: 5 });
+      }
       if (near && power >= 0.55) fx.bloodMist(at, 0.29 * wet, 'headburst');
       if (DevFlags.hitBlood) {
         if (power >= 0.65) blood.fan(at, dir, 1.55 * wet, 0.08);

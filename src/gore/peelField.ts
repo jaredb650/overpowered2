@@ -4,7 +4,8 @@ import { WoundKind } from '../characters/anatomy/wounds';
 import type { Island } from '../characters/anatomy/islandShape';
 import { CG, type CharacterInstance, type Ctx, type RadialBand, type RayHit, type SeveredLimb, type WorldFireSystem, type WoundHit } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
-import { Gore6 } from '../core/gore6';
+import { Gore6 as Base } from '../core/gore6';
+import { Gore13 } from '../core/gore13';
 import { Family } from './damageFamily';
 import { IslandMesh } from './islandMesh';
 import { IslandMotion } from './islandMotion';
@@ -20,6 +21,9 @@ import { StripContact } from './stripContact';
 import { wetFields } from './wetBindings';
 import type { Support } from './wetContact';
 import type { Flesh } from './wounds';
+
+/** Chips of cloth and lifted islands of skin have given way to flaps that hang from a solid edge (flaps.ts). */
+const Gore6 = Gore13.flaps ? { ...Base, fabric: false, islands: false } : Base;
 
 interface Source {
   who: Flesh;

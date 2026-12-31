@@ -24,6 +24,8 @@ import { layerGeometry, type Mesher, type V3 } from './kit/mesher';
 const STOW = 0.7;
 /** How many times its own length the thigh is drawn for an execution's knee (`poseExecKnee`). */
 const EXEC_THIGH = 1.35;
+/** And for an execution's leg drawn at its true size: far enough back that its cut end is never in the picture. */
+const TRUE_THIGH = 2.4;
 const LEGS_SLIDE = 1;
 const LEGS_HOLDS = 3;
 const LEGS_ROLL = 4;
@@ -266,20 +268,24 @@ export class Legs {
    * sole lands on `sole`. Writes the solved joints (view space) into `out` when given: the hip as used (pulled toward the
    * foot when the foot is out of reach), the knee, the ankle and the middle of the sole.
    * Pass soleUp for a planted boot. Its rotation then follows the contact plane even as the shin passes the toe axis.
+   * `squash`: the points and directions are then in the world camera's space and the drawn leg is narrowed by this much, so
+   * a leg standing on something in the world is the size a leg is there even when the hands' view is narrower than the
+   * world's (1 when they are the same). The thigh of such a leg is drawn on back out of the picture.
    */
   poseExecLeg(
     side: 'L' | 'R', hip: THREE.Vector3, sole: THREE.Vector3, pole: THREE.Vector3, toe: THREE.Vector3,
     out?: { hip: THREE.Vector3; knee: THREE.Vector3; ankle: THREE.Vector3; sole: THREE.Vector3 },
-    soleUp?: THREE.Vector3,
+    soleUp?: THREE.Vector3, squash?: number,
   ): void {
     this.execOverride = true;
     this.root.visible = true;
     this.root.position.set(0, 0, 0);
     this.root.rotation.set(0, 0, 0);
+    this.root.scale.set(squash ?? 1, squash ?? 1, 1);
     const i = side === 'L' ? 0 : 1;
     const leg = this.legs[i]!;
     // Ensure any prior `poseExecKnee` thigh stretch is never carried into an IK kick pose.
-    this.legs[1]!.thigh.scale.z = 1;
+    for (const l of this.legs) l.thigh.scale.z = 1;
     setLegVisible(this.legs[1 - i]!, false);
     setLegVisible(leg, true);
     if (soleUp) {
@@ -296,6 +302,11 @@ export class Legs {
         _ea.add(_ep.subVectors(sole, _es));
       }
       this.place(leg, _eh.copy(hip), _ep.copy(_ea), _et.copy(pole), _es.copy(toe));
+    }
+    if (squash !== undefined) {
+      // Seen from over it at its true size the top of the thigh is in the picture: drawn on back past the hip, out of it.
+      leg.thigh.position.sub(leg.shin.position).multiplyScalar(TRUE_THIGH).add(leg.shin.position);
+      leg.thigh.scale.z = TRUE_THIGH;
     }
     if (out) {
       out.hip.copy(leg.thigh.position);
@@ -322,6 +333,7 @@ export class Legs {
    */
   poseExecKnee(kneecapView: THREE.Vector3, outKneecapView?: THREE.Vector3, drive = 1, straight = false): void {
     this.execOverride = true;
+    this.root.scale.set(1, 1, 1);
     this.root.visible = true;
     this.root.position.set(0, 0, 0);
     this.root.rotation.set(0, 0, 0);
@@ -389,7 +401,8 @@ export class Legs {
   /** The execution's leg is over: the thigh back to its own length for the kicks, the slide and the vault. */
   private endExec(): void {
     this.execOverride = false;
-    this.legs[1]!.thigh.scale.z = 1;
+    this.root.scale.set(1, 1, 1);
+    for (const l of this.legs) l.thigh.scale.z = 1;
   }
 
   /** Starts a first-person leg strike animation over `seconds`; `variant` picks the shape of a move that has more than one. */

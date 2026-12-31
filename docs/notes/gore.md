@@ -1,5 +1,9 @@
 # Gore and ragdolls
 
+> **2026-12-27: the edges of wounds, muscles under the skin, hanging flaps and the stages of a blown-open chest are Gore 13:
+> [gore13/README.md](gore13/README.md).** Where a section below describes the lining of a torn wound, chips of cloth, lifted islands of skin or a
+> chest's equal front and back holes, it is what `?gore13=0` still draws.
+
 `src/gore/`, `src/physics/`, sandbox at `/?sandbox=gore&scenario=<name>`.
 
 Scenarios: `ragdoll limbs crawl headshot headpartial explosion slice shootcorpse stairs stress rigs idle`, and the torso

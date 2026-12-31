@@ -7,6 +7,8 @@
  *                every 20 s, replacing `manDown` / `deathSeen`; surrendered men keep the existing `prisonerSeen` conversation
  *   cut          the kill stops whatever the victim was saying within one frame (`comms:cut`)
  */
+import type * as THREE from 'three';
+import { HumanoidBone as HB } from '../../../characters/rig';
 import type { ExecHost } from './creatures';
 import { EXEC_VICTIM } from '../chatter/rules';
 import type { Soldier } from '../soldier';
@@ -29,6 +31,20 @@ export function victimLine(o: ExecHost, s: Soldier, state: ExecState): void {
   o.comms?.silence(s.e);
   if (state === 'takedown') return;
   o.comms?.say(EXEC_VICTIM, s, null, { force: true, flags: { [VICTIM_FLAG[state]]: true } });
+}
+
+/** An Elite still has a plate or a helmet on that part of him, by what is there to be seen (characters/elite/kit.ts names them). */
+export function plated(char: { readonly bones: readonly THREE.Object3D[] }, part: 'head' | 'chest'): boolean {
+  return char.bones[HB[part]]?.children.some(o => o.visible && /^elite(Plate|Helmet)/.test(o.name)) ?? false;
+}
+
+/** Where in every `grabbed` clip the last word is half said, seconds: `tools/voice/elite-grabbed.py` pads each to it. */
+export const GRABBED_CUT = 2.3;
+/** An Elite off his feet in the player's arms tells him what he is. Started `GRABBED_CUT` before the blow that ends it. */
+export function grabbedLine(o: ExecHost, s: Soldier): void {
+  if (!s.elite) return;
+  o.comms?.silence(s.e);
+  o.comms?.sayElite('grabbed', s, true);
 }
 
 /** One man who saw a non-surrendered execution reacts 0.4 to 1.2 s after the kill. */

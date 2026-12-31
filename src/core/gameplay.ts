@@ -301,6 +301,8 @@ export interface MeleeHold {
   begin(): boolean | void;
   /** The press that starts a hold: the target in focus now is the one the hold is for, until it ends. */
   press?(): void;
+  /** The target in focus takes a held key (a grounded Elite): `CUFF_HOLD` seconds, the time the cuffs take. */
+  slow?(): boolean;
   /** True while the weapon must take no input: a scene running (fire, reload, switch, grenades, detonation, ADS). */
   locked?(): boolean;
 }
@@ -683,7 +685,7 @@ export interface ViewmodelRig extends GameSystem {
   /** A world point to the view-space point drawn on the same pixel (the inverse of the rig's `toWorld`). Call it late. */
   toView?(world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3;
   /** An execution poses one first-person leg itself (viewmodels/legs.ts `poseExecLeg`): view space, the sole's middle on `sole`. */
-  poseExecLeg?(side: 'L' | 'R', hip: THREE.Vector3, sole: THREE.Vector3, pole: THREE.Vector3, toe: THREE.Vector3, out?: { hip: THREE.Vector3; knee: THREE.Vector3; ankle: THREE.Vector3; sole: THREE.Vector3 }, soleUp?: THREE.Vector3): void;
+  poseExecLeg?(side: 'L' | 'R', hip: THREE.Vector3, sole: THREE.Vector3, pole: THREE.Vector3, toe: THREE.Vector3, out?: { hip: THREE.Vector3; knee: THREE.Vector3; ankle: THREE.Vector3; sole: THREE.Vector3 }, soleUp?: THREE.Vector3, squash?: number): void;
   /** Poses the first-person right leg as a knee strike landing its kneecap at `kneecapView` (view space); `drive` 0..1 is
    *  how far through the strike it is (viewmodels/legs.ts). */
   poseExecKnee?(kneecapView: THREE.Vector3, outKneecapView?: THREE.Vector3, drive?: number, straight?: boolean): void;

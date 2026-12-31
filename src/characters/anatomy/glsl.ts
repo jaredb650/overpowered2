@@ -14,6 +14,8 @@ import { Gore4 } from '../../core/gore4';
 import { Gore5 } from '../../core/gore5';
 import { Gore6 } from '../../core/gore6';
 import { Family } from '../../gore/damageFamily';
+import { Gore13 } from '../../core/gore13';
+import { FLESH_FIELD, FLESH_KIND } from './flesh/fieldGlsl';
 import { VOLUME_TEXELS } from './volumeShape';
 import { volumeVertex } from './volumeVertex';
 import { RESPONSE_FRAME, RESPONSE_VERTEX_BEGIN, RESPONSE_VERTEX_FIND } from './materialResponse';
@@ -276,6 +278,7 @@ float op2SlotEnds(float along, float front, float back) {
 float op2SkinBelow(float radius) {
   return max(0.07, radius * 0.6);
 }
+${Gore13.solid ? FLESH_KIND : ''}
 `;
 
 /**
@@ -379,6 +382,7 @@ export const WOUND_VERTEX_LOOP = /* glsl */ `
     float dist = op2Slot(transformed, t0, t1, axis, along, off, radius);
     float past = op2SlotEnds(along, OP2_SKIN_ABOVE, op2SkinBelow(t1.w));
     ${RESPONSE_VERTEX_FIND}
+    ${Gore13.solid ? '// The solid lip stands on the surface as it is (gore 13): nothing sinks under it.\n    if (op2IsFlesh(code, t1.w + float(code >> OP2_TEAR_SHIFT) * OP2_TEAR_STEP)) continue;' : ''}
     if (kind == OP2_CRATER || kind == OP2_DENT || kind == OP2_EXIT) {
       // Wider than the hole, so the surface is already falling away where the tear begins.
       float span = t1.w * ((code & OP2_CRANIAL) != 0 ? 1.44 : 1.7);
@@ -609,6 +613,8 @@ vec4 op2Opens(vec3 p, int region, float flesh, out float under) {
     if (dot(d, d) > t0.w * t0.w) continue;
     vec4 t2 = op2Extra(base + 2);
     if ((int(t2.w) & region & 31) == 0) continue;
+    ${Gore13.solid ? `// Patches, bands and bores have solid edges (op2FleshEdge), and are cut there.
+    if ((int(t2.w) >> 5) <= ${OpenShape.bore}) continue;` : ''}
     vec4 t1 = op2Extra(base + 1);
     vec3 radial;
     float inside = op2OpenInside(p, t0, t1, t2, flesh, radial);
@@ -652,6 +658,7 @@ float op2OpenNear(vec3 p, float margin) {
 ${Gore6.history ? '  near = max(near, op2PastNear(p, margin));' : ''}
   return near;
 }
+${Gore13.solid ? FLESH_FIELD : ''}
 // Whether plate (metal in the skin: a Trooper's goggles and respirator) at p holds out against fire's opening, 1, or
 // burns away with the face, 0 (stage 3a): above the neck, on a body with the skull face, the face's gear goes with the
 // balaclava so the skull shows; everywhere else, and on the mask face, plate stays, sooted.
@@ -738,6 +745,7 @@ vec3 op2SkinPinch(vec3 p, int region, float plate, float far) {
       }
       continue;
     }
+    ${Gore13.solid ? 'if (far < 0.5) continue;' : ''}
     vec3 radial;
     float inside = op2OpenInside(p, t0, t1, t2, 0.0, radial);
     float rl = length(radial);

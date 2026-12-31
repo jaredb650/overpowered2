@@ -685,6 +685,12 @@ highest, brightest, loudest of seven takes. Mono 24 kHz 32 kbit/s. Four lines th
 | `el4` | 113 | 1.14 | 135 Hz | 3.0 |
 | All | 488 | 5.44 MiB | | |
 
+**Off his feet** (2026-12-27): 20 lines, five a voice and none shared (`ch.elite.grabbed.<voice>.1..5`), said as the player hoists him in the body slam and cut off
+half way through the last word by the slam. `tools/voice/elite-grabbed.py` makes them: each clip is padded so the middle of that word is
+2.3 s in (`GRABBED_CUT`, `executions/voice.ts`), and the scene starts it that long before the blow. The leader, the heavy and the
+Advisor are told only what is happening to them, not their usual manner, which talked them out of struggling. Heard by Astra
+(`tools/ear/ear.sh`): words right on all 20.
+
 **The specialists' calls** (same day, `docs/notes/elite-specialists.md`): 30 more lines in `el1`, `el2` and `el3`, 13 keys,
 0.37 MiB, made the same way (30 of 30 passed after one line was reworded). Nobody has listened to these either.
 

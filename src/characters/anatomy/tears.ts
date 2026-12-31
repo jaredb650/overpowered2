@@ -38,6 +38,8 @@ import { organVolumes } from './organVolume';
 import type { OrganSpan } from './sliceOrgans';
 import type { OrganInjury } from './organId';
 import { Gore11 } from '../../core/gore11';
+import { Gore13 } from '../../core/gore13';
+import { isFleshWound } from './flesh/field';
 import { cutOrgan, LINED_ORGAN, reachesOrgans } from './organCut';
 import { MAX_WOUNDS, TEAR_SHIFT, TEAR_STEP, WOUND_TEXELS, WoundRegion } from './wounds';
 
@@ -704,7 +706,7 @@ class TearBuilder {
    * moves with its original weights, cut-aware grid and local vessels. */
   organs(g: THREE.BufferGeometry, cells: readonly DamageCell[], data: Float32Array, first: number,
       hidden?: Uint8Array, tracks?: OrganTracks): void {
-    if (!tracks && (!this.used || !cells.some(reachesOrgans))) return;
+    if (!tracks && ((!this.used && !Gore13.solid) || !cells.some(reachesOrgans))) return;
     if (tracks && !hidden?.[B.chest]) {
       const start = this.count, first = this.used;
       this.ribs = fitRibs(g, tracks, (p, marrow) => {
@@ -929,6 +931,8 @@ export function tearGeometry(g: THREE.BufferGeometry, d: Float32Array, first: nu
     if (!stage) continue;
     const centre = new V().fromArray(d, o), outward = new V().fromArray(d, o + 8).normalize().negate();
     const radius = d[o + 7]! + stage * TEAR_STEP;
+    // Its edges are solid now (anatomy/flesh).
+    if (Gore13.solid && isFleshWound(code, radius)) continue;
     const region = (code >> 3) & 31;
     const cell = cells?.find(c => c.slot === i && c.surface && c.tear > 0);
     const adjacent = mouths.find(m => m.region === region && m.outward.dot(outward) > 0.75
