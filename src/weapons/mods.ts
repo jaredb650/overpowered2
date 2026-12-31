@@ -1031,7 +1031,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   mattockLight: light('mattock'), mattockLam: laserSight('mattock'),
   // The AUGER's (docs/proposals/auger.md section 3; the numbers are weapons/auger.ts). One sight, one fore-end, one kind of
   // round, one loader.
-  augerScope: { id: 'augerScope', weapon: 'auger', name: 'Telescopic sight', slot: 'sight', patch: { ads: { zoom: 0.69, time: 0.34 } } },
+  augerScope: { id: 'augerScope', weapon: 'auger', name: 'Telescopic sight', slot: 'sight', patch: { ads: undefined, scope: true, scopeFov: 2 * Math.atan(1 / 6) * 180 / Math.PI } },
   // Stand still 0.25 s and the legs come down: 0.5 s between shots, half the kick and shake, no shove (Weapons.ts `updateBrace`).
   augerBipod: { id: 'augerBipod', weapon: 'auger', name: 'Bipod spades', slot: 'forend', patch: { brace: AUGER_BRACE } },
   augerTungsten: {

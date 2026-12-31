@@ -3143,7 +3143,7 @@ export class Weapons implements WeaponSystem, Guard {
   private flashAtMuzzle(def: WeaponDef, at: THREE.Vector3, left: boolean, barrel: number, kind = def.muzzle): void {
     const { fx, render, viewmodel } = this.ctx;
     const dir = this.flashDir.set(0, 0, -1).applyQuaternion(render.camera.quaternion);
-    fx.muzzleFlash(this.flashPoint(at), dir, kind, { pattern: def.muzzlePattern, source: viewmodel, left, barrel, sight: this.scopeShown && def.id === 'sabot' });
+    fx.muzzleFlash(this.flashPoint(at), dir, kind, { pattern: def.muzzlePattern, source: viewmodel, left, barrel, sight: this.scopeShown && (def.id === 'sabot' || def.id === 'auger') });
   }
 
   /** The shared frame-of-the-shot beats: flash, light, sound, recoil, shake, brass, event. */

@@ -1279,7 +1279,7 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   // The AUGER's (docs/proposals/auger.md section 3). Every lock lands by wave 6 in Endless Humans (`lockWave`), the gun's at 4.
   augerScope: {
     price: 700, wave: 8,
-    lore: 'The original telescope, on its original bracket, slightly to the left of where you would like it. Four times closer to a decision you have already made.',
+    lore: 'A tank gunner\'s telescope, moved to the middle of the rifle after eighty years of complaints. Six times closer to a decision you have already made. The dial reports how far away it was.',
   },
   augerBipod: {
     price: 900, wave: 9,

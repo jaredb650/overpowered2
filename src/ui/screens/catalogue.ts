@@ -494,6 +494,7 @@ export function describeModEffect(mod: ModId, before: WeaponDef, after: WeaponDe
 
 const SPECIAL_EFFECT: Readonly<Record<string, string>> = {
   sabotHolo: 'Swaps the scope for a holographic ring you aim down the gun with. Quick, close, both eyes open.',
+  augerScope: '6x scope with a range dial that turns to whatever you point at, and your rounds in the glass.',
   sabotLong: '12x scope that names what you aim at, its health, and how many darts it will take.',
   sabotReader: 'Scope that shows men through walls. Amber: a dart gets to him. Blue: too much wall.',
   sabotPyro: 'Sets everyone the dart goes through on fire, and the far side of the wall too. 50% more against vehicles.',

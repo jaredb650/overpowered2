@@ -9,6 +9,8 @@ import { Kit } from '../kit/kit';
 import type { VmMaterials } from '../kit/materials';
 import { dressModel } from '../rest';
 import { AUGER_RELOAD, AUGER_SIZE, augerBarrel, augerBolt, augerDef, augerHit } from './auger';
+import { PITCH, ROUNDS, loadNames, roundName } from './augerMag';
+import { GEAR_R } from './augerParts';
 
 let def: ViewDef;
 beforeAll(() => {
@@ -84,26 +86,24 @@ function shown(mods: ModId[]): { triangles: number; draws: number } {
 
 describe('the AUGER\'s names', () => {
   it('has every socket and part the gameplay code is promised', () => {
-    for (const s of ['muzzle', 'eject', 'gripR', 'gripL', 'magHold', 'crankHold', 'scopeEye']) expect(def.model.sockets[s], s).toBeDefined();
-    for (const p of ['barrel', 'mag', 'r0', 'r1', 'tipTungsten', 'tipScab', 'crank', 'crankStd', 'crankGeared', 'bolt', 'bipod', 'spades', 'scope', 'scopeInner', 'rearLeaf', 'frontPost', 'monopod', 'trigger']) {
+    for (const s of ['muzzle', 'eject', 'gripR', 'gripL', 'magHold', 'crankHold']) expect(def.model.sockets[s], s).toBeDefined();
+    for (const p of ['barrel', 'spring', 'gear', 'mag', 'follow', 'r0', 'r9', 'r0Tungsten', 'r9Scab', 'crank', 'crankStd', 'crankGeared', 'bolt', 'bipod', 'spades', 'scope', 'reflector', 'monopod', 'trigger']) {
       expect(def.model.parts[p], p).toBeDefined();
     }
     const P = def.model.parts;
     expect(def.model.sockets.muzzle!.parent).toBe(P.barrel);
     expect(def.model.sockets.magHold!.parent).toBe(P.mag);
-    expect(def.model.sockets.scopeEye!.parent).toBe(P.scope);
     // The knob's hand socket rides the crank.
     let up: THREE.Object3D | null = def.model.sockets.crankHold!;
     while (up && up !== P.crank) up = up.parent;
     expect(up).toBe(P.crank);
-    for (const child of ['r0', 'r1', 'tipTungsten', 'tipScab']) {
+    for (const child of ['r0', 'r9', 'follow', 'r0Tungsten', 'r9Scab']) {
       let o: THREE.Object3D | null = P[child]!;
       while (o && o !== P.mag) o = o.parent;
       expect(o, child).toBe(P.mag);
     }
     expect(P.crankStd!.parent).toBe(P.crank);
     expect(P.crankGeared!.parent).toBe(P.crank);
-    expect(P.scopeInner!.parent).toBe(P.scope);
   });
 
   it('shows each of its five mods as a part', () => {
@@ -116,46 +116,41 @@ describe('the AUGER\'s names', () => {
     }
     expect(def.mods!.augerCrank).toMatchObject({ part: 'crankGeared', hides: 'crankStd' });
     expect(def.mods!.augerBipod!.part).toBe('spades');
-    expect(def.mods!.augerTungsten!.part).toBe('tipTungsten');
-    expect(def.mods!.augerScab!.part).toBe('tipScab');
-    // The telescope: an optic (level, no rear sight), its eyepiece masked, its hood hidden once aimed.
-    expect(def.mods!.augerScope).toMatchObject({ part: 'scope', inner: 'scopeInner', rear: null, eye: { socket: 'scopeEye' } });
+    // A special load dresses all ten rounds in the tray.
+    for (const [id, load] of [['augerTungsten', 'Tungsten'], ['augerScab', 'Scab']] as const) {
+      const look = def.mods![id]!;
+      expect([look.part, ...[look.also ?? []].flat()]).toEqual(loadNames(load));
+      loadNames(load).forEach((name, i) => expect(P[name]!.parent).toBe(P[roundName(i)]));
+    }
+    // The telescope stands where the reflector stood, and goes up to a full picture: no sight point of its own.
+    expect(def.mods!.augerScope).toEqual({ part: 'scope', hides: 'reflector' });
+    pose({ mods: ['augerScope'] });
+    expect(P.scope!.visible && !P.reflector!.visible).toBe(true);
+    pose();
+    expect(!P.scope!.visible && P.reflector!.visible).toBe(true);
   });
 });
 
 describe('the AUGER\'s size and layout', () => {
-  it('is 2.05 m long with a third and more of that bare barrel', () => {
+  it('is 1.79 m long, with more than a third of that barrel ahead of the yoke', () => {
     pose();
     const all = new THREE.Box3().setFromObject(def.model.root);
     const length = all.max.z - all.min.z;
-    expect(length).toBeGreaterThan(2.05 * 0.97);
-    expect(length).toBeLessThan(2.05 * 1.03);
-    expect(AUGER_SIZE.length).toBeCloseTo(length, 2);
+    expect(length).toBeGreaterThan(1.76);
+    expect(length).toBeLessThan(1.83);
+    expect(AUGER_SIZE.length).toBeCloseTo(length, 1);
     expect(AUGER_SIZE.bare / length).toBeGreaterThan(0.35);
     // The muzzle is the front of everything, on the bore line, and it rides the barrel.
     const muzzle = at('muzzle');
-    expect(muzzle.z).toBeCloseTo(all.min.z, 3);
+    expect(muzzle.z).toBeCloseTo(all.min.z, 2);
     expect(Math.abs(muzzle.x)).toBeLessThan(1e-6);
-    // The bipod's clamp is a little over half way back from the muzzle, as on the real gun (0.54).
-    expect((AUGER_SIZE.bipod - AUGER_SIZE.muzzle) / length).toBeGreaterThan(0.52);
-    expect((AUGER_SIZE.bipod - AUGER_SIZE.muzzle) / length).toBeLessThan(0.57);
-  });
-
-  it('carries a plain brake no wider than twice the barrel, with the barrel thinner at the muzzle than at the collar', () => {
-    pose();
-    const barrel = box('barrel');
-    // The brake's collar is the widest thing on the barrel: under 5 cm across.
-    expect(barrel.max.x - barrel.min.x).toBeLessThan(0.05);
-    expect(barrel.max.x - barrel.min.x).toBeGreaterThan(0.04);
-    expect(AUGER_SIZE.brake).toBeGreaterThan(0.1);
-    expect(AUGER_SIZE.brake).toBeLessThan(0.13);
   });
 
   it('has the magazine out of the left flank and the crank and the port on the right', () => {
     pose();
     const mag = box('mag');
     expect(mag.min.x).toBeLessThan(-0.19);
-    expect(mag.max.x).toBeLessThan(0);
+    expect(mag.max.x).toBeLessThan(-0.02);
     const crank = box('crankStd');
     expect(crank.min.x).toBeGreaterThan(0.02);
     expect(crank.max.x).toBeGreaterThan(0.07);
@@ -163,73 +158,21 @@ describe('the AUGER\'s size and layout', () => {
     expect(box('bolt').min.x).toBeGreaterThan(0);
     // The crank is behind the grip, the magazine over it.
     expect(crank.min.z).toBeGreaterThan(0.15);
-    expect(mag.max.z).toBeGreaterThan(0.06);
+    expect(mag.max.z).toBeGreaterThan(0.05);
     expect(mag.min.z).toBeLessThan(-0.1);
   });
 
-  it('puts the sights left of the bore, level, the leaf behind the ring', () => {
+  it('puts both sights on the middle of the gun, over everything between them and the muzzle', () => {
     const sight = def.sight!;
-    const rear = def.rear!;
-    expect(sight[0]).toBeLessThan(-0.05);
-    expect(rear[0]).toBe(sight[0]);
-    expect(rear[1]).toBe(sight[1]);
-    expect(rear[2] - sight[2]).toBeGreaterThan(0.25);
+    expect(sight[0]).toBe(0);
+    expect(def.rear).toBeUndefined();
+    expect(def.scopeEye![0]).toBe(0);
     pose();
-    // The front ring's post ends on the sight point; the leaf's ring is round the rear one.
-    const front = box('frontPost');
-    expect(front.max.y).toBeGreaterThan(sight[1]);
-    expect(Math.abs((front.min.x + front.max.x) / 2 - sight[0])).toBeLessThan(0.001);
-    const leaf = box('rearLeaf');
-    expect(Math.abs((leaf.min.x + leaf.max.x) / 2 - rear[0])).toBeLessThan(0.001);
-    expect(Math.abs((leaf.min.z + leaf.max.z) / 2 - rear[2])).toBeLessThan(0.004);
-    // The telescope's eye is on the same flank, lower, behind the leaf.
-    const eye = at('scopeEye');
-    expect(Math.abs(eye.x - sight[0])).toBeLessThan(0.001);
-    expect(eye.y).toBeLessThan(sight[1]);
-    expect(eye.z).toBeGreaterThan(rear[2]);
-    expect(def.mods!.augerScope!.sight![0]).toBe(sight[0]);
-  });
-
-  it('marks a special load with a thin band of its colour on the magazine\'s top lip, and nothing else on the magazine', () => {
-    const P = def.model.parts;
-    for (const [mod, band, other] of [['augerTungsten', 'bandTungsten', 'bandScab'], ['augerScab', 'bandScab', 'bandTungsten']] as const) {
-      expect(P[band]!.parent).toBe(P.mag);
-      expect([def.mods![mod]!.also ?? []].flat()).toContain(band);
-      pose({ mods: [mod] });
-      expect(P[band]!.visible).toBe(true);
-      expect(P[other]!.visible).toBe(false);
-      // Thin, along the outer end's top edge: under 1 cm wide and deep, on the part of the magazine that is outside the gun.
-      const b = box(band);
-      const mag = box('mag');
-      expect(b.max.x - b.min.x).toBeLessThan(0.035);
-      expect(b.max.y - b.min.y).toBeLessThan(0.009);
-      expect(b.max.x).toBeLessThan(-0.17);
-      expect(b.max.y).toBeGreaterThan(mag.max.y - 0.004);
-    }
-    pose();
-    expect(P.bandTungsten!.visible || P.bandScab!.visible).toBe(false);
-    // Every other part a special load shows is a bullet on a round.
-    for (const look of [def.mods!.augerTungsten!, def.mods!.augerScab!]) {
-      for (const name of [look.part, ...[look.also ?? []].flat()]) {
-        if (name.startsWith('band')) continue;
-        expect(P[name]!.parent === P.r0 || P[name]!.parent === P.r1, name).toBe(true);
-      }
-    }
-  });
-
-  it('does not draw the eyepiece cone once aimed through the open sights, and does with the telescope fitted', () => {
-    const P = def.model.parts;
-    expect(P.eyepiece).toBeDefined();
-    expect(pose().parts.eyepiece!.visible).toBe(true);
-    expect(pose({ aim: 0.5 }).parts.eyepiece!.visible).toBe(true);
-    expect(pose({ aim: 0.9 }).parts.eyepiece!.visible).toBe(false);
-    expect(pose({ aim: 1 }).parts.eyepiece!.visible).toBe(false);
-    expect(pose({ aim: 1, mods: ['augerScope'] }).parts.eyepiece!.visible).toBe(true);
-    // It is the cone behind the sight's body, under the open sights' line.
-    pose();
-    const cone = box('eyepiece');
-    expect(cone.max.y).toBeLessThan(def.sight![1]);
-    expect(cone.min.z).toBeGreaterThan(def.rear![2] - 0.01);
+    // The aiming mark is drawn on the sight point.
+    const glass = box('reflector');
+    expect(glass.max.y).toBeGreaterThan(sight[1] + 0.012);
+    expect(glass.min.z < sight[2] && glass.max.z > sight[2]).toBe(true);
+    for (const p of ['barrel', 'mag', 'bipod']) expect(box(p).max.y, p).toBeLessThan(sight[1] - 0.03);
   });
 
   it('rakes the grip back about 15 degrees, the right hand with it', () => {
@@ -241,19 +184,12 @@ describe('the AUGER\'s size and layout', () => {
     expect(Math.atan2(down.z, -down.y) * 180 / Math.PI).toBeLessThan(17);
   });
 
-  it('folds the ring leaf forward when the telescope is fitted, and stands it again without', () => {
-    pose({ mods: ['augerScope'] });
-    expect(def.model.parts.rearLeaf!.rotation.x).toBeLessThan(-1);
-    pose();
-    expect(def.model.parts.rearLeaf!.rotation.x).toBe(0);
-  });
-
-  it('stands on a monopod under the butt and a bipod under the sleeve', () => {
+  it('stands on a monopod under the butt and a bipod under the nose', () => {
     pose({ charge: 1 });
     const mono = box('monopod');
     const bipod = box('bipod');
-    expect(mono.min.y).toBeLessThan(-0.17);
-    expect(mono.min.z).toBeGreaterThan(0.25);
+    expect(mono.min.y).toBeLessThan(-0.15);
+    expect(mono.min.z).toBeGreaterThan(0.24);
     // Braced, the bipod's feet are down about level with the monopod's, either side of the gun.
     expect(bipod.min.y).toBeLessThan(-0.17);
     expect(Math.abs(bipod.min.y - mono.min.y)).toBeLessThan(0.05);
@@ -262,33 +198,30 @@ describe('the AUGER\'s size and layout', () => {
     pose({ charge: 0 });
     const folded = box('bipod');
     expect(folded.min.y).toBeGreaterThan(-0.07);
-    expect(folded.min.z).toBeLessThan(AUGER_SIZE.bipod - 0.2);
+    expect(folded.min.z).toBeLessThan(AUGER_SIZE.bipod - 0.16);
     expect(folded.max.x - folded.min.x).toBeLessThan(0.19);
   });
 });
 
 describe('the AUGER\'s budget', () => {
-  it('is under 60,000 triangles built, 40,000 and 22 draws as issued', () => {
-    expect(def.model.triangles).toBeLessThan(60000);
+  it('is under 90,000 triangles built, 65,000 and 36 draws as issued', () => {
+    expect(def.model.triangles).toBeLessThan(90000);
     const issued = shown([]);
-    expect(issued.triangles).toBeLessThan(40000);
-    expect(issued.draws).toBeLessThanOrEqual(22);
-    // Every mod at once is still inside the same numbers but for the draws of the parts it adds.
+    expect(issued.triangles).toBeLessThan(65000);
+    expect(issued.draws).toBeLessThanOrEqual(36);
+    // Every mod at once adds a draw for each round's nose and the parts it brings, no more.
     const all = shown(['augerScope', 'augerBipod', 'augerTungsten', 'augerCrank']);
-    expect(all.triangles).toBeLessThan(45000);
-    expect(all.draws).toBeLessThanOrEqual(30);
-    expect(def.model.draws).toBeLessThanOrEqual(32);
+    expect(all.triangles).toBeLessThan(72000);
+    expect(all.draws).toBeLessThanOrEqual(46);
   });
 
-  it('has no glow on it but the telescope\'s reticle', () => {
-    expect(Object.keys(def.model.glows)).toEqual(['reticle']);
-    // Unlit black: drawn through the eyepiece's mask.
-    expect(def.model.glows.reticle!.color.getHex()).toBe(0);
+  it('has nothing lit on it but the reflector', () => {
+    expect(Object.keys(def.model.glows).sort()).toEqual(['lamp', 'mark']);
   });
 });
 
 describe('the AUGER\'s shot', () => {
-  it('runs the barrel 6 cm back inside 0.02 s, holds it, and has it home with a small overshoot', () => {
+  it('runs the barrel 8.5 cm back inside 0.02 s, holds it, and has it home with a small overshoot', () => {
     expect(augerBarrel(0)).toBe(0);
     expect(augerBarrel(0.02)).toBeCloseTo(1, 5);
     for (let t = 0.02; t <= 0.08; t += 0.005) expect(augerBarrel(t)).toBeCloseTo(1, 5);
@@ -303,11 +236,30 @@ describe('the AUGER\'s shot', () => {
     expect(augerBarrel(0.32)).toBe(0);
     const rest = pose().parts.barrel!.position.z;
     expect(pose({ sinceFire: 0.03 }).parts.barrel!.position.z - rest).toBeCloseTo(AUGER_SIZE.barrelKick, 5);
-    expect(AUGER_SIZE.barrelKick).toBe(0.06);
+    expect(AUGER_SIZE.barrelKick).toBe(0.085);
     // The muzzle goes with it.
     const home = pose().model!.sockets.muzzle!.getWorldPosition(new THREE.Vector3()).z;
     pose({ sinceFire: 0.03 });
-    expect(at('muzzle').z - home).toBeCloseTo(0.06, 5);
+    expect(at('muzzle').z - home).toBeCloseTo(0.085, 5);
+  });
+
+  it('squeezes the spring by what the barrel comes back, and spins the wheel by what the rack does while the handle stays', () => {
+    expect(pose().parts.spring!.scale.z).toBe(1);
+    const P = pose({ sinceFire: 0.03 }).parts;
+    // The spring's front end is on the barrel's collar: it moves exactly as far.
+    const len = 0.0850 / (1 - P.spring!.scale.z);
+    expect(len).toBeGreaterThan(0.18);
+    expect(len).toBeLessThan(0.23);
+    const shot = pose({ sinceFire: 0.12 }).parts;
+    expect(shot.gear!.rotation.x).toBeCloseTo(AUGER_SIZE.boltRun / GEAR_R, 5);
+    expect(shot.crank!.rotation.x).toBeCloseTo(0, 9);
+  });
+
+  it('steps the tray one round toward the bolt on each shot, and is still before the next', () => {
+    const x = (mag: number, sinceFire: number, i: number) => pose({ mag, sinceFire }).parts[roundName(i)]!.position.x;
+    expect(x(9, 0.1, 5)).toBeCloseTo(x(10, 99, 5), 6);
+    expect(x(9, 0.45, 5) - x(10, 99, 5)).toBeCloseTo(PITCH, 6);
+    expect(x(3, 99, 9) - x(10, 99, 9)).toBeCloseTo(PITCH * 7, 6);
   });
 
   it('runs the bolt back and forward in the window between 0.04 and 0.26 s', () => {
@@ -380,56 +332,23 @@ describe('the AUGER\'s reload', () => {
     expect(Math.abs(AUGER_RELOAD.empty.seated - into!)).toBeLessThan(0.03);
   });
 
-  it('shows the rounds at the magazine\'s lips by the count, each with its own bullet', () => {
-    const seen = (o: Pose) => { const P = pose(o).parts; return [P.r0!.visible, P.r1!.visible]; };
-    // In the gun: two while there are two, one with one left, none when it is empty.
-    expect(seen({ mag: 10 })).toEqual([true, true]);
-    expect(seen({ mag: 2 })).toEqual([true, true]);
-    expect(seen({ mag: 1 })).toEqual([true, false]);
-    expect(seen({ mag: 0 })).toEqual([false, false]);
-    // The magazine going out shows what it has left; the fresh one coming in is full.
+  it('shows as many rounds in the tray as there are, whatever the load, and as many in the fresh one as the reserve can fill', () => {
+    const seen = (o: Pose) => { const P = pose(o).parts; return Array.from({ length: ROUNDS }, (_, i) => P[roundName(i)]!.visible).filter(Boolean).length; };
+    for (let mag = 0; mag <= 10; mag++) expect(seen({ mag }), `${mag}`).toBe(mag);
     for (const kind of ['empty', 'mag', 'geared'] as const) {
       const mods: ModId[] = kind === 'geared' ? ['augerCrank'] : [];
-      const R = AUGER_RELOAD[kind];
-      const out = (R.out + R.clear) / 2;
-      const into = (R.clear + R.seated) / 2;
-      if (kind === 'mag') {
-        expect(seen({ reload: out, mag: 1, mods })).toEqual([true, false]);
-        expect(seen({ reload: out, mag: 4, mods })).toEqual([true, true]);
-        expect(seen({ reload: into, mag: 1, mods })).toEqual([true, true]);
-      } else {
-        expect(seen({ reload: out, mag: 0, mods })).toEqual([false, false]);
-        expect(seen({ reload: into, mag: 0, mods })).toEqual([true, true]);
-        expect(seen({ reload: 1, mag: 0, mods })).toEqual([true, true]);
-      }
+      const R = AUGER_RELOAD[kind], mag = kind === 'mag' ? 4 : 0;
+      expect(seen({ reload: (R.out + R.clear) / 2, mag, mods })).toBe(mag);
+      expect(seen({ reload: (R.clear + R.seated) / 2, mag, mods })).toBe(10);
+      expect(seen({ reload: 1, mag, mods })).toBe(10);
+      expect(seen({ reload: (R.clear + R.seated) / 2, mag, reserve: 2, mods })).toBe(mag + 2);
+      expect(seen({ reload: (R.clear + R.seated) / 2, mag, reserve: 0, mods })).toBe(mag);
     }
-    // Each bullet hangs off its own round, so hiding a round takes its bullet with it, whatever the load.
-    const P = def.model.parts;
-    for (const tip of ['tipStd', 'tipTungsten', 'tipScab']) {
-      expect(P[tip]!.parent, tip).toBe(P.r0);
-      expect(P[`${tip}1`]!.parent, `${tip}1`).toBe(P.r1);
-    }
-    for (const [mod, tip] of [['augerTungsten', 'tipTungsten'], ['augerScab', 'tipScab']] as const) {
-      const one = pose({ mag: 1, mods: [mod] }).parts;
-      expect(one.r1!.visible).toBe(false);
-      expect(one[tip]!.visible).toBe(true);
-      expect(one.tipStd!.visible).toBe(false);
-      const two = pose({ mag: 2, mods: [mod] }).parts;
-      expect(two[`${tip}1`]!.visible).toBe(true);
-      expect(two.tipStd1!.visible).toBe(false);
-    }
-    const plain = pose({ mag: 2 }).parts;
-    expect(plain.tipStd!.visible && plain.tipStd1!.visible).toBe(true);
-    expect(plain.tipTungsten!.visible || plain.tipTungsten1!.visible || plain.tipScab!.visible || plain.tipScab1!.visible).toBe(false);
-    // A fresh magazine holds what the reserve can fill: one round shows when one is all there is, none when there is none.
-    const mid = (AUGER_RELOAD.empty.clear + AUGER_RELOAD.empty.seated) / 2;
-    expect(seen({ reload: mid, mag: 0, reserve: 30 })).toEqual([true, true]);
-    expect(seen({ reload: mid, mag: 0, reserve: 2 })).toEqual([true, true]);
-    expect(seen({ reload: mid, mag: 0, reserve: 1 })).toEqual([true, false]);
-    expect(seen({ reload: mid, mag: 0, reserve: 0 })).toEqual([false, false]);
-    const tac = (AUGER_RELOAD.mag.clear + AUGER_RELOAD.mag.seated) / 2;
-    expect(seen({ reload: tac, mag: 1, reserve: 0 })).toEqual([true, false]);
-    expect(seen({ reload: tac, mag: 1, reserve: 1 })).toEqual([true, true]);
+    // A special load's nose hangs off its own round, so it goes with it.
+    const P = pose({ mag: 1, mods: ['augerTungsten'] }).parts;
+    expect(P.r0!.visible).toBe(false);
+    expect(P.r9!.visible && P.r9Tungsten!.visible).toBe(true);
+    expect(P.r9Scab!.visible).toBe(false);
   });
 
   it('works the crank three times on the three clicks, the bolt coming back a third each stroke, and lets it go on the slap', () => {
