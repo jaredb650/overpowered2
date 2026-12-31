@@ -1104,7 +1104,7 @@ const gunShots: SoundDef[] = [
     ...MIX.gunHeavy, send: 0.34, duck: [0.2, 0.32], volume: 0.52 / 0.2636, id: 'sabot_shot', kind: 'sample', loop: false, fallback: 'sabot_fire',
     files: [1, 2, 3].map(i => `guns/sabot_shot_${i}.mp3`),
   },
-  shot('sabot_quiet', 'guns/sabot_quiet.mp3', 'gun', 0.34, 0.1794, { send: 0.1 }),
+  shot('sabot_quiet', 'guns/sabot_quiet.mp3', 'gun', 0.34, 0.1235, { send: 0.1 }),
   shot('sabot_coil', 'guns/sabot_coil.mp3', 'gun', 0.5, 0.2448, { send: 0.14 }),
   shot('sabot_gate_open', 'guns/sabot_gate_open.mp3', 'foley', 0.12, 0.1622),
   shot('sabot_clip_out', 'guns/sabot_clip_out.mp3', 'foley', 0.12, 0.1533),
