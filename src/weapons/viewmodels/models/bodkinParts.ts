@@ -1,11 +1,11 @@
 /**
- * What the Bodkin's model files share: its axes and stations, its finishes, and the shell's own shape, so every panel, stripe and
- * slit can be laid on the curve of it. The gun is models/bodkin.ts; its body models/bodkinBody.ts, its rib, scope and 20 mm launcher
+ * What the Bodkin's model files share: its axes and stations, its finishes, and the shell's own shape, so every panel, rib and slot
+ * can be laid on the curve of it. The gun is models/bodkin.ts; its body models/bodkinBody.ts, its rib, scope and 20 mm launcher
  * models/bodkinTop.ts, its magazines models/bodkinMag.ts. Metres, origin near the top of the pistol grip, -Z forward.
  *
- * Ours, not a copy (owner, 2026-12-28: "we want it ours ... futuristic ... the white and blue aesthetic"). What it takes from the
- * bullpup dart rifle of 1987 is the flow: one smooth shell, a guard that sweeps out of the fore-end down to the foot of the grip, a
- * tall rib with two long windows, a long scope on that.
+ * Ours, not a copy (owner, 2026-12-28). What it takes from the bullpup dart rifle of 1987 is the flow: one shell, a guard that sweeps
+ * out of the fore-end down to the foot of the grip, a tall rib with long windows, a long scope on that. Its finish is a tool's, not a
+ * toy's (owner, 2026-12-30: the white and blue "looks like a cartoon gun ... grittier"): dull coats, worn steel, no stripes.
  */
 import { F } from '../kit/finishes';
 import { Kind, type Finish, type Mesher, type V3 } from '../kit/mesher';
@@ -15,32 +15,41 @@ import { along, rounded, steps } from './shearParts';
 export const BORE = 0.042;
 export const MUZZLE = -0.494;
 /** The 20 mm barrel runs through the rib, seen in its windows. */
-export const OICW_BORE = 0.079;
-export const OICW_MUZZLE = -0.502;
+export const OICW_BORE = 0.0795;
+export const OICW_MUZZLE = -0.506;
 /** The rib's top, where an optic clamps, and the scope's axis over it. */
-export const RIB_DECK = 0.0935;
-export const RIB_AXIS = 0.1150;
+export const RIB_DECK = 0.0960;
+export const RIB_AXIS = 0.1175;
 /** The magazine's mouth, under the stock. */
 export const MAG_Z = 0.195;
 export const MAG_MOUTH_Y = -0.0405;
-/** The window the rising chamber is seen in. */
-export const BREECH = { z0: 0.098, z1: 0.144, y0: 0.0315, y1: 0.0525 } as const;
+/** The window the darts are seen climbing to the barrel in: the one the player always sees. Its sill hides the next one coming. */
+export const BREECH = { z0: 0.098, z1: 0.144, y0: 0.0075, y1: 0.0525 } as const;
+export const SILL = 0.0110;
+/** The darts in it: how many, the top one's middle, and the step between them. */
+export const RISER = { darts: 4, top: 0.0462, step: 0.0104 } as const;
+/** The cut-out in the stock's left flank, the player's side: the darts are seen climbing through it. */
+export const FEED = { z0: 0.1660, z1: 0.2240, y0: -0.0010, y1: 0.0480 } as const;
 
-/** The shell: a satin white with a breath of blue in it. No paint chips anywhere on this gun. */
-export const WHITE: Finish = { color: 0xccd3dc, rough: 0.46, metal: 0.03, wear: 0 };
-export const WHITE_DEEP: Finish = { ...WHITE, color: 0x9fabbb, rough: 0.52 };
-/** Cobalt anodized aluminium: the rib, the collars, the inlays. */
-export const BLUE: Finish = { color: 0x1c55b8, rough: 0.34, metal: 0.5, wear: 0 };
-export const BLUE_DEEP: Finish = { color: 0x143a80, rough: 0.42, metal: 0.45, wear: 0 };
-/** Everything a hand or a shoulder touches, and the works. */
-export const GRAPHITE: Finish = { color: 0x23272e, rough: 0.5, metal: 0.25, wear: 0 };
-export const GRIPPY: Finish = { color: 0x24282f, rough: 0.82, metal: 0.02, wear: 0, kind: Kind.stipple };
-export const GUNMETAL: Finish = { color: 0x343a44, rough: 0.34, metal: 0.88, wear: 0, kind: Kind.brushed };
-export const BARREL: Finish = { color: 0x2a2f37, rough: 0.32, metal: 0.9, wear: 0, heat: 1, kind: Kind.brushed };
-export const STEEL_RAW: Finish = { color: 0xa3abb6, rough: 0.28, metal: 0.95, wear: 0, kind: Kind.brushed };
-/** The one warm colour, small: the follower that climbs as the magazine empties, and the band on a 20 mm round. */
-export const AMBER: Finish = { color: 0xe0661c, rough: 0.44, metal: 0.04, wear: 0 };
-export const TUNGSTEN: Finish = { color: 0x3a3f49, rough: 0.24, metal: 0.96, wear: 0, kind: Kind.brushed };
+/** The shell: a dull grey-green coat, rubbed along its edges. */
+export const SHELL_COAT: Finish = { color: 0x666a63, rough: 0.60, metal: 0.12, wear: 0.75, kind: Kind.worn };
+/** The same, a shade down: raised panels and the grip. */
+export const SHELL_DARK: Finish = { ...SHELL_COAT, color: 0x454943 };
+/** Black oxide steel and hard-anodized aluminium: receiver plates, the rib, the scope. */
+export const OXIDE: Finish = { color: 0x2b2d30, rough: 0.46, metal: 0.55, wear: 1, kind: Kind.worn };
+export const OXIDE_DEEP: Finish = { ...OXIDE, color: 0x1f2123 };
+/** Everything a hand or a shoulder touches. */
+export const POLYMER: Finish = { color: 0x222426, rough: 0.66, metal: 0.03, wear: 0.35, kind: Kind.worn };
+export const GRIPPY: Finish = { color: 0x232527, rough: 0.86, metal: 0.02, wear: 0, kind: Kind.stipple };
+export const GUNMETAL: Finish = { color: 0x3b3e43, rough: 0.38, metal: 0.88, wear: 0, kind: Kind.brushed };
+export const BARREL: Finish = { color: 0x2b2d31, rough: 0.36, metal: 0.9, wear: 0, heat: 1, kind: Kind.brushed };
+export const STEEL_RAW: Finish = { color: 0x8f949a, rough: 0.34, metal: 0.95, wear: 0, kind: Kind.brushed };
+/** The one warm paint, small and dull: the follower that climbs as a magazine empties. */
+export const RUST: Finish = { color: 0x9a4a1c, rough: 0.62, metal: 0.04, wear: 0 };
+/** The dart's telescoped plastic case. */
+export const CASE: Finish = { color: 0xb3ab94, rough: 0.5, metal: 0.02, wear: 0 };
+export const BRASS: Finish = { color: 0x7c6438, rough: 0.40, metal: 0.92, wear: 0, kind: Kind.brushed };
+export const TUNGSTEN: Finish = { color: 0x3a3f49, rough: 0.28, metal: 0.96, wear: 0, kind: Kind.brushed };
 export const BLACK = F.black;
 
 /** The shell, muzzle to butt: z, crown, belly, half width at the waist. Slim and long in front, drawn down round the magazine. */
@@ -60,15 +69,40 @@ export const belly = (z: number): number => along(SHELL, z, 2);
 function section(z: number, grow = 0): V2[] {
   const w = along(SHELL, z, 3) + grow, top = crown(z) + grow, low = belly(z) - grow;
   const waist = top - Math.min(0.0245, (top - low) * 0.45);
-  return rounded([[w * 0.5, low, 0.007], [w * 0.87, low + 0.0095, 0.011], [w, waist, 0.016], [w * 0.9, top - 0.0088, 0.009], [w * 0.46, top, 0.007]]);
+  return rounded([[w * 0.5, low, 0.004], [w * 0.87, low + 0.0095, 0.005], [w, waist, 0.007], [w * 0.9, top - 0.0088, 0.0045], [w * 0.46, top, 0.004]]);
+}
+
+/** Every corner of the cut is four points, ten corners round. The ones that stand out are where the coat is rubbed thin. */
+export const shellEdge = (point: number): number => ([0, 0.7, 0, 1, 0.6, 0.6, 1, 0, 0.7, 0][Math.floor(point / 4)] ?? 0) * (point % 4 === 1 || point % 4 === 2 ? 1 : 0.35);
+
+/** The ring with the feed window in its left flank: `open`, cut right through to the far side of the magazine. Same points either way. */
+export function notchedRing(z: number, open: boolean): V3[] {
+  const s = section(z);
+  const { y0, y1 } = FEED;
+  const n = s.length / 2;
+  // The same points on every ring, whichever side of the window they are at its middle.
+  const mid = section((FEED.z0 + FEED.z1) / 2).slice(n);
+  const left = s.slice(n);
+  const top = left.filter((_, i) => mid[i]![1] > y1), low = left.filter((_, i) => mid[i]![1] < y0);
+  if (open) {
+    return [
+      ...s.slice(0, n), ...top.map(([x, y]): V2 => [x, Math.max(y, y1)]), [-flank(z, y1), y1], [0.0130, y1], [0.0130, y0], [-flank(z, y0), y0],
+      ...low.map(([x, y]): V2 => [x, Math.min(y, y0)]),
+    ].map((p): V3 => [p[0]!, p[1]!, z]);
+  }
+  // Shut, the window's four corners lie spread along the flank between its neighbours.
+  const a = top[top.length - 1]!, b = low[0]!;
+  const between = [0.2, 0.4, 0.6, 0.8].map((t): V2 => { const y = a[1] + (b[1] - a[1]) * t; return [-flank(z, y), y]; });
+  const shut = [...s.slice(0, n), ...top, ...between, ...low];
+  return shut.map(([x, y]): V3 => [x, y, z + (y - 0.0540) * rakeAt(z)]);
 }
 
 /** The shell's ring at `z`. Behind the magazine the cuts lean, so the butt is raked: heel back, toe in. */
 export function shellRing(z: number, grow = 0, at = z): V3[] {
-  const rake = RAKE * Math.min(1, Math.max(0, (z - 0.232) / (SHELL_BACK - 0.232)));
-  return section(z, grow).map(([x, y]): V3 => [x, y, at + (y - 0.0540) * rake]);
+  return section(z, grow).map(([x, y]): V3 => [x, y, at + (y - 0.0540) * rakeAt(z)]);
 }
 const RAKE = 0.16;
+const rakeAt = (z: number): number => RAKE * Math.min(1, Math.max(0, (z - 0.232) / (SHELL_BACK - 0.232)));
 
 /** How far out the right flank is at (z, y). */
 export function flank(z: number, y: number): number {
@@ -89,11 +123,12 @@ export function inlay(m: Mesher, fl: V2, fh: V2, bl: V2, bh: V2, proud = 0.0008,
   const mix = (a: V2, b: V2, t: number): V2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   const len = Math.max(Math.hypot(bl[0] - fl[0], bl[1] - fl[1]), Math.hypot(bh[0] - fh[0], bh[1] - fh[1]));
   const tall = Math.max(Math.hypot(fh[0] - fl[0], fh[1] - fl[1]), Math.hypot(bh[0] - bl[0], bh[1] - bl[1]));
-  const nv = along_ || Math.max(1, Math.round(len / 0.014));
-  const nu = Math.max(1, Math.round(tall / 0.006));
+  const nv = along_ || Math.max(1, Math.round(len / 0.020));
+  const nu = Math.max(1, Math.round(tall / 0.009));
   const eu = Math.min(0.3, 0.0007 / tall), ev = Math.min(0.3, 0.0007 / len);
-  const us = [0, eu, ...steps(eu, 1 - eu, nu).slice(1, -1), 1 - eu, 1];
-  const vs = [0, ev, ...steps(ev, 1 - ev, nv).slice(1, -1), 1 - ev, 1];
+  // Flat, then a soft edge; a second line just inside it keeps the rub on the coat a hair wide.
+  const line = (e: number, k: number): number[] => (e < 0.09 ? [0, e, e * 2.6, ...steps(e * 2.6, 1 - e * 2.6, k).slice(1, -1), 1 - e * 2.6, 1 - e, 1] : [0, e, ...steps(e, 1 - e, k).slice(1, -1), 1 - e, 1]);
+  const us = line(eu, nu), vs = line(ev, nv);
   const rings = vs.map((v, j) => {
     const out: V3[] = [], back: V3[] = [];
     us.forEach((u, i) => {
@@ -101,11 +136,12 @@ export function inlay(m: Mesher, fl: V2, fh: V2, bl: V2, bh: V2, proud = 0.0008,
       const x = flank(z, y);
       const edge = i === 0 || i === us.length - 1 || j === 0 || j === vs.length - 1;
       out.push([x + (edge ? -0.0002 : proud), y, z]);
-      back.push([x - 0.0012, y, z]);
+      if (i === 0 || i === us.length - 1) back.push([x - 0.0012, y, z]);
     });
     return [...out, ...back.reverse()];
   });
-  m.loft(rings);
+  const n = us.length;
+  m.loft(rings, { edge: (i, j) => (i < n && (i <= 1 || i >= n - 2 || j <= 1 || j >= vs.length - 2) ? 1 : 0) });
 }
 
 /** A bar along a path in side view: rows of `[z, y, half width, half thickness]`, front to back. Rounded, no seams. */
@@ -126,7 +162,7 @@ export function sweep(m: Mesher, rows: readonly (readonly [number, number, numbe
   }), { capStart: true, capEnd: true });
 }
 
-/** Builds a part every gun shares (the 4x optic, the light, the laser) without its paint chips, which look like dirt beside the white. */
+/** Builds a part every gun shares (the 4x optic, the light, the laser) without its paint chips: this gun's wear is in its coat, not in flecks. */
 export function unworn(m: Mesher, fn: () => void): void {
   const use = m.use;
   m.use = f => use.call(m, { ...f, wear: 0 });

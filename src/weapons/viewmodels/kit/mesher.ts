@@ -15,7 +15,7 @@ import type { V2 } from './shapes';
 export type V3 = readonly [number, number, number];
 
 /** Surface kinds with a procedural pattern in the shader. */
-export const Kind = { plain: 0, wood: 1, stipple: 2, brushed: 3, carbon: 4, rubber: 5, fabric: 6, leather: 7, blade: 8, satin: 9 } as const;
+export const Kind = { plain: 0, wood: 1, stipple: 2, brushed: 3, carbon: 4, rubber: 5, fabric: 6, leather: 7, blade: 8, satin: 9, worn: 10 } as const;
 
 export interface Finish {
   /** sRGB hex. */
@@ -249,6 +249,11 @@ export class Mesher {
 
   glass(fn: () => void): void {
     this.inLayer('glass', fn);
+  }
+
+  /** Smoked amber plastic: a see-through magazine with rounds to be read inside it. */
+  smokeGlass(fn: () => void): void {
+    this.inLayer('smokeGlass', fn);
   }
 
   /** A pane the player aims through: near clear (`VmMaterials.sightGlass`), where `glass` is tinted. */
@@ -697,7 +702,7 @@ export class Mesher {
   }
 
   /** Closed loft through rings of equal length. Rings run along the body; points go counter-clockwise. */
-  loft(rings: readonly (readonly V3[])[], o: { capStart?: boolean; capEnd?: boolean; flip?: boolean } = {}): void {
+  loft(rings: readonly (readonly V3[])[], o: { capStart?: boolean; capEnd?: boolean; flip?: boolean; edge?: (point: number, ring: number) => number } = {}): void {
     const nr = rings.length - 1;
     const np = rings[0]!.length;
     this.surface(np, nr, (u, v, out) => {
@@ -705,7 +710,7 @@ export class Mesher {
       const j = Math.round(v * nr);
       const p = rings[j]![i]!;
       out.set(p[0], p[1], p[2]);
-    }, { wrapU: true, flip: o.flip });
+    }, { wrapU: true, flip: o.flip, edge: o.edge && ((u, v) => o.edge!(Math.round(u * np) % np, Math.round(v * nr))) });
     const fan = (ring: readonly V3[], sign: 1 | -1) => {
       let cx = 0, cy = 0, cz = 0;
       for (const p of ring) { cx += p[0]; cy += p[1]; cz += p[2]; }

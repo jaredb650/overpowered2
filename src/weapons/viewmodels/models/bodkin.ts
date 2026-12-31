@@ -1,11 +1,14 @@
 /**
- * The Bodkin: the flechette bullpup on key 1, rebuilt 2026-12-28 (owner: "sleeker, a little bit cooler looking, better proportions,
- * more balance", ours and futuristic, white and blue).
+ * The Bodkin: the flechette bullpup on key 1. Its shape is from 2026-12-28 (owner: "sleeker, a little bit cooler looking, better
+ * proportions, more balance", ours and futuristic); its finish, its feed and the launcher's size from 2026-12-30 ("a real ... grittier,
+ * cooler").
  *
- * One smooth white shell whose guard sweeps out of the fore-end to the foot of the grip, a tall blue rib with two windows, a long
- * slim scope on it, a clear magazine behind the grip with the darts counting down. For every dart a steel chamber block rises in the
- * window over the magazine. The 20 mm launcher (`bodkinOicw`) runs its barrel through the rib, recoils inside its windows, and feeds
- * from a box on the left where the left hand can take it.
+ * One long shell in a dull worn coat whose guard sweeps out of the fore-end to the foot of the grip, black oxide plates on it, a tall
+ * black rib with two windows, a long black scope in rings. Every shot moves the darts up by one:
+ * four of them in the window by the barrel, which the player always sees, and the whole stack behind a cut-out in the stock and in
+ * the smoked magazine under it. The 20 mm launcher
+ * (`bodkinOicw`) runs its barrel through the rib, recoils inside its windows, and feeds from a tall clear magazine down the gun's left
+ * flank, five full-size rounds stepping up one at a time.
  *
  * Stations, finishes and the shell's shape: bodkinParts.ts. Body: bodkinBody.ts. Rib, scope, launcher: bodkinTop.ts. Magazines:
  * bodkinMag.ts. Origin near the top of the pistol grip; muzzle toward -Z.
@@ -22,19 +25,19 @@ import { HANDS } from '../poses';
 import { OPTIC_GLOWS, acog, acogShade } from './optics';
 import { TORCH, weaponLight } from './light';
 import { LASER_GLOW, RIFLE_LAM_RANGE, lamSocket, weaponLam } from './laser';
-import { BORE, MUZZLE, OICW_BORE, OICW_MUZZLE, RIB_AXIS, RIB_DECK, belly, unworn } from './bodkinParts';
+import { BORE, MUZZLE, OICW_BORE, OICW_MUZZLE, RISER, RIB_AXIS, RIB_DECK, belly, unworn } from './bodkinParts';
 import { actionMods, barrel, chamber, chargingHandle, gripAndGuard, shell, sidePad } from './bodkinBody';
-import { MAG20_OUT, NADES, launcher, opticRail, rib, scope } from './bodkinTop';
-import { EXT, STD, countDown, magazines } from './bodkinMag';
+import { MAG20_OUT, NADES, feed20, launcher, opticRail, rib, scope } from './bodkinTop';
+import { EXT, STD, feed, magazines } from './bodkinMag';
 
 /** Where the 4x optic clamps on the rib. */
 const OPTIC_AT = [0, RIB_DECK + 0.0060, -0.040] as const;
 
-const tiers = (tag: 'Std' | 'Ext', n: number): string[] => [...Array.from({ length: n }, (_, i) => `dart${tag}${i}`), `follower${tag}`, `spring${tag}`];
-const MAG_STD = ['magStd', ...tiers('Std', STD.tiers)];
-const MAG_EXT = ['magExt', ...tiers('Ext', EXT.tiers)];
+const inside = (tag: 'Std' | 'Ext', blocks: readonly number[]): string[] => [...blocks.map(n => `dart${tag}${n}`), `follower${tag}`, `spring${tag}`];
+const MAG_STD = ['magStd', ...inside('Std', STD.blocks)];
+const MAG_EXT = ['magExt', ...inside('Ext', EXT.blocks)];
 /** What is on the gun as issued, for shading. */
-const STANDARD = ['ribPlug', 'ribOptic', 'scopeFront', 'chamber', 'charge', 'selector', 'trigger', 'mag', ...MAG_STD];
+const STANDARD = ['ribPlug', 'ribOptic', 'scopeFront', 'chamber', 'riser0', 'riser1', 'riser2', 'riser3', 'charge', 'selector', 'trigger', 'mag', ...MAG_STD];
 
 function buildBodkin(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   const m = kit.mesher();
@@ -67,12 +70,12 @@ function buildBodkin(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
     { on: without('selector'), shade: [['burstCam'], ['autoSear']] },
     { on: without('ribOptic', 'scopeFront'), shade: [['ribRail', 'acog', 'acogFront']] },
     { on: without(...MAG_STD), shade: [[...MAG_EXT, 'tungstenMagExt']] },
-    { on: without('ribPlug'), shade: [['oicw', 'oicwBarrel', 'oicwBolt', 'oicwMag', ...Array.from({ length: NADES }, (_, i) => `nade${i}`)]] },
+    { on: without('ribPlug'), shade: [['oicw', 'oicwBarrel', 'oicwBolt', 'oicwMag', 'nadeFollower', ...Array.from({ length: NADES }, (_, i) => `nade${i}`)]] },
   ], 0.0025, 0.8);
 
   const model = new Model(m, kit.mats, {
     ao: false,
-    glows: { reticle: [0xff4a1c, 7], status: [0x35c8ff, 4], oicwStatus: [0xffa832, 5], torch: TORCH, laser: LASER_GLOW, ...OPTIC_GLOWS },
+    glows: { reticle: [0xff4a1c, 7], status: [0x35c8ff, 2.2], oicwStatus: [0xff8a28, 3], torch: TORCH, laser: LASER_GLOW, ...OPTIC_GLOWS },
   });
   acogShade(model);
   lamSocket(model);
@@ -87,8 +90,8 @@ function buildBodkin(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
 
   model.grasp('magHold', [-0.0160, -0.0560, -0.0040], [0.92, 0.35, 0.12], [0.22, -0.15, -0.96], 'mag');
   model.grasp('chargeHold', [-0.0180, -0.0080, 0.0040], [0.95, 0.26, -0.15], [0.2, 0.12, -0.97], 'charge');
-  // The box on the left: palm on its foot, fingers forward along it and over the top.
-  model.grasp('oicwMagHold', [MAG20_OUT[0] * 0.0530, MAG20_OUT[1] * 0.0530 - 0.0020, 0.0260], [0.93, 0.34, 0.12], [0.24, -0.10, -0.96], 'oicwMag');
+  // The 20 mm magazine: palm on its outer face down by the foot, fingers forward along it and under.
+  model.grasp('oicwMagHold', [MAG20_OUT[0] * 0.0960 - 0.0170, MAG20_OUT[1] * 0.0960 + 0.0036, 0.0240], [0.96, 0.26, 0.10], [0.22, -0.20, -0.95], 'oicwMag');
   model.grasp('oicwBoltHold', [-0.0220, -0.0060, 0.0060], [0.95, 0.26, -0.15], [0.2, 0.12, -0.97], 'oicwBolt');
 
   const mods: ViewDef['mods'] = {
@@ -112,11 +115,15 @@ const SCOPE_OPEN = 0.85;
 const FULL20 = { out: 0.08, gone: 0.30, back: 0.38, slide: 0.49, home: 0.55, rack: true } as const;
 const PART20 = { out: 0.08, gone: 0.32, back: 0.43, slide: 0.56, home: 0.62, rack: false } as const;
 
+/** Rounds in the launcher now. */
+const loaded = (a: Anim): number => (a.altMag < 0 ? NADES : Math.min(NADES, a.altMag));
+
 /** One gun's clip, with what it remembers of the weapon that is not up: each keeps its own count on show. */
 function makeClip(): (a: Anim) => void {
   let raised = 0;
   let darts = 1;
   let rounds = NADES;
+  let climb = 0;
 
   /**
    * The launcher's reload. The left hand comes off the fore-end, closes on the box, pulls it out along its own lean, takes it away
@@ -125,7 +132,7 @@ function makeClip(): (a: Anim) => void {
    */
   function reload20(a: Anim, p: number): void {
     const P = a.parts;
-    const t = a.reloadFromEmpty || a.mag <= 0 ? FULL20 : PART20;
+    const t = a.reloadFromEmpty || a.altMag === 0 ? FULL20 : PART20;
     const box = P.oicwMag!;
     const pull = inQuad(seg(p, t.out, t.out + 0.09)) * (1 - inOut(seg(p, t.slide, t.home)));
     const away = inOut(seg(p, t.out + 0.065, t.gone)) * (1 - outCubic(seg(p, t.back, t.slide + 0.015)));
@@ -133,12 +140,12 @@ function makeClip(): (a: Anim) => void {
     box.position.y += MAG20_OUT[1] * pull * 0.060 - away * 0.330;
     box.position.z += away * 0.060;
     box.visible = p < t.gone || p > t.back;
-    rounds = p > (t.gone + t.back) / 2 ? NADES : Math.min(NADES, a.mag);
+    rounds = p > (t.gone + t.back) / 2 ? NADES : loaded(a);
 
     const seat = p >= t.home ? thud(seg(p, t.home, t.home + 0.11)) : 0;
     const back = t.rack ? inOut(seg(p, 0.735, 0.815)) * (1 - inQuad(seg(p, 0.835, 0.860))) : 0;
     const shut = t.rack && p >= 0.860 ? thud(seg(p, 0.860, 0.960)) : 0;
-    P.oicwBolt!.position.z += back * 0.058;
+    P.oicwBolt!.position.z += back * 0.056;
 
     const present = hold(p, 0, 0.12, t.rack ? 0.90 : 0.76, 1);
     a.gunR.x += present * 0.10 + seat * 0.035 - back * 0.030 + shut * 0.020;
@@ -172,12 +179,12 @@ function makeClip(): (a: Anim) => void {
       pullTrigger(a, 0.09, 0.32);
       a.glow('status', 0.35);
       a.glow('oicwStatus', 1.1 + kick * 0.9);
-      if (a.reload < 0) rounds = Math.min(NADES, a.mag);
+      if (a.reload < 0) rounds = loaded(a);
+      // Once the barrel is on its way home the next round goes up, and the stack with it.
+      climb = 1 - inOut(seg(s, 0.06, 0.22));
     } else {
       // Twelve hundred a minute: a chamber stroke is over before the next dart.
-      const cycle = 0.044;
-      const c = a.sinceFire < cycle ? a.sinceFire / cycle : 1;
-      P.chamber!.position.y += Math.sin(c * Math.PI) * 0.0072;
+      const c = Math.min(1, a.sinceFire / 0.046);
       pullTrigger(a, 0.052, 0.28);
       a.glow('status', 0.8 + (1 - c) * 0.6);
       a.glow('oicwStatus', 0.25);
@@ -198,13 +205,20 @@ function makeClip(): (a: Anim) => void {
     const p = a.reload;
     const empty = a.reloadFromEmpty || a.mag <= 0;
     if (!a.alt) darts = p > (empty ? 0.36 : 0.4) ? 1 : fill(a);
+    // Between two darts the stack has the length of a chamber stroke to move up in.
+    const step = a.alt || p >= 0 ? 0 : 1 - outCubic(Math.min(1, a.sinceFire / 0.046));
     if (p >= 0) {
       if (a.alt) reload20(a, p);
       else reloadDarts(a, p, empty);
     }
-    countDown(P, 'Std', darts);
-    countDown(P, 'Ext', darts);
-    for (let i = 0; i < NADES; i++) P[`nade${i}`]!.visible = i < rounds;
+    // In the window by the barrel each dart takes the place of the one before it; the last ones leave it empty from below.
+    const seated = p < 0 || p > (empty ? 0.56 : 0.63);
+    const left = Math.ceil((seated || a.alt ? darts : fill(a)) * STD.rounds - 1e-6);
+    P.chamber!.position.y -= step * RISER.step;
+    for (let i = 0; i < RISER.darts; i++) P[`riser${i}`]!.visible = i < left;
+    feed(P, 'Std', darts, step);
+    feed(P, 'Ext', darts, step);
+    feed20(P, rounds, a.alt && p < 0 ? climb : 0);
   };
 }
 
@@ -222,7 +236,6 @@ function reloadDarts(a: Anim, p: number, empty: boolean): void {
   const seat = empty ? (p >= 0.55 ? thud(seg(p, 0.55, 0.67)) : 0) : (p >= 0.62 ? thud(seg(p, 0.62, 0.76)) : 0);
   const rack = empty ? bump(p, 0.76, 0.90) : 0;
   P.charge!.position.z += rack * 0.066;
-  P.chamber!.position.y += rack * 0.006;
 
   const present = hold(p, 0.0, 0.14, empty ? 0.88 : 0.78, 1);
   // Up and a little out, so the magazine behind the grip and the hand on it are in view and the butt is not.

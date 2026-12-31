@@ -15,6 +15,8 @@ import { Anim, ironsUp } from './viewmodels/def';
 import { Kit } from './viewmodels/kit/kit';
 import type { VmMaterials } from './viewmodels/kit/materials';
 import { bodkinDef } from './viewmodels/models/bodkin';
+import { EXT, PITCH, STD } from './viewmodels/models/bodkinMag';
+import { RISER } from './viewmodels/models/bodkinParts';
 import { HANDS } from './viewmodels/poses';
 import { dressModel, restingModel } from './viewmodels/rest';
 
@@ -330,30 +332,53 @@ describe('Bodkin viewmodel, mods, hands, and zero-roll animation', () => {
     expect(rest.root.getObjectByName('magwell')!.visible).toBe(true);
   });
 
-  it('visibly counts down clear-magazine flechette tiers as ammo decreases and keeps ZERO roll/twist during draw and reload', () => {
+  it('feeds its darts one at a time up the clear magazine and keeps ZERO roll/twist during draw and reload', () => {
     const def = buildBodkinViewDef();
     const a = new Anim();
     a.model = def.model;
     a.parts = def.model.parts;
     a.magSize = 24;
 
-    const visibleStdTiers = (mag: number): number => {
+    const P = def.model.parts;
+    /** How many darts are drawn, and where the top and the bottom one stand. */
+    const stack = (tag: 'Std' | 'Ext', mag: number, size: number, sinceFire = 99): { count: number; top: number; low: number } => {
       def.model.resetParts();
       a.mag = mag;
+      a.magSize = size;
+      a.sinceFire = sinceFire;
       a.reload = -1;
       a.draw = 1;
       a.gunP.set(0, 0, 0);
       a.gunR.set(0, 0, 0);
       def.animate(a);
-      let count = 0;
-      for (let i = 0; i < 8; i++) if (def.model.parts[`dartStd${i}`]!.visible) count++;
-      return count;
+      const seats: number[] = [];
+      for (const n of (tag === 'Std' ? STD : EXT).blocks) {
+        const block = P[`dart${tag}${n}`]!;
+        if (block.visible) for (let i = 0; i < n; i++) seats.push(block.position.y + i * PITCH);
+      }
+      seats.sort((x, y) => x - y);
+      // One unbroken stack, never two darts in one place.
+      for (let i = 1; i < seats.length; i++) expect(seats[i]! - seats[i - 1]!).toBeCloseTo(PITCH, 6);
+      return { count: seats.length, top: seats[seats.length - 1] ?? NaN, low: seats[0] ?? NaN };
     };
 
-    expect(visibleStdTiers(24)).toBe(8);
-    expect(visibleStdTiers(12)).toBe(4);
-    expect(visibleStdTiers(3)).toBe(1);
-    expect(visibleStdTiers(0)).toBe(0);
+    // Every count there is, one dart a round, and always up against the lips.
+    const lips = stack('Std', 24, 24).top;
+    for (let n = 24; n > 0; n--) {
+      const s = stack('Std', n, 24);
+      expect(s.count).toBe(n);
+      expect(s.top).toBeCloseTo(lips, 6);
+      expect(P.followerStd!.position.y).toBeCloseTo(s.low - PITCH, 6);
+    }
+    expect(stack('Std', 0, 24).count).toBe(0);
+    for (let n = 36; n > 0; n--) expect(stack('Ext', n, 36).count).toBe(n);
+    // Right after a shot the stack is still one step down; it climbs to the lips before the next dart (0.05 s).
+    expect(stack('Std', 23, 24, 0).top).toBeCloseTo(lips - PITCH, 6);
+    const half = stack('Std', 23, 24, 0.012).top;
+    expect(half).toBeGreaterThan(lips - PITCH);
+    expect(half).toBeLessThan(lips);
+    expect(stack('Std', 23, 24, 0.05).top).toBeCloseTo(lips, 6);
+    a.magSize = 24;
 
     // Follower rises as ammo drops.
     def.model.resetParts();
@@ -366,15 +391,17 @@ describe('Bodkin viewmodel, mods, hands, and zero-roll animation', () => {
     const lowY = def.model.parts.followerStd!.position.y;
     expect(lowY).toBeGreaterThan(fullY + 0.04);
 
-    // Rising-block chamber pulses vertically right after firing.
-    def.model.resetParts();
-    a.sinceFire = 99;
-    def.animate(a);
-    const chamberRestY = def.model.parts.chamber!.position.y;
-    def.model.resetParts();
-    a.sinceFire = 0.022;
-    def.animate(a);
-    expect(def.model.parts.chamber!.position.y).toBeGreaterThan(chamberRestY + 0.004);
+    // The four darts by the barrel step up a whole place after every shot, and the last ones run out.
+    const riser = (mag: number, sinceFire: number): { y: number; shown: number } => {
+      stack('Std', mag, 24, sinceFire);
+      return { y: P.chamber!.position.y, shown: [0, 1, 2, 3].filter(i => P[`riser${i}`]!.visible).length };
+    };
+    const rest = riser(12, 99).y;
+    expect(rest - riser(12, 0).y).toBeCloseTo(RISER.step, 6);
+    expect(riser(12, 0.012).y).toBeGreaterThan(rest - RISER.step);
+    expect(riser(12, 0.05).y).toBeCloseTo(rest, 6);
+    expect([5, 4, 3, 2, 1, 0].map(n => riser(n, 99).shown)).toEqual([4, 4, 3, 2, 1, 0]);
+    a.magSize = 24;
 
     // Reload animation across 50 samples: strictly ZERO roll (gunR.z === 0) and ZERO yaw twist (gunR.y === 0).
     for (let step = 0; step <= 50; step++) {
@@ -419,7 +446,9 @@ describe('Bodkin viewmodel, mods, hands, and zero-roll animation', () => {
       for (let step = 0; step <= 200; step++) {
         const p = step / 200;
         def.model.resetParts();
-        a.mag = mag;
+        // The rifle's own magazine is never what the launcher's reload goes by.
+        a.mag = 24;
+        a.altMag = mag;
         a.reloadFromEmpty = mag === 0;
         a.reload = p;
         a.gunP.set(0, 0, 0);
@@ -450,24 +479,35 @@ describe('Bodkin viewmodel, mods, hands, and zero-roll animation', () => {
     expect(OICW_LAUNCHER.tacticalReload!.scale).toBe(1);
   });
 
-  it('counts the 20 mm rounds down in their box and leaves the darts as they were while the launcher is up', () => {
+  it('feeds the 20 mm rounds up their magazine and leaves the darts as they were while the launcher is up', () => {
     const def = buildBodkinViewDef();
     const P = def.model.parts;
     const a = new Anim();
     a.model = def.model;
     a.parts = P;
-    const show = (alt: boolean, mag: number, size: number): { darts: number; rounds: number } => {
+    const show = (mag: number, altMag: number, sinceFire = 99): { darts: number; rounds: number; up: number } => {
       def.model.resetParts();
-      a.alt = alt;
+      a.alt = altMag >= 0;
+      a.altMag = altMag;
       a.mag = mag;
-      a.magSize = size;
+      a.magSize = 24;
+      a.sinceFire = sinceFire;
       def.animate(a);
-      const count = (name: string, n: number): number => Array.from({ length: n }, (_, i) => P[`${name}${i}`]!.visible).filter(Boolean).length;
-      return { darts: count('dartStd', 8), rounds: count('nade', 5) };
+      const darts = STD.blocks.reduce((n, b) => n + (P[`dartStd${b}`]!.visible ? b : 0), 0);
+      return { darts, rounds: Array.from({ length: 5 }, (_, i) => P[`nade${i}`]!.visible).filter(Boolean).length, up: P.nade0!.position.y };
     };
-    expect(show(false, 12, 24)).toEqual({ darts: 4, rounds: 5 });
-    expect(show(true, 3, 5)).toEqual({ darts: 4, rounds: 3 });
-    expect(show(false, 12, 24)).toEqual({ darts: 4, rounds: 3 });
+    const full = show(12, -1);
+    expect(full).toMatchObject({ darts: 12, rounds: 5 });
+    // The launcher's own count, not the rifle's 12.
+    const three = show(12, 3);
+    expect(three).toMatchObject({ darts: 12, rounds: 3 });
+    expect(show(12, -1)).toMatchObject({ darts: 12, rounds: 3 });
+    // Each shot lifts the stack by one whole round, about its own thickness; the one being fed is seen going in.
+    const four = show(12, 4);
+    expect(three.up - four.up).toBeGreaterThan(0.020);
+    expect(show(12, 3, 0.05)).toMatchObject({ rounds: 4 });
+    expect(show(12, 3, 0.05).up).toBeCloseTo(four.up, 6);
+    expect(show(12, 3, 0.25)).toMatchObject({ rounds: 3 });
   });
 
   it('opens the scope up when aimed, moves the long barrel only for a 20 mm shot, and plays its own shot', () => {
@@ -494,5 +534,13 @@ describe('Bodkin viewmodel, mods, hands, and zero-roll animation', () => {
     def.animate(a);
     expect(P.oicwBarrel!.position.z).toBeGreaterThan(rest + 0.015);
     expect(WEAPONS.bodkin.sounds.map(l => l.id)).toEqual(['bodkin_dart_shot']);
+  });
+
+  it('draws the 20 mm rounds at their real size (owner, 2026-12-30: "looks half as big as it\'s supposed to be")', () => {
+    const def = buildBodkinViewDef();
+    const box = new THREE.Box3().setFromObject(def.model.parts.nade0!);
+    const size = box.getSize(new THREE.Vector3());
+    expect(size.z).toBeGreaterThan(0.082);
+    expect(Math.min(size.x, size.y)).toBeGreaterThan(0.020);
   });
 });

@@ -524,6 +524,20 @@ if (vmKindId > 0.5 && vmKindId < 1.5) {
   vmAlb = mix(vmAlb, vec3(0.11, 0.008, 0.006), vmWet);
   vmMetal = mix(vmMetal, 0.0, vmWet);
   vmRough = mix(vmRough, 0.16, vmWet);
+} else if (vmKindId > 9.5) {
+  // Worn: a dull coat a gun has been carried in. Mottled, dirty where oil has dried, and rubbed thin along its edges
+  // in long soft patches, never in white flecks: the edge tag is a gradient, so the rub fades out into the coat.
+  vec4 vmHuge = vmTri(tDetail, vOP, vmW, 0.6);
+  vmAlb *= 0.74 + 0.34 * vmBig.r + 0.18 * vmHuge.r;
+  float vmOil = smoothstep(0.46, 0.68, vmBig.a * 0.55 + vmHuge.a * 0.45);
+  vmAlb *= 1.0 - 0.30 * vmOil;
+  vmRough += 0.10 - 0.20 * vmOil;
+  float vmRub = vmEdge * smoothstep(0.34, 0.66, vmEdge * 0.24 + vmBig.a * 0.55 + vmFine.a * 0.22);
+  vmAlb = mix(vmAlb, vec3(0.20, 0.205, 0.215) * (0.8 + 0.5 * vmFine.b), vmRub * 0.8);
+  vmMetal = mix(vmMetal, 0.85, vmRub * 0.8);
+  vmRough = mix(vmRough, 0.36, vmRub * 0.8);
+  vmEdge = 0.0;
+  vmBump = 0.26;
 } else if (vmKindId > 8.5) {
   // Satin: stainless brushed along the barrel in big flat faces. The brushing is the whole surface: it carries next to
   // none of the cast pitting and scratches the other finishes do, which on a bright flat reads as plaster.
@@ -784,6 +798,7 @@ export class VmMaterials {
   readonly blood: { gun: BloodUniforms; handR: BloodUniforms; handL: BloodUniforms };
   readonly glass: THREE.MeshStandardMaterial;
   readonly sightGlass: THREE.MeshStandardMaterial;
+  readonly smokeGlass: THREE.MeshStandardMaterial;
   readonly decal: THREE.MeshStandardMaterial;
   readonly uniforms: VmUniforms;
   readonly decalRegions: Record<string, Region>;
@@ -841,6 +856,15 @@ export class VmMaterials {
     glass.onBeforeCompile = lightBand;
     glass.customProgramCacheKey = () => 'vm-glass';
     this.glass = this.patched(glass);
+
+    // Smoked amber plastic, for magazines whose rounds have to be read through it: darker than glass and not a mirror.
+    const smokeGlass = new THREE.MeshStandardMaterial({
+      color: 0x5a4021, roughness: 0.2, metalness: 0, transparent: true, opacity: 0.34, depthWrite: false, name: 'vm-smoke-glass',
+    });
+    smokeGlass.onBeforeCompile = lightBand;
+    smokeGlass.customProgramCacheKey = () => 'vm-glass';
+    this.smokeGlass = this.patched(smokeGlass);
+    this.smokeGlass.userData.held = this.glass;
 
     // Panes aimed through: neutral, not metal and barely there, so the world keeps its own colour.
     const sightGlass = new THREE.MeshStandardMaterial({
