@@ -220,7 +220,7 @@ describe('missionWithStarter with custom starter mods', () => {
       const mission = missionWithStarter(source, 'harrow', custom);
       expect(validateMission(mission)).toEqual([]);
       expect(mission.loadout.weapons[0]).toBe('harrow');
-      expect(mission.loadout.mods).toEqual(MOD_ORDER.filter(m => custom.includes(m)));
+      expect(mission.loadout.mods!.filter(m => m !== 'satchelDemo')).toEqual(MOD_ORDER.filter(m => custom.includes(m)));
       expect(mission.loadout.exclusiveMods).toBe(true);
 
       let checkpointsChecked = 0;
@@ -228,13 +228,13 @@ describe('missionWithStarter with custom starter mods', () => {
         if (!beat.checkpoint) continue;
         checkpointsChecked++;
         expect(beat.checkpoint.loadout.weapons).toContain('harrow');
-        expect(beat.checkpoint.loadout.mods).toEqual(MOD_ORDER.filter(m => custom.includes(m)));
+        expect(beat.checkpoint.loadout.mods!.filter(m => m !== 'satchelDemo')).toEqual(MOD_ORDER.filter(m => custom.includes(m)));
         expect(beat.checkpoint.loadout.exclusiveMods).toBe(true);
       }
       expect(checkpointsChecked).toBeGreaterThan(0);
 
       // Source mission is never mutated.
-      expect(source.loadout.mods).toEqual(id === 'outpost' ? ['suppressor'] : undefined);
+      expect(source.loadout.mods).toEqual(id === 'outpost' ? ['suppressor'] : source.loadout.weapons.includes('satchel') ? ['satchelDemo'] : undefined);
       expect(source.loadout.exclusiveMods).toBeUndefined();
     }
   });

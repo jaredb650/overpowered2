@@ -7,7 +7,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { bladesOut, type Bladework } from '../enemies/bladework';
 import { CG, type CharacterInstance, type Ctx, type CorpseHit, type ExplosionKind, type LoopHandle, type RayHit, type SeveredLimb, type SurfaceImpact } from '../core/contracts';
-import { toldKill, type Bore, type DamageResult, type EnemyInstance, type ExplosionSpec, type GrenadeReturn, type MissileTarget, type ProjectileSpec, type ProjectileTrail, type ShotSpec, type Team } from '../core/gameplay';
+import { toldKill, type Bore, type ChargeKind, type DamageResult, type EnemyInstance, type ExplosionSpec, type GrenadeReturn, type MissileTarget, type ProjectileSpec, type ProjectileTrail, type ShotSpec, type Team } from '../core/gameplay';
 import { clamp, rand } from '../core/math';
 import type { GoreRegion } from '../characters/rig';
 import type { Combat, GuardResult } from './Combat';
@@ -26,6 +26,8 @@ import { retarget, turnToward, weave } from './swarm';
 import { helixOffset, type HelixSpec } from './helix';
 import { ROCKET_LASER } from './laser';
 import { ProjectileVisuals } from './ProjectileVisuals';
+import { CHARGES, lies, special } from './chargeData';
+import { clearVolleys, fireCharge, hullNear, seatCharge, stepVolleys, watchCharge } from './charges';
 import { flakBurst, flakFuze, nearestAhead } from './flak';
 import { WpCloud } from './wp';
 import { AcidPuddleSystem } from './acid';
@@ -156,6 +158,16 @@ export interface Projectile {
   stuckEnemy: EnemyInstance | null;
   stuckEnemyUid: number;
   stuckOnShield: boolean;
+  /**
+   * The satchel's kind (charges.ts), null for the plain one and everything else. `inward`: a shaped charge on a man or a machine,
+   * so its jet goes into what it is on. `chargeClock`: seconds to its next look for someone to set it off. A claymore's way is
+   * `tripDir`, a shaped charge's beam `tripLen` and `tripEnd`, and either is `tripArmed` as a tripwire rocket is.
+   */
+  charge: ChargeKind | null;
+  inward: boolean;
+  chargeClock: number;
+  /** What walls take its blast for (ExplosionSpec.wreck). */
+  blastWreck: string | undefined;
   /** A vehicle charge whose remote detonation is resolved on the host. */
   vehicleSticky: boolean;
   popPending: boolean;
@@ -308,7 +320,7 @@ function createProjectile(): Projectile {
     gib: false, severMult: 1, force: 0, headshotMult: 2, killStop: 0,
     stuckBone: null, hold: new Hold(), stuckLocal: new THREE.Vector3(), stuckAxis: new THREE.Vector3(), stuckNormal: new THREE.Vector3(), sticky: false,
     stuckEnemy: null, stuckEnemyUid: 0, stuckOnShield: false, beeps: 0, blink: 0,
-    vehicleSticky: false, popPending: false, goesIn: 0,
+    vehicleSticky: false, popPending: false, goesIn: 0, charge: null, inward: false, chargeClock: 0, blastWreck: undefined,
     explosive: false, blastRadius: 0, blastDamage: 0, blastKind: 'rocket', blastInstakill: false,
     blastSelf: undefined, blastPush: undefined, pinned: false, lastHit: -1, metBlade: -1,
     budget: makeBudget(), throughWall: false, baseDamage: 0, armorPiercing: false,
@@ -597,6 +609,12 @@ export class Projectiles {
     p.laser = spec.laser ?? ROCKET_LASER;
     p.tag = spec.tag ?? 0;
     p.sticky = spec.sticky ?? false;
+    p.charge = spec.charge ?? null;
+    p.inward = false;
+    p.chargeClock = 0;
+    // The way it was thrown, level: the same on every screen, so a friend's claymore faces the same way here.
+    if (p.charge) p.tripDir.set(spec.velocity.x, 0, spec.velocity.z).normalize();
+    p.blastWreck = spec.explosion?.wreck;
     p.stuckEnemy = null;
     p.stuckEnemyUid = 0;
     p.stuckOnShield = false;
@@ -663,6 +681,7 @@ export class Projectiles {
     p.stuckOnShield = false;
     p.hold.clear();
     p.sticky = false;
+    p.charge = null;
     p.throughWall = false;
     p.lanceMod = null;
     p.arcClock = 0;
@@ -700,6 +719,7 @@ export class Projectiles {
     this.implosions.update(dt, this.combat);
     this.arcStorms.update(dt, this.combat);
     this.fields.update(dt);
+    stepVolleys(this.ctx, this.combat);
     const realDt = this.ctx.time.realDt;
     for (let i = this.live.length - 1; i >= 0; i--) {
       const p = this.live[i]!;
@@ -1299,6 +1319,13 @@ export class Projectiles {
       p.lastHit = enemy.uid;
       return;
     }
+    if (p.sticky && lies(p.charge)) {
+      // A mine is not glue: it knocks against him and drops at his feet.
+      p.lastHit = enemy.uid;
+      p.position.addScaledVector(dir, -0.12);
+      p.velocity.multiplyScalar(-0.08);
+      return;
+    }
     if (p.sticky) {
       const onShield = res.blocked && (enemy as { shield?: boolean }).shield === true;
       this.stickCharge(p, point, normal, enemy, bone, null, onShield);
@@ -1803,6 +1830,7 @@ export class Projectiles {
       return;
     }
     if (p.sticky) {
+      if (this.rebound(p, wall)) return;
       this.stickCharge(p, wall.point, wall.normal, null, undefined, wall.collider);
       return;
     }
@@ -1852,6 +1880,20 @@ export class Projectiles {
         }
     }
     p.live = false;
+  }
+
+  /**
+   * What lies on the ground (charges.ts `lies`) comes off anything steeper than a ramp and falls on. A claymore stays on a wall,
+   * facing out of it, and an anti-tank mine clamps to a hull. True: it is still flying.
+   */
+  private rebound(p: Projectile, wall: RayHit): boolean {
+    if (!lies(p.charge) || wall.normal.y > 0.55) return false;
+    if (p.charge === 'claymore' && wall.normal.y > -0.55) return false;
+    if (p.charge === 'tankmine' && hullNear(this.ctx, wall.point, 0.35) < Infinity) return false;
+    p.position.addScaledVector(wall.normal, 0.08);
+    p.velocity.addScaledVector(wall.normal, -1.25 * p.velocity.dot(wall.normal)).multiplyScalar(0.4);
+    this.ctx.audio.play('mgl_stick', { position: p.position, volume: 0.35, pitch: 0.7 });
+    return true;
   }
 
   /**
@@ -2183,6 +2225,10 @@ export class Projectiles {
         h.toCarrier(carrier, p.position, out);
       } else if (this.moves(collider)) h.toBox(collider, p.position, out);
     }
+    if (p.charge) {
+      seatCharge(c, p);
+      if (p.charge === 'tankmine' && !p.cosmetic && !enemy && hullNear(c, p.position, 0.35) < Infinity) p.goesIn = CHARGES.tankmine.clamp;
+    }
     // Co-op: the others' copies of it take hold of the same thing, in the same place on it.
     if (p.tag !== 0 && !p.cosmetic) this.tellHold(p, enemy);
     if (p.kind === 'plasma') {
@@ -2194,7 +2240,8 @@ export class Projectiles {
       c.audio.play('body_thud', { position: p.position, volume: 0.65, pitch: 0.8 });
       c.audio.play('mgl_stick', { position: p.position, pitch: 0.78 });
       c.audio.play('stake_beep', { position: p.position, volume: 0.45, pitch: 1.15 });
-      c.fx.sparks(point, out, 4, 0xff5522);
+      // Laid by hand, it strikes no sparks.
+      if (p.charge !== 'ied') c.fx.sparks(point, out, 4, 0xff5522);
     } else {
       c.audio.play('mgl_stick', { position: p.position });
       c.fx.sparks(point, out, 3, 0xffaa44);
@@ -2233,6 +2280,16 @@ export class Projectiles {
       p.blink = Math.sin(p.age * (14 + 28 * frac)) > 0 ? 1 : 0;
       if (Math.random() < (6 + 18 * frac) * dt) this.ctx.fx.sparks(p.position, UP, 2, 0x5dff8a);
       if (frac > 0.72 && p.blink > 0) this.ctx.render.lights?.flash?.(p.position, 0x5dff8a, 10, 6, 0.06);
+      return;
+    }
+    if (special(p.charge)) {
+      // Clicked already: it is only counting down.
+      if (p.goesIn > 0 || !watchCharge(this.ctx, p, dt)) return;
+      // The click, then the blast: long enough to hear, too short to step off.
+      this.ctx.audio.play('stake_beep', { position: p.position, volume: 0.9, pitch: 2.2 });
+      this.ctx.audio.play('fire_select', { position: p.position, volume: 1, pitch: 0.8 });
+      const click = p.charge === 'mine' ? CHARGES.mine.click : p.charge === 'tankmine' ? CHARGES.tankmine.click : 1;
+      p.goesIn = click;
       return;
     }
     if (p.source === 'satchel') {
@@ -2340,6 +2397,7 @@ export class Projectiles {
         if (!link) links.set(-uid, link = { id: -uid, current: null });
         p.hold.toCarrierLocal(link, at, axis);
         this.ride(p, 0);
+        if (p.charge) seatCharge(c, p);
         return;
       }
       if (uid > 0) {
@@ -2351,6 +2409,7 @@ export class Projectiles {
         if (!enemy || !b || !b.parent) return;
         p.hold.toBoneLocal(enemy.char, bone, b, at, axis);
         this.ride(p, 0);
+        if (p.charge) seatCharge(c, p);
         return;
       }
       const out = this.end.copy(axis);
@@ -2359,15 +2418,16 @@ export class Projectiles {
       p.position.copy(at);
       p.velocity.copy(out).multiplyScalar(0.01);
       p.stuckNormal.copy(out);
+      p.age = 0;
       // What is under it here: a ray back into the face it sits on.
       const from = this.v.copy(at).addScaledVector(out, 0.25);
       const dir = this.want.copy(out).negate();
       const wall = c.physics.raycastInto?.(from, dir, 0.6, CG.World, this.wallHit) ? this.wallHit : null;
       const collider = wall?.collider ?? null;
-      if (!collider) return;
-      const carrier = carrierOf(collider);
+      const carrier = collider ? carrierOf(collider) : null;
       if (carrier) p.hold.toCarrier(carrier, p.position, out);
-      else if (this.moves(collider)) p.hold.toBox(collider, p.position, out);
+      else if (collider && this.moves(collider)) p.hold.toBox(collider, p.position, out);
+      if (p.charge) seatCharge(c, p);
       return;
     }
   }
@@ -2387,7 +2447,15 @@ export class Projectiles {
       const world = this.ctx.coop?.world;
       const before = world?.creditAs(owner);
       try {
-        this.combat.explode(this.end, spec);
+        if (special(p.charge)) {
+          // Theirs, but the vehicle and so the blast are the host's: here it is the real one, once.
+          p.cosmetic = false;
+          p.tag = 0;
+          p.blastRadius = spec.radius;
+          p.blastDamage = spec.damage;
+          p.blastKind = spec.kind;
+          fireCharge(this.ctx, this.combat, p, true);
+        } else this.combat.explode(this.end, spec);
       } finally {
         world?.creditAs(before ?? null);
         const index = this.live.indexOf(p);
@@ -2404,6 +2472,12 @@ export class Projectiles {
       const p = this.live[i]!;
       if (p.tag !== tag || p.cosmetic === local || !p.vehicleSticky) continue;
       p.live = false;
+      if (special(p.charge)) {
+        // What it throws and burns is drawn by every screen for itself, as when it goes off on the ground (`land`).
+        p.cosmetic = true;
+        this.combat.watching++;
+        try { fireCharge(this.ctx, this.combat, p); } finally { this.combat.watching--; }
+      }
       this.retire(i);
       return;
     }
@@ -2662,6 +2736,10 @@ export class Projectiles {
       else d.set(0, -1, 0);
       this.tandemPrecursor(p, p.position, d, null);
     }
+    if (special(p.charge)) {
+      fireCharge(this.ctx, this.combat, p);
+      return;
+    }
     // Mirrored Sticky Cluster Shatter sub-orb on a co-op guest: draw & sound its cosmetic plasmaBurst locally (zero damage, zero wire).
     if (p.cosmetic && p.noCombo && p.kind === 'plasma') {
       const c = this.ctx;
@@ -2725,6 +2803,7 @@ export class Projectiles {
     b.kind = p.blastKind;
     // Its own name, so walls, vehicles and the score know the siege blast from a plain rocket's.
     b.source = p.siege && p.blastKind === 'siege' && p.source === 'rocket' ? 'rocket_siege' : p.source;
+    b.wreck = p.blastWreck;
     b.trick = p.trick;
     if (!b.trick && p.sticky && p.stuckEnemy) {
       b.trick = !p.stuckEnemy.alive || p.stuckEnemy.uid !== p.stuckEnemyUid ? 'corpseStick'
@@ -3086,7 +3165,7 @@ export class Projectiles {
         } finally {
           this.combat.watching--;
         }
-      } else if (p.flak || p.cluster || p.wp || p.lanceMod === 'implosion' || p.tandem || p.airburstDist > 0) {
+      } else if (p.flak || p.cluster || p.wp || p.lanceMod === 'implosion' || p.tandem || p.airburstDist > 0 || special(p.charge)) {
         this.combat.watching++;
         try {
           if (p.airburstDist > 0) {
@@ -3248,12 +3327,26 @@ export class Projectiles {
     for (let i = 0; i < targets.length; i++) {
       const p = targets[i]!;
       if (i && p.source !== 'satchel') p.goesIn = i * 2 + 1;
+      // A claymore's or a jet's rays are dear: those go a frame apart.
+      else if (i && (p.charge === 'claymore' || p.charge === 'shaped')) p.goesIn = i + 1;
       else if (p.live) {
         this.combat.salvo = i > 0;
         try { this.goOff(p); } finally { this.combat.salvo = false; }
       }
     }
     return targets.length;
+  }
+
+  /** The phone in every IED of the local player's rings, or (co-op) in a friend's copy `tag`. */
+  ring(tag?: number): void {
+    for (let i = 0; i < this.live.length; i++) {
+      const p = this.live[i]!;
+      if (!p.live || p.charge !== 'ied' || (tag === undefined ? p.cosmetic : !p.cosmetic || p.tag !== tag)) continue;
+      this.ctx.audio.play('phone_ring', { position: p.position });
+      p.blink = 1;
+      p.beeps = 1;
+      if (tag === undefined && p.tag !== 0) this.ctx.coop?.world?.rang?.(p.tag);
+    }
   }
 
   private goOff(p: Projectile): void {
@@ -3283,6 +3376,7 @@ export class Projectiles {
 
   /** Silently removes sticky bombs (and planted tripwires on full reset) without detonating or dealing damage. */
   clearStickies(source?: string): void {
+    clearVolleys();
     for (let i = this.live.length - 1; i >= 0; i--) {
       const p = this.live[i]!;
       if ((p.sticky || (!source && p.tripwire)) && (!source || p.source === source)) this.retire(i);

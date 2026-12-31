@@ -60,6 +60,7 @@ export function kitOf(weapon: WeaponId, has: (mod: ModId) => boolean, akimbo: bo
 export function subjectOfSource(source: string): Subject | null {
   if (source === 'sword_wave' || source === 'sword_deflect' || source === 'sword_ricochet' || source === 'sword_parry') return 'sword';
   if (source === 'howitzer_cluster') return 'howitzer';
+  if (source.startsWith('satchel_')) return 'satchel';
   return MAIN[source as WeaponId] ?? null;
 }
 

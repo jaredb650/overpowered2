@@ -147,6 +147,8 @@ export const PROOFS = [
   P('kicks', 'weapons-fx', 'coop-kicks', { t: 600 }),
   // A planted satchel charge on the same bone of the same enemy on every screen, going with him, and going off where the thrower's is.
   P('satchel', 'weapons-fx', 'coop-satchel', { ...look, t: 500 }),
+  // The satchel's six charge mods alone (weapons/charges.ts): thrown or planted, set off, and the IED's ring.
+  P('fx-satchel', 'weapons-fx', 'coop-fx-matrix', { players: 3, sim: sim('FX_NET'), env: { FX_ONLY: 'satchel-demo,satchel-mine,satchel-claymore,satchel-shaped,satchel-tankmine,satchel-ied', FX_SHOTS: '0' }, t: 900 }),
 
   // A guest's Decoy, Bulwark and Dread run on the host ("Brain chips a guest casts")
   P('chips-host', 'weapons-fx', 'coop-chips-host', { mode: 'outpost', sim: null, count: 'COOP_PLAYERS', ...look, t: 600 }),

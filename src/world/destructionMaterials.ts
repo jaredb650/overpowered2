@@ -146,6 +146,8 @@ export function isSmallArmsSource(source: string): boolean {
 
 const SHOTGUNS = new Set<string>([
   'shotgun', 'thresher', 'deuce', 'billhook', 'ultramag', 'mattock', 'frame_shotgun',
+  // The claymore mine's steel balls.
+  'satchel_claymore',
 ]);
 
 /** Rifles and machine guns under 12 mm, and the Sabot's needle, which goes through a wall and leaves it standing: hard on glass, nothing to a wall. */
@@ -187,11 +189,11 @@ const LIGHT_EXPLOSIVES = new Set<string>([
   // The Quiver's Cluster warhead bomblets: grenade-sized, named here before the `_cluster` (bomb-bay) fallback takes them.
   'quiver_cluster',
   // And its smaller warheads: what they break is what a grenade breaks.
-  'quiver_napalm', 'quiver_arc', 'quiver_cryo', 'quiver_gravity', 'quiver_acid',
+  'satchel_mine', 'quiver_napalm', 'quiver_arc', 'quiver_cryo', 'quiver_gravity', 'quiver_acid',
 ]);
 
 const HEAVY_EXPLOSIVES = new Set<string>([
-  'rocket', 'quiver', 'quiver_thermo', 'quiver_ring', 'quiver_line', 'quiver_fuse', 'satchel', 'c4', 'atgm', 'missile', 'airstrike',
+  'rocket', 'quiver', 'quiver_thermo', 'quiver_ring', 'quiver_line', 'quiver_fuse', 'satchel', 'satchel_light', 'satchel_shaped', 'satchel_tankmine', 'satchel_ied', 'c4', 'atgm', 'missile', 'airstrike',
   'kestrel_rocket', 'harrier_rocket', 'warthog_rocket', 'hornet_rocket',
   'aegis_atgm', 'kestrel_atgm', 'warthog_atgm', 'harrier_atgm',
 ]);
@@ -349,7 +351,12 @@ const MATERIAL_DAMAGE_MATRIX: Readonly<Record<StructuralMaterial, Readonly<Parti
 export const DESTRUCTION_SOURCE_MULT: Readonly<Record<string, number>> = {
   howitzer: 8.0,
   rocket_siege: 8.0,
+  // The demolition charge (`satchelDemo`), and everyone else's demolition packs. The plain satchel is a quarter of it: a hole, not a building.
   satchel: 3.2,
+  satchel_light: 0.8,
+  satchel_shaped: 1.2,
+  satchel_tankmine: 0.8,
+  satchel_ied: 3.2,
   frame_howitzer: 8.0,
   ac130_105mm: 8.0,
   ac130_bomb: 12.0,

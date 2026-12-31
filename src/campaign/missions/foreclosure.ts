@@ -13,7 +13,7 @@ const radio = (id: string, wait = false): Step => say(`radio.${id}`, wait);
 /** The kit a checkpoint promises. Start: SMG, shotgun, sword, 2 grenades. Satchels on the flats, launcher at the wall, Thresher at the quay. */
 const KIT = {
   issued: { weapons: ['smg', 'shotgun', 'sword'], grenades: 2 },
-  satchel: { weapons: ['smg', 'shotgun', 'satchel', 'sword'], grenades: 2 },
+  satchel: { weapons: ['smg', 'shotgun', 'satchel', 'sword'], grenades: 2, mods: ['satchelDemo'] },
   launcher: { weapons: ['smg', 'shotgun', 'rocket', 'sword'], grenades: 2 },
   quay: { weapons: ['smg', 'thresher', 'rocket', 'sword'], grenades: 3 },
 } as const satisfies Record<string, Loadout>;
@@ -124,7 +124,7 @@ const BEATS: readonly Beat[] = [
       { do: 'sweep', tag: 'ow.aaEast' },
       squadOf(6, 'lz'),
       battle('flats', ['rifleman', 'gunner', 'medic'], ['trooper', 'gunner'], true),
-      { do: 'rack', weapon: 'satchel', at: 'satchelRack', label: 'SATCHEL CHARGES' },
+      { do: 'rack', weapon: 'satchel', at: 'satchelRack', mods: ['satchelDemo'], label: 'SATCHEL CHARGES' },
       { do: 'call', name: 'fc.sappers', arg: 'barracks:barracks.flats,barracks.shantiesWest,barracks.shantiesEast,barracks.shantiesNorth' },
       { do: 'objective', id: 'shanties', text: 'Clear the shanties and both patrol vehicles', at: 'outerShacks' },
       harbour('landing'),

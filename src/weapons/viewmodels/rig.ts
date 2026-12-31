@@ -1268,6 +1268,8 @@ export class Rig implements ViewmodelRig {
       }
     }
     a.frenzy = this.ctx.weapons.searLevel ?? 0;
+    a.plant = this.ctx.weapons.iedPlant ?? 0;
+    a.phone = this.ctx.weapons.iedPhone ?? 0;
     a.aim = this.aimW;
     this.readSmart(a, dt);
     def.animate(a);

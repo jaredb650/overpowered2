@@ -217,6 +217,9 @@ export const PELLET_CAVITY: Readonly<Record<string, number>> = {
   autocannon: 0.06,
   rocket: 0.06,
   quiver_flechette: 0.08,
+  // The claymore mine's steel balls, and what a mine sends up through a boot.
+  satchel_claymore: 0.09,
+  satchel_mine: 0.1,
   frame_vulcan30_flak: 0.06,
 };
 

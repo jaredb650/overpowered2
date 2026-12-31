@@ -26,6 +26,8 @@ import { blastMark } from './craters';
 export interface MegaBlastOptions {
   /** Damage source name for kill feed / telemetry. Defaults to `'wireBomb'`. */
   source?: string;
+  /** What the pressure wall past the kill radius is to walls and props, when not `source`: a blast that levels a house by itself only takes the windows with its wind. */
+  wave?: string;
   /** Co-op visual-only playback (no damage). */
   cosmetic?: boolean;
   /** Co-op mirrored flag (caller's blast mirrored on other screens). */
@@ -76,6 +78,7 @@ interface BlastSlot {
   duration: number;
   scale: number;
   source: string;
+  wave: string;
   cosmetic: boolean;
   placed: boolean;
   heavy: boolean;
@@ -107,6 +110,7 @@ function makeSlot(): BlastSlot {
     duration: MEGA_BLAST.baseDuration,
     scale: 1,
     source: 'wireBomb',
+    wave: 'wireBomb',
     cosmetic: false,
     placed: false,
     heavy: false,
@@ -303,6 +307,7 @@ class MegaBlastRunner {
     sl.age = 0;
     sl.scale = s;
     sl.source = source;
+    sl.wave = opts?.wave ?? source;
     sl.cosmetic = cosmetic;
     sl.placed = opts?.placed === true;
     sl.heavy = opts?.heavy === true;
@@ -690,7 +695,7 @@ class MegaBlastRunner {
       const frac = SHATTER_RINGS[sl.shatterIdx]!;
       sl.shatterIdx++;
       const ringDamage = lerp(260, 45, clamp((frac - 0.5) / 0.5, 0, 1)) * sl.scale;
-      objs.damageExplosivesInRadius(sl.center, targetR, ringDamage, sl.source, PRESSURE_WAVE);
+      objs.damageExplosivesInRadius(sl.center, targetR, ringDamage, sl.wave, PRESSURE_WAVE);
     }
   }
 

@@ -160,7 +160,8 @@ describe('locks', () => {
       // slot, the Quiver's ten warheads and the Kiln's two fuels.
       // ...and the Mattock's slug, rubber round, flash shell and dragon's breath, the Tacker's shredder needles, and the AUGER's
       // six loads, and the Sabot's Raufoss, pyrophoric and steering darts.
-      .toBe(AMMO_GUNS.length * 3 + FLECHETTE_GUNS.length + API_GUNS.length + 2 + 2 + 5 + 10 + 2 + 4 + 1 + 6 + 3);
+      // ...and the satchel's six charges.
+      .toBe(AMMO_GUNS.length * 3 + FLECHETTE_GUNS.length + API_GUNS.length + 2 + 2 + 5 + 10 + 2 + 4 + 1 + 6 + 3 + 6);
     const rows = weaponOffers(view({ cleared: 0, credits: 0 }));
     expect(rows.find(o => o.act.id === 'smg')!.why).toBe('Issued');
     expect(rows.find(o => o.act.id === 'piledriver')!.why).toBe(`Released after wave ${WEAPON_WARES.piledriver!.wave}`);

@@ -7,7 +7,7 @@
  */
 import { PILEDRIVER_RELOAD as PD } from './piledriver';
 import { THERMOBARIC_SPEED, type AmmoLoad, type ExplosionKind, type Finish, type ImpactSurface, type MuzzleKind, type MuzzlePattern, type SurfaceKind, type TracerKind } from '../core/contracts';
-import type { BurstSpec, SwordMove, WeaponId } from '../core/gameplay';
+import type { BurstSpec, ChargeKind, SwordMove, WeaponId } from '../core/gameplay';
 import type { Ellipse } from '../core/math';
 import type { FanSpec } from './fan';
 import type { SmartSpec } from './smartaim';
@@ -98,7 +98,7 @@ export interface WeaponDef {
   magSize: number;
   /**
    * No magazine to count: a shot spends nothing, so the gun never reloads, never runs dry, and the HUD shows no count
-   * (the satchel pack). The Blood Thirst perk's `modifiers.bottomlessMag` does the same to every gun for a while.
+   * (no gun has it now; the satchel pack did). The Blood Thirst perk's `modifiers.bottomlessMag` does the same to every gun for a while.
    */
   bottomless?: boolean;
   /** Rounds in reserve at the start of a run or when unlocked. */
@@ -245,6 +245,8 @@ export interface WeaponDef {
   tandem?: boolean;
   /** Bunker buster warhead fitted: every rocket breaches one wall and bursts, smaller, on the far side. */
   bunker?: boolean;
+  /** The satchel's charge mod: what the pack is while it is fitted (charges.ts). Unset: the plain satchel. */
+  charge?: ChargeKind;
   /** Tripwire rockets fitted: every rocket sticks where it lands and arms a laser-beam tripwire. */
   tripwire?: boolean;
   /** Airburst fuze fitted (hold fire to dial range on HUD, release to fire overhead airburst). */
@@ -773,9 +775,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   // or enemies; right-click squeezes the remote clacker to detonate all planted charges with massive structural blast.
   satchel: {
     ...BASE, id: 'satchel', name: 'SATCHEL CHARGE', slot: 3, base: 'rocket', mode: 'semi', round: 'grenade',
-    magSize: 4, reserve: 12, maxReserve: 24, reloadTime: 2.0, drawTime: 0.28,
-    // The pack is bottomless (owner): a toss spends nothing, so there is no reload. `TUNING.satchel.maxOut` charges at once.
-    bottomless: true,
+    // Four in the pack, then a reload from the bag. It was bottomless from 2026-12-02 to 12-31; the owner wanted a count back.
+    magSize: 4, reserve: 8, maxReserve: 16, reloadTime: 2.0, drawTime: 0.28,
     interval: 0.9, damage: 35, severMult: 2.2, force: 60, headshotMult: 1.5,
     grenade: { speed: 19, gravity: 22, life: 14, radius: 10.5, blast: 420 },
     muzzle: 'rocket', tracer: 'heavy', casing: null,
@@ -1716,12 +1717,12 @@ export const TUNING = {
    * Satchel Charges: heavy canvas-wrapped demolition charges lobbed in a weighty arc (`speed`, `gravity`, `lobUp`).
    * Always stick to walls, structures, vehicles, or enemies and await RMB remote clacker detonation for a massive
    * structural demolition blast (`radius` 10.5 m, `blast` 420, `source: 'satchel'`). A planted charge goes with what it is
-   * on (hold.ts). The pack is bottomless; `maxOut` is the most charges out at once, flying or planted: one more is not
-   * thrown until some are set off (16 was a full pack and its spares when the pack still ran out).
+   * on (hold.ts). `maxOut` is the most charges out at once, flying or planted: one more is not thrown until some are set off.
+   * `wreck`: what walls take the plain satchel for (world/destructionMaterials.ts). The demolition charge is 'satchel' to them.
    */
   satchel: {
     speed: 19, gravity: 22, lobUp: 3.5, life: 14, radius: 10.5, blast: 420,
-    scale: 1.55, shake: 0.14, selfDamage: 0.35, playerPush: 24, beepInterval: 1.1, maxOut: 16,
+    scale: 1.55, shake: 0.14, selfDamage: 0.35, playerPush: 24, beepInterval: 1.1, maxOut: 16, wreck: 'satchel_light',
   },
   /**
    * Shoulder-Fired 105mm Howitzer: massive high-velocity recoilless artillery shell with gentle long-range ballistic arc,

@@ -56,6 +56,7 @@ const BELL_PERCH_RACK: Step = {
 const ARMORY_BREACH_RACK: Step = {
   do: 'rack',
   weapon: 'satchel',
+  mods: ['satchelDemo'],
   at: 'armoryRack',
   optional: true,
   label: 'BREACH CHARGES',

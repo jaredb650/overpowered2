@@ -469,6 +469,8 @@ export class CoopWorld {
    */
   stuck(tag: number, at: THREE.Vector3, axis: THREE.Vector3, uid: number, bone: number): void { this.shots.stuck(tag, at, axis, uid, bone); }
   requestVehiclePop(tag: number): void { this.shots.requestVehiclePop(tag); }
+  /** The local player's own planted IED `tag` has been called: it rings on every screen. */
+  rang(tag: number): void { this.shots.rang(tag); }
   /** Quiver Spotter paint: tells teammates to outline `uid` (a vehicle's when `vehicle`) and apply the +25% damage bonus. */
   spotted(uid: number, vehicle = false): void { this.shots.spotted(uid, vehicle); }
   /** What the local player is doing with their gun now, as the bits their pose carries (pose.ts DOING). */

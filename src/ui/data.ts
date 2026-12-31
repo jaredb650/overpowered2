@@ -91,8 +91,8 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
   },
   satchel: {
     name: 'Satchel Charge', key: '3',
-    role: `Demolition satchel charges. ${def.satchel.grenade!.blast} structural blast in ${def.satchel.grenade!.radius} m, always sticky`,
-    note: 'Press 3 again to cycle to it. Left click tosses a heavy sticky charge onto walls, barracks, vehicles, or enemies. Right click squeezes the remote clacker to detonate every planted charge at once.',
+    role: `Satchel charges. ${def.satchel.grenade!.blast} blast in ${def.satchel.grenade!.radius} m, always sticky, ${def.satchel.magSize} to a pack`,
+    note: 'Press 3 again to cycle to it. Left click tosses a heavy sticky charge onto walls, vehicles, or enemies. Right click squeezes the remote clacker to detonate every planted charge at once. Hard on people, easy on walls: fit the Demolition charge in Procurement for buildings, or turn the pack into mines, claymores or shaped charges.',
   },
   howitzer: {
     name: '105mm Howitzer', key: '3',
@@ -465,6 +465,7 @@ const SOURCE_NAMES: Readonly<Record<string, string>> = {
   ac130_25mm: 'AC-130 25mm', ac130_40mm: 'AC-130 40mm', ac130_105mm: 'AC-130 105mm', ac130_hellfire: 'AC-130 Hellfire',
   sentry: 'AA Sentry', chain_storm: 'Chain Storm', chain_reaction: 'Chain Reaction', skyfall: 'Skyfall', slam: 'Ground slam',
   kickKnee: 'Ground knee', kickAxe: 'Axe kick', kickSpin: 'Spinning back kick',
+  satchel_mine: 'Anti-personnel mine', satchel_claymore: 'Claymore mine', satchel_shaped: 'Shaped charge', satchel_tankmine: 'Anti-tank mine', satchel_ied: 'IED',
   grenade: 'Frag', sword_finisher: 'Sword finisher', sword_deflect: 'Deflected shot', sword_ricochet: 'Ricocheted shot', sword_parry: 'Parried shot', drop_pod: 'Drop pod',
   sword_stab: 'Sword stab', sword_heavy: 'Heavy slash', sword_cleave: 'Cleave', sword_tornado: 'Tornado', sword_wave: 'Flying slash', sword_flurry: 'Flurry',
   greatsword_stab: 'Claymore thrust', greatsword_heavy: 'Claymore chop', greatsword_cleave: 'Executioner cleave', greatsword_tornado: 'Whirlwind', greatsword_wave: 'Cleave wave', greatsword_flurry: 'Impale rush',

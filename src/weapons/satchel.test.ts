@@ -1,7 +1,7 @@
 /**
  * Demolition Satchel Charges (Slot 3): throw-and-stick canvas demolition packs with remote RMB clacker detonation,
  * massive structural blast damage (`source: 'satchel'`, radius 10.5 m, damage 420), and pack + clacker viewmodel.
- * The pack is bottomless (no reload, 16 charges out at once), and a planted charge goes with what it is on (hold.ts):
+ * Four to a pack and a bag of spares, 16 charges out at once, and a planted charge goes with what it is on (hold.ts):
  * a body's bone, alive, as a ragdoll and on a cut limb; a vehicle's hit box; a driven vehicle's model.
  */
 import * as THREE from 'three';
@@ -110,7 +110,7 @@ describe('Satchel Charges (Slot 3 demolition weapon)', () => {
     expect(WEAPONS.satchel.base).toBe('rocket');
     expect(WEAPONS.satchel.mode).toBe('semi');
     expect(WEAPONS.satchel.round).toBe('grenade');
-    expect(WEAPONS.satchel.bottomless).toBe(true);
+    expect(WEAPONS.satchel.bottomless).toBeUndefined();
     expect(WEAPONS.satchel.grenade).toEqual({ speed: 19, gravity: 22, life: 14, radius: 10.5, blast: 420 });
     expect(UI_WEAPONS.satchel.name).toBe('Satchel Charge');
     expect(weaponIcon('satchel')).toContain('<svg');
@@ -137,8 +137,7 @@ describe('Satchel Charges (Slot 3 demolition weapon)', () => {
     expect(spawned[0]!.explosion?.kind).toBe('barrel');
     expect(muzzleFlashes).toBe(0);
     expect(r.record.sounds).toContain('grenade_throw');
-    // The pack is bottomless: the toss spent nothing.
-    expect(r.weapons.ammo('satchel').mag).toBe(WEAPONS.satchel.magSize);
+    expect(r.weapons.ammo('satchel').mag).toBe(WEAPONS.satchel.magSize - 1);
 
     // Wait for it to fly and stick to the wall.
     r.run(0.6);
@@ -184,10 +183,10 @@ describe('Satchel Charges (Slot 3 demolition weapon)', () => {
       expect(spec.damage).toBe(420);
       expect(spec.kind).toBe('barrel');
     }
-    // Demolition blast reaches world.objects.damageExplosivesInRadius with source: 'satchel'!
+    // The kill is the satchel's; to a wall the plain one is a light charge.
     expect(worldBlasts).toHaveLength(2);
     for (const wb of worldBlasts) {
-      expect(wb.source).toBe('satchel');
+      expect(wb.source).toBe('satchel_light');
       expect(wb.radius).toBe(10.5);
       expect(wb.damage).toBe(420);
     }
@@ -247,47 +246,42 @@ describe('Satchel Charges (Slot 3 demolition weapon)', () => {
     expect(r.record.explosions).toBe(0);
   });
 
-  it('has a bottomless pack: no reload, nothing spent, never dry, and the HUD shows no count', () => {
+  it('counts what is left: four to a pack, a reload from the bag, and an end to it', () => {
     r.wall(-7, 1);
     const ammo = r.weapons.ammo('satchel');
-    const { mag, reserve } = ammo;
-    const reloads: string[] = [];
-    const dry: string[] = [];
-    r.ctx.events.on('weapon:reload', e => reloads.push(e.phase));
-    r.ctx.events.on('weapon:empty', e => dry.push(e.weapon));
-
-    // More tosses than the old pack and its spares held (4 + 12), one after another with no reload between them.
-    for (let i = 0; i < 6; i++) {
+    expect([ammo.mag, ammo.reserve, ammo.maxReserve]).toEqual([4, 8, 16]);
+    const callouts: string[] = [];
+    (r.ctx.hud as unknown as { callout(text: string): void }).callout = text => callouts.push(text);
+    for (let i = 0; i < 4; i++) {
       r.tap('fire');
       r.run(1);
-      expect(r.weapons.reloading).toBe(false);
     }
-    expect(spawned).toHaveLength(6);
-    expect(r.combat.projectiles.stickyCount('satchel')).toBe(6);
-    expect(ammo.mag).toBe(mag);
-    expect(ammo.reserve).toBe(reserve);
+    expect(spawned).toHaveLength(4);
+    // The pack is empty and the next four are on their way.
+    r.run(2.2);
+    expect([ammo.mag, ammo.reserve]).toEqual([4, 4]);
 
-    // The reload key does nothing, and nothing ever started or asked for a reload.
-    r.tap('reload');
-    r.run(0.5);
-    expect(r.weapons.reloading).toBe(false);
-    expect(reloads).toEqual([]);
-    expect(dry).toEqual([]);
-    expect(r.record.sounds).not.toContain('reload_mag_out');
-    expect(r.weapons.current).toBe('satchel');
-
-    // The HUD reads it as it reads the bottomless-magazine perk: an infinity sign, no count, no reload or dry prompt.
     const ui = new HudState();
     r.ctx.progression = {} as typeof r.ctx.progression;
     r.ctx.waves = {} as typeof r.ctx.waves;
     ui.read(r.ctx);
-    expect(ui.weapon).toBe('satchel');
-    expect(ui.bottomless).toBe(true);
-    expect(ui.reloading).toBe(false);
-    r.weapons.switchTo('smg');
-    r.run(0.4);
-    ui.read(r.ctx);
-    expect(ui.bottomless).toBe(false);
+    expect([ui.bottomless, ui.mag, ui.reserve]).toEqual([false, 4, 4]);
+
+    // The last one thrown, the clacker stays in hand for what is planted; only once that has gone off is the gun put away.
+    ammo.mag = 1;
+    ammo.reserve = 0;
+    r.tap('fire');
+    r.run(1);
+    expect(r.weapons.current).toBe('satchel');
+    r.tap('fire');
+    r.run(1);
+    expect(spawned).toHaveLength(5);
+    expect(callouts).toEqual(['NO CHARGES LEFT · RMB DETONATE']);
+    expect(r.weapons.current).toBe('satchel');
+    r.tap('aim');
+    r.run(2);
+    expect(r.combat.projectiles.chargesOut('satchel')).toBe(0);
+    expect(r.weapons.current).not.toBe('satchel');
   });
 
   it('lets 16 charges be out at once, refuses the next with a callout, and throws again once they are set off', () => {
@@ -296,6 +290,7 @@ describe('Satchel Charges (Slot 3 demolition weapon)', () => {
     (r.ctx.hud as unknown as { callout(text: string): void }).callout = text => callouts.push(text);
     expect(TUNING.satchel.maxOut).toBe(16);
     for (let i = 0; i < TUNING.satchel.maxOut; i++) {
+      r.weapons.ammo('satchel').mag = 4;
       r.tap('fire');
       r.run(1);
     }
@@ -303,6 +298,7 @@ describe('Satchel Charges (Slot 3 demolition weapon)', () => {
     expect(r.combat.projectiles.chargesOut('satchel')).toBe(16);
 
     r.record.sounds.length = 0;
+    r.weapons.ammo('satchel').mag = 4;
     r.tap('fire');
     r.run(1);
     expect(spawned).toHaveLength(16);

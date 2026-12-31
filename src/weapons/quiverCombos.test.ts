@@ -296,6 +296,8 @@ describe('Tandem penetrator reliability & armoured vehicle one-shot', () => {
   });
 
   it('hands a boss or site that takes vehicle hits as they come (Rival Frame, Old Mother) the plain jet, not the armour-raised one', async () => {
+    // The missiles wander, and one in three times one of the four went by the box: what is asked here is what a jet is worth.
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const r = await makeRange();
     equip(r, ['quiverTandem']);
     const col = addBox(r, 0, 1.3, -24, 2.2, 1.3, 3.2, 'metal');

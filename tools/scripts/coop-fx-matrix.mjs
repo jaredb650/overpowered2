@@ -562,6 +562,21 @@ const CASES = [
       alike(s, w, ok, { same: ['muzzleFlash'], sounds: [...info.sounds, 'mgl_stick', 'stake_beep'] });
       ok(n(w.log.fx, 'beam') >= 3, `armed tripwire laser beam is drawn on the watcher (${n(s.log.fx, 'beam')} and ${n(w.log.fx, 'beam')})`, w.log.fx);
     } },
+  // The satchel's charges: thrown at the wall or the floor, then set off by right click (`then`). What stands on its own is the copy's own light and beam.
+  ...[['satchel-demo', 'satchelDemo', {}], ['satchel-mine', 'satchelMine', {}], ['satchel-claymore', 'satchelClaymore', { tracer: 20 }], ['satchel-shaped', 'satchelShaped', { beam: 3 }], ['satchel-tankmine', 'satchelTankMine', { beam: 1 }]].map(([id, mod, least]) => (
+    { id, weapon: 'satchel', mods: [mod], fire: { tap: 80 }, then: { at: 2600, action: 'aim' }, settle: 1600, shotAt: 1800, expect(s, w, ok) {
+      ok(s.sent.round >= 1 && w.drawn.round === s.sent.round, `the charge arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no copy is left lying there', w.projectiles);
+      ok(n(w.log.fx, 'explosion') >= 1 && n(w.log.fx, 'explosion') === n(s.log.fx, 'explosion'), `it went off on both (${n(s.log.fx, 'explosion')} and ${n(w.log.fx, 'explosion')})`, w.log.fx);
+      for (const [k, v] of Object.entries(least)) ok(n(w.log.fx, k) >= v && n(s.log.fx, k) >= v, `${k} is drawn on both (${n(s.log.fx, k)} and ${n(w.log.fx, k)})`, w.log.fx);
+    } })),
+  // `flat`: a mega-blast's booms and rubble are all round whoever hears them, quieter the farther off (fx/recipes/megaBlast.ts).
+  { id: 'satchel-ied', flat: /^(explosion_|vehicle_explode|concrete_crumble)/, weapon: 'satchel', mods: ['satchelIed'], fire: { hold: 1800 }, then: [{ at: 2600, action: 'aim' }, { at: 3500, action: 'aim' }], settle: 3500, shotAt: 1700, expect(s, w, ok) {
+    ok(s.sent.round >= 1 && w.drawn.round === s.sent.round, `the IED arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+    ok(n(w.log.sounds, 'phone_ring') === 1 && n(s.log.sounds, 'phone_ring') === 1, 'it rings on both screens', w.log.sounds);
+    ok(n(w.log.fx, 'explosion') >= 1, 'it went off on the watcher', w.log.fx);
+    ok(w.projectiles === 0, 'no copy is left lying there', w.projectiles);
+  } },
   { id: 'quiver-salvo', weapon: 'quiver', action: 'aim', fire: { tap: 80 }, settle: 3200, shotAt: 700, expect: launcher({ tol: 3 }) },
   { id: 'quiver-cluster', weapon: 'quiver', mods: ['quiverCluster'], dummies: 2, tough: true, fire: { hold: 600 }, settle: 3400, shotAt: 950,
     expect(s, w, ok) {
@@ -1377,6 +1392,13 @@ export default async function (host, { sleep, outDir }) {
           await shotAt();
           await pair();
         }
+        // `then`: more presses, each `at` ms after the first (a planted charge's right click).
+        for (const next of [c.then ?? []].flat()) {
+          await sleep(Math.max(0, next.at - (Date.now() - started)));
+          await shooter.evaluate(hold, [next.action, true]);
+          await sleep(80);
+          await shooter.evaluate(hold, [next.action, false]);
+        }
         await sleep(c.settle + (NET ? 500 : 0));
         if (c.prep === 'smart') await shooter.evaluate(() => { window.__op2.ctx.weapons.smartOn = false; });
         // A perk granted for a case ends with the case: Bloodthirst's bottomless magazine made the reload case that follows
@@ -1398,7 +1420,7 @@ export default async function (host, { sleep, outDir }) {
           // What holds for every weapon: nothing of a friend's gun plays in the watcher's own head, the watcher sent nothing
           // of its own, and nothing drawn hurt or lit anything on the watcher's copy of the enemies.
           // (Not a weapon's: the team's slow-mo coming and going, which Gun Kata starts, and the watcher's own perk running out.)
-          const flat = w.log.flat.filter(id => !/^(ui_|music|hit_|kill_|headshot|loop:amb|amb_|step|foot|land|wind|heartbeat|loop:wind|loop:music|time_warp_|perk_)/.test(id));
+          const flat = w.log.flat.filter(id => !/^(ui_|music|hit_|kill_|headshot|loop:amb|amb_|step|foot|land|wind|heartbeat|loop:wind|loop:music|time_warp_|perk_)/.test(id) && !c.flat?.test(id));
           ok(flat.length === 0, 'no sound of the friend\'s weapon is unplaced', flat);
           ok(sum(w.sent) - w.sent.bytes - w.sent.held === 0, 'the watcher sent nothing of its own', w.sent);
           result.watchers[name] = { drawn: w.drawn, watched: w.watched, fx: w.log.fx, decals: w.log.decals, sounds: w.log.sounds, soundDelays: w.log.soundDelays, flashes: w.log.flashes, loops: w.log.loops, lights: w.log.lights };

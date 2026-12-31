@@ -837,6 +837,31 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 1900, wave: 9,
     lore: 'A cradle for one very large rocket, assembled from the price of three. It is slow, it can be steered, and it clears eighteen metres of whatever was there. Procurement suggests addressing it to a courtyard rather than a person.',
   },
+  // The satchel's charges (weapons/charges.ts). None before the satchel itself (wave 3), all by round 9 of Endless Humans (`lockWave`).
+  satchelDemo: {
+    price: 1000, wave: 6,
+    lore: 'The satchel as the demolition trade knows it: four times the filling, for walls, columns and the buildings they were holding up. The Council recommends being outside, and says so in writing.',
+  },
+  satchelMine: {
+    price: 800, wave: 4,
+    lore: 'A pressure plate over a modest charge. Lay it where people walk. It does not require a contractor\'s attention, only somebody else\'s foot.',
+  },
+  satchelClaymore: {
+    price: 1000, wave: 5,
+    lore: 'A curved plate on two pairs of legs, and several hundred steel balls that all leave in one direction. The front is marked. Procurement has stopped accepting returns from contractors who did not read it.',
+  },
+  satchelShaped: {
+    price: 1300, wave: 7,
+    lore: 'A dish of copper that arrives as a spear. Sticks to a wall, watches a line, and sends one jet down it through personnel, plate and the vehicle they came in. There is very little explosion. There is very little of anything afterwards.',
+  },
+  satchelIed: {
+    price: 1600, wave: 9,
+    lore: 'Two artillery shells, a battery and a prepaid telephone. It cannot be thrown and should not be dropped. Plant it, step away, extend the aerial and place the call. The Council does not accept the charges.',
+  },
+  satchelTankMine: {
+    price: 1100, wave: 7,
+    lore: 'Nine kilos of patience. It ignores pedestrians, whom the Council considers a separate line item, and settles any vehicle that drives across it.',
+  },
   rocketBunker: {
     price: 1300, wave: 7,
     lore: 'Hardened delay-fuzed penetrator warheads replacing standard rockets while fitted. Punches cleanly through one wall or barricade and detonates on the far side with a tight interior blast.',

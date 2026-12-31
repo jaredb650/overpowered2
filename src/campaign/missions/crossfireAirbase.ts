@@ -45,6 +45,7 @@ const RAID_LOADOUT: Loadout = {
   grenades: 4,
   exclusiveMods: true,
   mods: [
+    'satchelDemo',
     // Gimlet: short barrel, suppressor, magwell, laser, red dot (replaces issued ACOG)
     'gimletShort',
     'gimletCan',

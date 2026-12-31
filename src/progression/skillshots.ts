@@ -232,6 +232,11 @@ const MOVES: Record<string, Reward> = {
   rocket_siege: reward('EVICTION NOTICE', 75),
   kiln_thermite: reward('BURN THROUGH', 75),
   howitzer_cluster: reward('CARPET BOMB', 75),
+  satchel_mine: reward('WATCH YOUR STEP', 75),
+  satchel_claymore: reward('FRONT TOWARD ENEMY', 75),
+  satchel_shaped: reward('COPPER PLATED', 75),
+  satchel_tankmine: reward('SPEED BUMP', 100),
+  satchel_ied: reward('COLLECT CALL', 75),
   quiver_airburst: reward('CLOUD BURST', 75),
   quiver_braid: reward('CROSS STITCH', 75),
   quiver_braid_far: reward('LONG THREAD', 100),
@@ -341,7 +346,7 @@ const WEAPON_KILLS: Record<WeaponId, string> = {
 export function basicKill(source: string): string {
   if (Object.hasOwn(WEAPON_KILLS, source)) return WEAPON_KILLS[source as WeaponId];
   // Mounted weapons and their variants already identify the vehicle and attack in the source.
-  if (/^(frame|emplacement|viper|moto|quad|jackal|aegis|bastion|kestrel|valkyrie|harrier|raptor|hornet|lancer|ac130|gunship|quiver|rocket)_/.test(source)) {
+  if (/^(frame|emplacement|viper|moto|quad|jackal|aegis|bastion|kestrel|valkyrie|harrier|raptor|hornet|lancer|ac130|gunship|quiver|rocket|satchel)_/.test(source)) {
     return source.replaceAll('_', ' ').toUpperCase();
   }
   return 'ELIMINATED';

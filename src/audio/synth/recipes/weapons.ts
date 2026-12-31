@@ -15,6 +15,24 @@ export const weapons = [
     click(s, 2400, 0.8);
     s.at(0.095, () => { click(s, 3400, 1); clank(s, 1600, 0.35, 0.03); });
   }),
+  // The IED's telephone: the lid, the aerial drawn out section by section, a key, and the ring from the thing on the ground.
+  r('phone_flip', { dur: 0.22, mix: 'foley' }, s => {
+    s.noise('pink', 0.09).bp(1500, 0.9).env(swell(0.05, 0.03, 0.3)).out(0.5);
+    s.at(0.085, () => { click(s, 2100, 0.9); clank(s, 1250, 0.18, 0.02); });
+  }),
+  r('phone_antenna', { dur: 0.42, mix: 'foley', expect: { trend: 1 } }, s => {
+    s.noise('pink', 0.26).bp([[0, 1700], [0.26, 4200]], 2.2).env(swell(0.13, 0.12, 0.35)).out(0.5);
+    for (let i = 0; i < 3; i++) s.at(0.07 + i * 0.085, () => click(s, 2600 + i * 700, 0.55 + i * 0.15, 0.006));
+  }),
+  r('phone_key', { dur: 0.12, mix: 'reward', over: { volume: 0.34, maxVoices: 3 } }, s => {
+    s.osc('sine', 770, 0.1).env(perc(0.095, 0.6, 0.003)).out(0.6);
+    s.osc('sine', 1336, 0.1).env(perc(0.095, 0.6, 0.003)).out(0.6);
+  }),
+  // Two bars of nobody's favourite tune out of a speaker the size of a coin.
+  r('phone_ring', { dur: 0.98, mix: 'enemyFx', over: { volume: 0.7, near: 9, far: 90, priority: 7, maxVoices: 2 } }, s => {
+    [1319, 1568, 2093, 1568, 1319, 1760, 2349, 2093].forEach((f, i) => s.at(i * 0.118, () =>
+      s.osc('square', f, 0.105).lp(5200).env(perc(0.1, 0.8, 0.003)).out(0.42)));
+  }),
   r('revolver_open', { dur: 0.42, mix: 'foley' }, s => {
     click(s, 1800, 0.9);
     for (let i = 0; i < 5; i++) s.at(0.09 + i * 0.045, () => click(s, 3000 + i * 180, 0.32, 0.006));

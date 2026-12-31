@@ -70,6 +70,7 @@ function copyBlast(to: ExplosionSpec, from: ExplosionSpec): void {
   to.damage = from.damage;
   to.kind = from.kind;
   to.source = from.source;
+  to.wreck = from.wreck;
   to.team = from.team;
   to.instakill = from.instakill;
   to.selfDamage = from.selfDamage;
@@ -1929,8 +1930,8 @@ export class Combat implements CombatSystem {
     this.blastPlayer(center, spec);
     this.projectiles.caughtInBlast(center, radius);
     if ((!spec.worldObject || spec.crash) && !spec.playerOnly && !spec.sparesWorld) {
-      if (this.salvo) this.breakage.push({ at: center.clone(), radius, damage: spec.damage, source: spec.source });
-      else c.world.objects?.damageExplosivesInRadius(center, radius, spec.damage, spec.source);
+      if (this.salvo) this.breakage.push({ at: center.clone(), radius, damage: spec.damage, source: spec.wreck ?? spec.source });
+      else c.world.objects?.damageExplosivesInRadius(center, radius, spec.damage, spec.wreck ?? spec.source);
     }
     if (!spec.playerOnly) {
       const incendiary = spec.kind === 'thermobaric'
