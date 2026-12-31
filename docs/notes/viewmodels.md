@@ -1099,6 +1099,17 @@ light on it is the sights' white paint, the reflex sight's dot, the laser and th
 
 ## The kicks' animations (kicks-and-parkour, 2026-12-05 and 06)
 
+**One standard (owner, 2026-12-31: the Sparta and dive kicks looked stubby).** Every kick has a wind-up of at least four frames, a
+whole leg with the thigh in the picture at the hit, about 0.08 s held out in him, and a recovery you can follow.
+
+- *Straight kicks* (`kicks/drive.ts`: Sparta, back, dash, boost, ledge push, vault, dive): the boot goes to 1.32 to 1.46 m ahead,
+  where it stopped at 1.00 to 1.31, with the knee two thirds down the picture. Law marks `HELD_OUT`.
+- *Spinning kicks* (`kicks/whip.ts`: roundhouse, tornado): the knee comes up folded on the kicking side, the shin whips round it
+  in one tilted plane, and the leg lies across the picture at the hit, then goes out the other side. Law 4 reads the lead in the
+  last fifth of the stroke (`LawSpec.whips`), because the knee gets there first.
+- *Slide tackle*: the boot to 1.38 m (was 1.08), the chamber further from the lens.
+- Unchanged: both side kicks, axe, spinning back kick, flying knee, wall kick, leg sweep, stomp. The ledge hook only has its new times.
+
 Every kick's leg pose is a pure function of its `KickFrame` in `kicks/ground.ts`, `air.ts` or `parkour.ts` (layout above), drawn by
 `legs.ts`, with its camera and sounds as `cues` beside it. The nine laws of a kick (chamber seen, hold, snap, reach at
 `impactAt`, hit load, no pop, gun clear, camera within its caps, limbs clear of the eye) are measured from the pose function by

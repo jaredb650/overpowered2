@@ -168,7 +168,7 @@ describe('parkour kick animations', () => {
 
   it('ledgeKick keeps variant 0 hook level at y = -0.36 and variant 1 push aimed high', () => {
     const T = timesOf('ledgeKick');
-    for (let t = 0.045; t <= 0.20; t += 0.005) {
+    for (let t = T.chamberEnd - 0.014; t <= T.liveEnd - 0.01; t += 0.005) {
       const out = sampleFrame('ledgeKick', { t, u: t / T.duration, duration: T.duration, time: t, aim: 0, hitT: -1, variant: 0 });
       expect(out.R.ankle.y).toBeCloseTo(-0.36, 4);
     }

@@ -8,10 +8,11 @@
 //     --seconds 1 --w 1440 --h 900 --dpr 2 --timeout 900 --out tools/out/review/kicks-final/reel-1.mp4
 //
 // REEL = 1 (ground), 2 (air), 3 (wall and parkour), 4 (bodies, kills and the burst), kgKnee / kgWall / kgDive / kgSide / kgDash (kill gore, 2026-12-06), live (the flying side kick on a live
-// trooper, 2026-12-06). REEL_ONLY=<name,...> plays some scenes of
+// trooper, 2026-12-06), look (every kick redone 2026-12-31), chain (the kick chain, 2026-12-31). REEL_ONLY=<name,...> plays some scenes of
 // the chapter. --seconds 1 makes the clip exactly as long as the chapter (clip.mjs records until `during` returns).
 // `during` returns, per scene, when it started (seconds into the chapter), its hits, kills and burst count.
 import { SCENES, makePg, prelude, KEYS_HELD } from './kick-parkour.mjs';
+import { ROUTES, drive } from './kick-chain.mjs';
 
 /** Seconds a scene's troopers settle behind its card (kick-parkour.mjs waits 3 s; 1.6 is enough for a man to stop stumbling). */
 const SETTLE_MS = 1600;
@@ -272,7 +273,37 @@ async function wall(h, pg, kind, withMan) {
   await pg.sim('forward', false);
 }
 
+/** A route of the kick chain (kick-chain.mjs), played by its own driver. */
+const chain = (name, ms = 2600) => async (h, pg) => {
+  const route = ROUTES[name];
+  await pg.ev(w => { const W = window.__op2.ctx.weapons; if (w) W.give(w); W.switchTo(w ?? 'smg'); }, route.weapon ?? null);
+  await pg.ev(men => { window.pg.put(0, 6, -0.08); for (const [x, z] of men) window.kp.man(x, z); }, route.men);
+  await h.sleep(3000);
+  await pg.ev(() => window.kp.mark());
+  await pg.ev(drive, route);
+  await h.sleep(ms > 2400 ? 2400 : ms);
+};
+for (const name of Object.keys(ROUTES)) OWN[`chain:${name}`] = chain(name);
+
 const CHAPTERS = {
+  look: { name: 'The new look', scenes: [
+    ['sparta', 'Sparta kick'],
+    ['dive', 'Dive kick'],
+    ['roundhouse', 'Roundhouse (D + F)'],
+    ['tornado', 'Tornado (jump, D + F)'],
+    ['dash', 'Dash kick'],
+    ['tackle', 'Slide tackle'],
+    ['vaultOpen', 'Vault kick'],
+  ] },
+  chain: { name: 'Kick chains', scenes: [
+    ['chain:lift', 'Keep him up: S+F, A+F, D+F, A+F, then F'],
+    ['chain:chase', 'Run him down: F, F, F'],
+    ['chain:crowd', 'Next man: F, A+F, D+F'],
+    ['chain:spin', 'Spinning finish: S+F, A+F, W+F'],
+    ['chain:kneeSolo', 'Flying knee on its own: no slow motion'],
+    ['chain:knee', 'Flying knee in a chain, gun out: quick slow motion, then gone'],
+    ['chain:kneeBlade', 'Flying knee in a chain, katana out: the prompt'],
+  ] },
   1: { name: 'Ground', scenes: [
     ['sparta', 'Sparta kick'],
     ['knee', 'Ground knee, then a Sparta kick: LAUNCH'],
@@ -358,7 +389,7 @@ function install() {
     #reel-cap { position: fixed; left: 28px; bottom: 26px; z-index: 99998; display: none; padding: 8px 14px; background: rgba(5,9,14,0.72);
       color: #e8eef4; font: 600 22px system-ui, sans-serif; border-left: 4px solid #7fb4e8; }
     /* The Test Range's numbers under the crosshair (lab/overlay.ts): not for the reel. */
-    .lab-aim { display: none !important; }`;
+    .lab-aim, .lab-hint { display: none !important; }`;
   document.head.appendChild(css);
   const card = document.createElement('div');
   card.id = 'reel-card';

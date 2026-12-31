@@ -97,11 +97,11 @@ describe('remote player animation', () => {
     const { frame, onShot, point } = setup();
     const p = frame({ meleeKind: 'kick', meleeSeq: 255, flags: F.alive | F.firing });
     const standing = point('boot', 1);
-    frame({}, 0.12);
+    frame({}, 0.17);
     expect(point('boot', 1).z).toBeLessThan(standing.z - 0.75);
     expect(point('boot', 1).y).toBeGreaterThan(0.9);
     expect(onShot).not.toHaveBeenCalled();
-    frame({ flags: F.alive }, 0.3);
+    frame({ flags: F.alive }, 0.4);
     frame();
     expect(p.motion.action).toBeNull();
     frame({ meleeSeq: 0 });

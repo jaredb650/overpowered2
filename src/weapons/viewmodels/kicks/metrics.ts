@@ -287,7 +287,7 @@ export function measure(move: KickMove): KickMetrics {
 
   // Law 4.
   let lead = Infinity;
-  const mid = Math.round(holdEnd + (iFull - holdEnd) / 2);
+  const mid = Math.round(holdEnd + (iFull - holdEnd) * (law.whips ? 0.8 : 0.5));
   for (let i = mid; i <= iFull; i++) {
     _a.subVectors(v(S, i, _b), v(R, i, _c));
     lead = Math.min(lead, axe ? -_a.z : _a.dot(_line));

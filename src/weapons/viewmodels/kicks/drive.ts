@@ -55,28 +55,37 @@ const SIDE = {
 } as const;
 
 export const DRIVES = {
+  /**
+   * The straight kicks (owner, 2026-12-31: the Sparta and the dive kick "look stubby compared to the other kicks"). They
+   * stopped at 1.04 to 1.08 m, so the thigh never left the bottom edge and only a shin and a boot showed. They go out as
+   * far as the side kicks now, the knee two thirds down the picture and the thigh in it.
+   */
   kick: {
-    ...FRONT, chamber: [0.09, -0.53, -0.625], thrust: [0.02, -0.10, -1.04],
-    give: 0.052, push: 0.060, brace: 0.045,
+    ...FRONT, chamber: [0.10, -0.46, -0.70], thrust: [0.02, -0.13, -1.38],
+    folded: [0.36, 0.86, 0.32], extended: [0.15, -0.25, 0.955], hipOut: [0.34, -0.60, 0.72],
+    toe: [0.10, 0.86, 0.49],
+    give: 0.060, push: 0.105, brace: 0.078,
   },
   backKick: {
-    ...FRONT, chamber: [0.09, -0.54, -0.54], thrust: [0.03, -0.22, -1.00],
-    folded: [0.40, 0.89, 0.21], extended: [0.25, -0.20, 0.95],
-    give: 0.063, push: 0.135, brace: 0.061,
+    ...FRONT, chamber: [0.10, -0.48, -0.66], thrust: [0.03, -0.24, -1.32],
+    folded: [0.40, 0.89, 0.21], extended: [0.25, -0.22, 0.94], hipOut: [0.36, -0.58, 0.73],
+    give: 0.063, push: 0.135, brace: 0.070,
   },
   dashKick: {
-    ...FRONT, chamber: [0.08, -0.53, -0.625], thrust: [0, -0.06, -1.06],
-    folded: [0.41, 0.90, 0.17], hipOut: [0.40, -0.61, 0.69],
-    give: 0.067, push: 0.078, brace: 0.052,
+    ...FRONT, chamber: [0.09, -0.46, -0.70], thrust: [0, -0.10, -1.40],
+    folded: [0.41, 0.88, 0.24], extended: [0.17, -0.25, 0.955], hipOut: [0.42, -0.58, 0.70],
+    toe: [-0.12, 0.88, 0.46],
+    give: 0.067, push: 0.105, brace: 0.072,
   },
   boostKick: {
-    ...FRONT, chamber: [0.07, -0.555, -0.66], thrust: [0, -0.12, -1.24],
-    toe: [-0.14, 0.88, 0.45], extended: [0.12, -0.24, 0.965],
-    give: 0.087, push: 0.12, brace: 0.059,
+    ...FRONT, chamber: [0.07, -0.50, -0.72], thrust: [0, -0.12, -1.46],
+    toe: [-0.14, 0.88, 0.45], extended: [0.14, -0.25, 0.96], hipOut: [0.32, -0.60, 0.73],
+    give: 0.087, push: 0.12, brace: 0.080,
   },
   ledgeKick: {
-    ...FRONT, chamber: [0.14, -0.58, -0.52], thrust: [0.02, -0.02, -1.04],
-    give: 0.058, push: 0.072, brace: 0.053,
+    ...FRONT, chamber: [0.14, -0.50, -0.62], thrust: [0.02, -0.07, -1.34],
+    extended: [0.15, -0.26, 0.955], hipOut: [0.34, -0.60, 0.72],
+    give: 0.058, push: 0.085, brace: 0.064,
   },
   spinningBackKick: {
     // Fold across the centre line with the knee inside the heel. Drive back to the crosshair.
@@ -95,17 +104,24 @@ export const DRIVES = {
     give: 0.085, push: 0.126, brace: 0.090,
   },
   vaultKick: {
-    ...FRONT, chamber: [0.145, -0.29, -0.74], thrust: [0.18, -0.17, -1.31],
+    ...FRONT, chamber: [0.145, -0.29, -0.74], thrust: [0.17, -0.17, -1.42],
     folded: [0.78, 0.47, -0.36], hipIn: [-0.46, -0.80, 0.38],
-    extended: [0.14, -0.10, 0.98], toe: [0.08, 0.97, 0.22],
-    give: 0.077, push: 0.095, brace: 0.056,
+    extended: [0.17, -0.14, 0.97], hipOut: [0.30, -0.56, 0.77], toe: [0.08, 0.97, 0.22],
+    give: 0.077, push: 0.105, brace: 0.070,
   },
   diveKick: {
-    ...FRONT, chamber: [0.13, -0.54, -0.60], thrust: [0.14, -0.07, -1.08],
-    folded: [0.36, 0.93, 0.05], toe: [0.14, 0.90, 0.42],
-    give: 0.073, push: 0.098, brace: 0.060,
+    ...FRONT, chamber: [0.15, -0.44, -0.72], thrust: [0.13, -0.12, -1.42],
+    folded: [0.40, 0.90, 0.16], extended: [0.17, -0.25, 0.95], hipOut: [0.34, -0.58, 0.74],
+    toe: [0.14, 0.92, 0.36],
+    give: 0.080, push: 0.125, brace: 0.085,
   },
 } as const satisfies Record<string, Drive>;
+
+/**
+ * The straight kicks' own marks for law 6 (and a longer reach's for law 3): the leg stays out in him about 0.08 s and is drawn
+ * back over the next 0.13, as the side kicks' is, where the plan's snap was gone in 0.14 (owner, 2026-12-31: consistent kicks).
+ */
+export const HELD_OUT = { holdMax: 0.05, extendMax: 0.05, path: 0.55, peakSpeed: 14, recoilWithin: 0.23 } as const;
 
 type Move = keyof typeof DRIVES;
 const SPIN_TOE_IN: Point = [-0.88, 0.24, -0.43];
@@ -137,7 +153,7 @@ export function driveAnim(move: Move): KickAnim {
   const release = T.chamberEnd + (spin ? 0.004 : side ? 0 : 0.005);
   const seatEarly = move === 'dashKick' || pair;
   const seat = T.impactAt - (seatEarly ? 0.001 : 0);
-  const dipBy = side ? 0.080 : T.chamberEnd * 0.69;
+  const dipBy = side ? 0.080 : vault ? 0.034 : Math.min(0.055, T.chamberEnd * 0.69);
 
   return (f, out) => {
     const t = f.t;
@@ -150,14 +166,14 @@ export function driveAnim(move: Move): KickAnim {
     const brace = Math.min(P.brace, remaining * 0.32);
     const retract = hit ? contact + brace : live;
     const foldBy = retract + Math.min((f.duration - retract) * (side ? 2 / 3 : 0.60),
-      side ? (flying ? 0.15 : 0.133) : 0.156 - brace);
+      side ? (flying ? 0.15 : 0.133) : 0.215 - brace);
     const coil = side ? clamp01((t - liftBy) / (T.chamberEnd - liftBy)) : 1;
     // Let the deeper pullback settle into a visible chamber before the back kick fires.
     const wind = spin ? (1 - ease(coil)) ** 2 : 1 - (0.6 * ease(coil) + 0.4 * coil);
     // The shorter drives seat the sole just before the impact tick.
     const attack = clamp01((t - release) / (seat - release));
     // The boot accelerates through contact. The joint starts opening ahead of the heel.
-    const stroke = attack ** (side ? 1.93 : vault ? 1.82 : 1.43);
+    const stroke = attack ** (side ? 1.93 : vault ? 2.05 : 1.86);
     const compression = ease(elapsed / (brace * 0.42));
     const follow = ease((elapsed / brace - 0.42) / 0.58);
     const coast = hit ? contact - T.impactAt : elapsed;

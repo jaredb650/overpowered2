@@ -74,7 +74,7 @@ describe('the sweeping kicks\' boot table (kickArc.ts)', () => {
   it('a man the kicker flies past meets the boot even when they pass each other between two frames (tornado)', () => {
     const arc = bootArcOf('tornadoR')!;
     // Boot and man cross inside one 60 fps frame: the boot sweeps right while the man drifts left across the view.
-    const tm = arc.from + 0.04;
+    const tm = arc.from + 0.06;
     const boot = arc.bearing[Math.round(tm * ARC_RATE)]!;
     const t0 = tm - FRAME / 2;
     const t1 = tm + FRAME / 2;

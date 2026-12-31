@@ -18,7 +18,7 @@ import type { MissionRunner } from './runner';
 
 const walking: readonly DrillId[] = ['crouch', 'vault', 'slide', 'mantle', 'dash', 'chimney', 'jet',
   'parry', 'fire', 'reload', 'shop', 'thermal', 'question', 'release', 'unmount'];
-const aerial = new Set(['diveKick', 'sideKick', 'flyingKnee', 'tornado']);
+const aerial = new Set(['diveKick', 'sideKick', 'flyingKnee', 'kneeSolo', 'tornado']);
 const cyan = '#75edff';
 
 export class Retraining {

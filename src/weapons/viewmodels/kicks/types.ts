@@ -108,6 +108,11 @@ export interface LawSpec {
    * (0.18). The owner's leg sweep (the view swings about 25 degrees with the boot) has its own.
    */
   readonly camYaw?: number;
+  /**
+   * A swing whose knee gets there first and whose lower leg then whips round it (the roundhouse, the tornado): law 4's lead is
+   * read in the last fifth of the stroke, not its second half.
+   */
+  readonly whips?: boolean;
   /** Law 1 is read on this leg when the chamber the player sees is not the striking leg's; default `leg`. */
   readonly chamberLeg?: 'L' | 'R';
   /**

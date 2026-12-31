@@ -6,6 +6,7 @@
  *  - no cue rolls or turns the gun (dip stays in [0, 1])
  *  - move-specific guarantees: flyingSideKick full reach (~1.55 m at impactAt), boostKick rock-solid flight, springOff dip
  */
+import { HELD_OUT } from './drive';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { lookup } from '../../../audio/catalog';
@@ -521,10 +522,12 @@ describe('flyingKnee switch-knee pose sheet checks (docs/proposals/flying-knee-s
     expect(lawFailures(m)).toEqual([]);
   });
 
-  it('check 14: only the flying knee and chambered flying side kick have the slow law marks', () => {
+  it('check 14: only the flying knee and flying side kick have slow marks; the dive and boost only hold the leg out longer', () => {
     for (const move of AIR_MOVES) {
-      const isSlow = move === 'flyingKnee' || move === 'flyingSideKick';
-      expect(DEFS[move].law.slow !== undefined, move).toBe(isSlow);
+      const { slow } = DEFS[move].law;
+      if (move === 'flyingKnee' || move === 'flyingSideKick') expect(slow?.extendMax, move).toBeGreaterThan(0.05);
+      else if (move === 'diveKick' || move === 'boostKick') expect(slow, move).toBe(HELD_OUT);
+      else expect(slow, move).toBeUndefined();
     }
   });
 });

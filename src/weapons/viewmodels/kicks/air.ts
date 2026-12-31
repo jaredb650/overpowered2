@@ -10,8 +10,9 @@ import type { KickMove } from '../../../core/gameplay';
 import {
   DIVE_KICK, FLYING_KNEE, FLYING_SIDE_KICK, KICK_CONTACT, TORNADO, reachOf, timesOf,
 } from '../../melee/kickData';
-import { bend, DRIVES, driveAnim, ease as smooth } from './drive';
-import { followArc, SHIN, THIGH, along, clamp01, kneeOf, lerp3, mix, setLeg } from './solve';
+import { bend, DRIVES, HELD_OUT, driveAnim, ease as smooth } from './drive';
+import { SHIN, THIGH, along, clamp01, kneeOf, lerp3, mix, setLeg } from './solve';
+import { WHIPS, whipAnim } from './whip';
 import type { Cue, KickAnim, KickDef, KickDefs, KickFrame, KickOut, LegPose } from './types';
 
 export { SIDE_TIMES } from './drive';
@@ -65,10 +66,6 @@ export const POSES = {
    * Left knee flashes up first as the body spins, then the right leg whips in a single tilted plane across head height.
    */
   tornado: {
-    hipRest: [0.18, -0.46, 0.14],
-    hipChamber: [0.10, -0.34, -0.18],
-    hipSweep: [0.06, -0.36, -0.18],
-    rest: [0.22, -0.92, 0.10],
     // Other leg (left for tornadoL): flashes up clearly through lower-left of picture 0..0.09 as the body spins.
     turnHip: [-0.18, -0.44, 0.02],
     turnRest: [-0.24, -0.92, 0.08],
@@ -277,7 +274,8 @@ const kneeAnim: KickAnim = (f, out) => {
   }
 
   // --- Right leg (striking knee) ---
-  const aimY = Math.max(-0.10, Math.min(0.12, f.aim * 0.6));
+  // A man high in the air (a chain) is met with the knee a little lower, so the slow motion shows him over it and not a thigh.
+  const aimY = Math.max(-0.10, f.aim > 0 ? -0.12 * Math.min(1, f.aim / 0.35) : f.aim * 0.6);
   _v0.set(R_CHAMBER.knee[0], R_CHAMBER.knee[1], R_CHAMBER.knee[2]);
   _v1.set(P.rStrike.knee[0], P.rStrike.knee[1] + aimY, P.rStrike.knee[2]);
   _line.subVectors(_v1, _v0).normalize();
@@ -344,144 +342,28 @@ const kneeAnim: KickAnim = (f, out) => {
 };
 
 /**
- * 7.12 Tornado kick (`tornadoL`: dir = -1, right leg strikes right -> left; `tornadoR`: dir = +1, exact mirror in X):
- *  - 0.00..0.09: other knee flashes up through bottom of picture (first half of spin), then drops out.
- *  - 0.00..0.09: striking knee chambers high at the right/left edge, folded tight (`fold <= 0.55`, `kneeSeen`).
- *  - hold straddling 0.09 (`0.080..0.094`), then whips in ONE tilted plane (`offPlane == 0`) across head height,
- *    reaching apex (pure sideways tangent across centre so instep faces dead into target!) right at `impactAt = 0.12`.
- *  - hit: 0.06 m give back along the arc (on-plane) for 0.028 s, then sweeping follow-through across to opposite side
- *    and smooth fold down and out the bottom.
- *  - miss: continues around the same plane at ~1/3 speed until `liveEnd` (0.30), then folds smoothly down and out.
+ * 7.12 Tornado kick: the other knee flashes up through the near corner as the body spins (the first half of the turn), then the
+ * striking leg whips across at head height (`whip.ts`).
  */
 const TORNADO_TIMES = timesOf('tornadoL');
-const TORNADO_CH_ARRIVE = TORNADO_TIMES.chamberEnd - 0.012; // 0.078
-const TORNADO_HOLD_END = TORNADO_TIMES.chamberEnd + 0.007; // 0.098 -> hold ~0.020 s straddling 0.09 (i=20..23 still)
-const TORNADO_EXT_END = TORNADO_TIMES.impactAt; // 0.120 -> ext ~0.022 s, full right at iImp=29 (0.1208)
-
-/** Point on the tornado's single tilted sweep plane via affine coordinates (a, b) on Pch, Pimp, Pend (exact offPlane = 0). */
-function tornadoPlanePoint(dir: 1 | -1, a: number, b: number, aim: number, out: THREE.Vector3): THREE.Vector3 {
-  // Written for tornadoL (dir = -1, right leg sweeping right -> left); tornadoR (dir = +1) mirrors X exactly.
-  // Pch = [0.14, -0.32, -0.58], Pimp = [0.04, 0.02, -1.08], Pend = [-0.74, -0.22, -0.62].
-  const xL = 0.14 + a * (0.04 - 0.14) + b * (-0.74 - 0.14);
-  const y = -0.32 + a * (0.02 - -0.32) + b * (-0.22 - -0.32) + aim;
-  const z = -0.58 + a * (-1.08 - -0.58) + b * (-0.62 - -0.58);
-  return out.set(-dir * xL, y, z);
-}
-
-/**
- * Smooth planar arc on the tornado's tilted plane, parameterised by `s` in [0, 2]:
- *   - s = 0 (chamber): (a=0, b=0) -> [0.14, -0.32, -0.58] (knee clearly on screen, fold ~0.40 m)
- *   - s = 0..1 (whip): arcs wide out to the right (-b) and past apex (a2 > 1), then lashes right -> left across head
- *     height to (a=1, b=0) with tangent slightly back-and-down so the pointed instep hits square (face < 15 deg)
- *   - s = 1..2 (follow): C1-continuous carry across to (a=0, b=1) -> [-0.74, -0.22, -0.62]
- */
-function tornadoArc(dir: 1 | -1, s: number, aim: number, out: THREE.Vector3): THREE.Vector3 {
-  const c = Math.max(0, Math.min(2.05, s));
-  if (c <= 1) {
-    const u = 1 - c;
-    const a = 3 * u * u * c * 0.48 + 3 * u * c * c * 1.18 + c * c * c * 1.0;
-    const b = 3 * u * u * c * -0.56 + 3 * u * c * c * -0.36;
-    return tornadoPlanePoint(dir, a, b, aim, out);
-  }
-  const k = Math.min(1, c - 1);
-  const u = 1 - k;
-  const a = u * u * 1.0 + 2 * u * k * 0.73;
-  const b = 2 * u * k * 0.54 + k * k * 1.0;
-  return tornadoPlanePoint(dir, a, b, aim, out);
-}
+const TORNADO_HOLD_END = TORNADO_TIMES.chamberEnd + 0.007;
 
 function tornadoAnim(dir: 1 | -1): KickAnim {
-  const T = TORNADO_TIMES;
-  return (f: KickFrame, out: KickOut): void => {
-    const P = POSES.tornado;
-    const strike = dir > 0 ? out.L : out.R;
+  const P = POSES.tornado;
+  const gone = TORNADO_TIMES.chamberEnd;
+  return whipAnim('tornadoL', dir, (t, out) => {
     const other = dir > 0 ? out.R : out.L;
-    const t = f.t;
-
-    // Other leg: first half of the spin, knee flashes up through bottom of picture 0..0.09, then off-screen hidden.
-    if (t < 0.09) {
-      const k = Math.sin((t / 0.09) * Math.PI);
-      _h.set(dir * -P.turnHip[0], P.turnHip[1], P.turnHip[2]);
-      _a.set(
-        dir * mix(-P.turnRest[0], -P.turnPeak[0], k),
-        mix(P.turnRest[1], P.turnPeak[1], k),
-        mix(P.turnRest[2], P.turnPeak[2], k),
-      );
-      _toe.set(dir * 0.25, 0.38, -0.89);
-      setLeg(other, _h, _a, _pole.set(dir * 0.35, 0.85, -0.35), _toe);
-    } else {
-      other.visible = false;
-    }
-
-    const restX = -dir * P.rest[0];
-    const restY = P.rest[1];
-    const restZ = P.rest[2];
-    const hipChX = -dir * P.hipChamber[0];
-    const hipSwX = -dir * P.hipSweep[0];
-
-    let arcS = -1;
-    let foldOutT = 0;
-
-    // Constant outward-upward pole: knee stays cleanly in picture at chamber, ankle leads through whip, zero pop.
-    _pole.set(-dir * 0.42, 0.90, 0.16);
-
-    if (t < TORNADO_CH_ARRIVE) {
-      const e = 1 - (1 - t / TORNADO_CH_ARRIVE) ** 1.78;
-      tornadoArc(dir, 0, f.aim, _v0);
-      _a.set(mix(restX, _v0.x, e), mix(restY, _v0.y, e), mix(restZ, _v0.z, e));
-      _h.set(-dir * mix(P.hipRest[0], P.hipChamber[0], e), mix(P.hipRest[1], P.hipChamber[1], e), mix(P.hipRest[2], P.hipChamber[2], e));
-    } else if (t < TORNADO_HOLD_END) {
-      arcS = 0;
-      tornadoArc(dir, 0, f.aim, _a);
-      _h.set(hipChX, P.hipChamber[1], P.hipChamber[2]);
-    } else if (t < TORNADO_EXT_END) {
-      const u = clamp01((t - TORNADO_HOLD_END) / (TORNADO_EXT_END - TORNADO_HOLD_END));
-      arcS = Math.pow(u, 1.58);
-      tornadoArc(dir, arcS, f.aim, _a);
-      _h.set(
-        mix(hipChX, hipSwX, arcS),
-        mix(P.hipChamber[1], P.hipSweep[1], arcS),
-        mix(P.hipChamber[2], P.hipSweep[2], arcS),
-      );
-      // Unfold the leg quickly in the first half (ankle leads knee) and lock straight right at impactAt (arcS = 1).
-      _d.subVectors(_h, _a);
-      const curD = _d.length();
-      const wantD = mix(0.402, THIGH + SHIN + 0.02, Math.pow(arcS, 0.55));
-      if (curD > wantD && curD > 1e-5) {
-        _h.copy(_a).addScaledVector(_d, wantD / curD);
-      }
-    } else {
-      // No rewind to centre if the instep met the target partway round the arc.
-      arcS = followArc(t, f.hitT, T.impactAt, T.liveEnd, 0.058);
-      const e = clamp01(arcS - 1);
-      foldOutT = smooth((t - T.liveEnd) / (f.duration - T.liveEnd));
-      tornadoArc(dir, arcS, f.aim, _a);
-      _a.lerp(_v0.set(dir * 0.58, -0.94, -0.42), foldOutT);
-      _h.set(mix(hipSwX, -dir * 0.16, e), mix(P.hipSweep[1], -0.44, e) - 0.29 * foldOutT, mix(P.hipSweep[2], 0.02, e));
-    }
-
-    // Toe `POINT`: align pointed toes perpendicular to the sweep tangent in the (shin, tangent) plane so the instep
-    // (+Y_boot, the component of `knee -> ankle` reversed perpendicular to toe) faces straight into the whip!
-    if (arcS >= 0) {
-      const s0 = Math.max(0, arcS - 0.015);
-      const s1 = Math.min(2.0, arcS + 0.015);
-      tornadoArc(dir, s0, f.aim, _v0);
-      tornadoArc(dir, s1, f.aim, _v1);
-      _v1.sub(_v0);
-      if (_v1.lengthSq() > 1e-8) _v1.normalize();
-      else _v1.set(dir, 0, 0);
-      kneeOf(_h, _a, _pole, _k);
-      _v2.subVectors(_a, _k).normalize(); // outward along shin (toes point out along leg!)
-      _toe.copy(_v2).addScaledVector(_v1, 0.18);
-      if (_toe.lengthSq() > 1e-6) _toe.normalize();
-      else _toe.set(0, 0, -1);
-    } else {
-      _toe.set(-dir * 0.35, 0.35, -0.87);
-    }
-
-    setLeg(strike, _h, _a, _pole, _toe);
-    out.dip = smooth(t / 0.044) * (1 - smooth((t - T.liveEnd) / (f.duration - T.liveEnd)));
-  };
+    if (t >= gone) return;
+    const k = Math.sin((t / gone) * Math.PI);
+    _h.set(dir * -P.turnHip[0], P.turnHip[1], P.turnHip[2]);
+    _a.set(
+      dir * mix(-P.turnRest[0], -P.turnPeak[0], k),
+      mix(P.turnRest[1], P.turnPeak[1], k),
+      mix(P.turnRest[2], P.turnPeak[2], k),
+    );
+    _toe.set(dir * 0.25, 0.38, -0.89);
+    setLeg(other, _h, _a, _pole.set(dir * 0.35, 0.85, -0.35), _toe);
+  });
 }
 
 /**
@@ -537,8 +419,12 @@ export function airFootReach(move: AirMove): number {
     const p = POSES.knee.rStrike.knee;
     return Math.hypot(p[0], p[2]);
   }
-  tornadoArc(-1, 1, 0, _v0);
-  return Math.hypot(_v0.x, _v0.y - hipY, _v0.z) + 0.115;
+  const W = WHIPS.tornado;
+  const [x, d] = W.knee[1];
+  const a = (W.turn[1] * Math.PI) / 180;
+  const ax = x + SHIN * Math.sin(a);
+  const ad = d + SHIN * Math.cos(a);
+  return Math.hypot(ax, W.y + W.right * ax + W.ahead * ad - hipY, ad) + 0.115;
 }
 
 const def = (anim: KickAnim, cues: readonly Cue[], law: KickDef['law']): KickDef => ({ anim, space: 'view', cues, law });
@@ -554,7 +440,7 @@ export const DEFS: KickDefs<AirMove> = {
     { at: 0, sound: ['kick_swing', 1.12, 0.86, 0.04], camTurn: [-0.018, 0, 0.20] },
     { at: DIVE_KICK.chamberEnd, cam: [-0.014, 0, 0.015], fov: [4.2, 0.18] },
     { at: 'hit', cam: [0.044, 0, 0.018], fov: [4.8, 0.16], shake: DIVE_KICK.shake },
-  ], { kind: 'thrust', leg: 'R', face: 'sole' }),
+  ], { kind: 'thrust', leg: 'R', face: 'sole', slow: HELD_OUT }),
 
   flyingSideKick: def(driveAnim('flyingSideKick'), [
     // Draw the shoulder back, then drive the view through the strike. The jolt belongs to contact alone.
@@ -581,8 +467,8 @@ export const DEFS: KickDefs<AirMove> = {
     kind: 'knee', leg: 'R', face: 'knee', camPitch: 0.45, chamberLeg: 'L',
     slow: { holdMax: 0.12, extendMax: 0.13, path: 0.18, peakSpeed: 3.5, recoilWithin: 0.22 },
   }),
-  tornadoL: def(tornadoAnim(-1), tornadoCues(-1), { kind: 'swing', leg: 'R', face: 'instep' }),
-  tornadoR: def(tornadoAnim(1), tornadoCues(1), { kind: 'swing', leg: 'L', face: 'instep' }),
+  tornadoL: def(tornadoAnim(-1), tornadoCues(-1), { kind: 'swing', leg: 'R', face: 'instep', whips: true }),
+  tornadoR: def(tornadoAnim(1), tornadoCues(1), { kind: 'swing', leg: 'L', face: 'instep', whips: true }),
 
   boostKick: def(driveAnim('boostKick'), [
     { at: 0, sound: ['kick_swing', 1.2, 0.7, 0.04], cam: [0.012, 0, 0.020] },
@@ -592,7 +478,7 @@ export const DEFS: KickDefs<AirMove> = {
     { at: 0.225, shake: 0.12 },
     { at: 'hit', cam: [0.042, 0, 0.050], fov: [4.0, 0.20], shake: 0.75 },
     { at: 'miss', fov: [-3.0, 0.20] },
-  ], { kind: 'thrust', leg: 'R', face: 'heel' }),
+  ], { kind: 'thrust', leg: 'R', face: 'heel', slow: HELD_OUT }),
 
   springOff: def(springOffAnim, [
     { at: 0, sound: ['player_jump', 1.0, 1.1], fov: [2.5, 0.20] },

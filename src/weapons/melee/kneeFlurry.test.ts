@@ -114,6 +114,7 @@ function makeEnemy(alive = true, pos = new THREE.Vector3(0, 0, -2.0)): EnemyInst
 }
 
 function makeHarness(opts: {
+  askBlade?: boolean;
   coop?: boolean;
   timeGate?: boolean;
   meleeKey?: string;
@@ -392,6 +393,8 @@ function makeHarness(opts: {
   const weapons = new Weapons(ctx);
   (ctx as unknown as { weapons: Weapons }).weapons = weapons;
   weapons.init();
+  // These tests are of the cut itself, from any weapon. In the game it is only offered with the katana in hand (its own test below).
+  if (opts.askBlade !== true) (weapons as unknown as { kicker: { bladeInHand: () => boolean } }).kicker.bladeInHand = () => weapons.owned.has('sword');
   if (opts.ownsSword !== false) weapons.give('sword');
   else weapons.owned.delete('sword');
   const startWeapon: WeaponId = opts.startWeapon ?? 'smg';
@@ -493,6 +496,19 @@ describe('Katana Knee Flurry', () => {
     (boss as unknown as { isBoss: boolean }).isBoss = true;
     expect(bossH.weapons.kneeFlurry.onKneeContact(boss, strikeDir, 20, true)).toBe(false);
     expect(bossH.prompts).toHaveLength(0);
+  });
+
+  it('is offered only with the katana in hand (owner, 2026-12-31): a gun, or a katana only owned, gets no prompt', () => {
+    for (const [weapon, offered] of [['smg', false], ['sword', true]] as const) {
+      const h = makeHarness({ askBlade: true, startWeapon: weapon });
+      expect(h.weapons.owned.has('sword')).toBe(true);
+      const { kicker } = h.weapons as unknown as { kicker: { kneeBeat: KneeBeat; bladeInHand: () => boolean; onFlyingKneeContact?: (e: EnemyInstance, d: THREE.Vector3, s: number) => void } };
+      expect(kicker.bladeInHand()).toBe(offered);
+      kicker.kneeBeat.onContact();
+      kicker.onFlyingKneeContact?.(makeEnemy(true), new THREE.Vector3(0, 0.1, -1), 60);
+      expect(h.weapons.kneeFlurry.prompting, weapon).toBe(offered);
+      expect(h.prompts, weapon).toHaveLength(offered ? 1 : 0);
+    }
   });
 
   it('switches instantly to katana on F, runs draw slash at 2x (~0.14 s), kills and holds alive target with up to 10 cuts, plays exempt pitch-1 audio, releases with carry velocity and returns weapon after 0.3 s', () => {

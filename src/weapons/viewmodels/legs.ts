@@ -26,6 +26,8 @@ const STOW = 0.7;
 const EXEC_THIGH = 1.35;
 /** And for an execution's leg drawn at its true size: far enough back that its cut end is never in the picture. */
 const TRUE_THIGH = 2.4;
+/** Seconds a kick cut short is blended into the next. */
+const CUT_BLEND = 0.09;
 const LEGS_SLIDE = 1;
 const LEGS_HOLDS = 3;
 const LEGS_ROLL = 4;
@@ -222,6 +224,14 @@ const newPose = (): LegPose => ({
   hip: new THREE.Vector3(), ankle: new THREE.Vector3(), pole: new THREE.Vector3(0, 1, 0), toe: new THREE.Vector3(0, 0, -1), visible: false,
 });
 
+const copyPose = (to: LegPose, from: LegPose): void => {
+  to.hip.copy(from.hip);
+  to.ankle.copy(from.ankle);
+  to.pole.copy(from.pole);
+  to.toe.copy(from.toe);
+  to.visible = from.visible;
+};
+
 const setLegVisible = (leg: Leg, visible: boolean): void => {
   leg.thigh.visible = visible;
   leg.shin.visible = visible;
@@ -243,6 +253,12 @@ export class Legs {
   private entryDip = 0;
   private readonly frame: KickFrame = { t: 0, u: 0, duration: 0, hitT: -1, time: 0, variant: 0, aim: 0 };
   private readonly out: KickOut = { L: newPose(), R: newPose(), dip: 0 };
+  /**
+   * A kick cut short by the next (the chain): the legs as they were, and seconds since. The new kick's legs are blended in from
+   * them, and a leg it does not use drops out of the picture, so a leg never vanishes or jumps.
+   */
+  private readonly was: readonly [LegPose, LegPose] = [newPose(), newPose()];
+  private wasSince = CUT_BLEND;
   private execOverride = false;
 
   constructor(kit: Kit) {
@@ -409,6 +425,12 @@ export class Legs {
   kick(move: KickMove, seconds: number, variant = 0): void {
     this.endExec();
     this.entryDip = this.kickDip;
+    const cut = this.kickMove !== null && this.kickTime > 0 && KICK_DEFS[this.kickMove].space === KICK_DEFS[move].space;
+    this.wasSince = cut ? 0 : CUT_BLEND;
+    if (cut) {
+      copyPose(this.was[0], this.out.L);
+      copyPose(this.was[1], this.out.R);
+    }
     this.kickMove = move;
     this.kickTime = 0;
     this.kickDuration = Math.max(seconds, 0.12);
@@ -585,6 +607,7 @@ export class Legs {
     f.aim = this.aim;
     const out = this.out;
     def.anim(f, out);
+    if (this.wasSince < CUT_BLEND) this.blendCut(out);
     for (let i = 0; i < 2; i++) {
       const pose = i === 0 ? out.L : out.R;
       const leg = this.legs[i]!;
@@ -608,6 +631,28 @@ export class Legs {
     // A follow-up can replace the first strike before its recovery. Keep the weapon out of the way.
     const blend = clamp(1 - f.t / 0.08);
     this.dip = out.dip + (1 - out.dip) * this.entryDip * blend * blend;
+  }
+
+  /** The first moments of a kick that cut another short: from where the legs were into its own poses. */
+  private blendCut(out: KickOut): void {
+    const k = clamp(this.kickTime / CUT_BLEND);
+    this.wasSince = this.kickTime;
+    const w = k * k * (3 - 2 * k);
+    for (let i = 0; i < 2; i++) {
+      const pose = i === 0 ? out.L : out.R;
+      const was = this.was[i]!;
+      if (!was.visible) continue;
+      if (pose.visible) {
+        pose.hip.lerpVectors(was.hip, pose.hip, w);
+        pose.ankle.lerpVectors(was.ankle, pose.ankle, w);
+        pose.pole.lerpVectors(was.pole, pose.pole, w);
+        pose.toe.lerpVectors(was.toe, pose.toe, w).normalize();
+      } else if (k < 1) {
+        copyPose(pose, was);
+        pose.ankle.y -= 0.95 * k * (0.4 + 0.6 * k);
+        pose.hip.y -= 0.5 * k;
+      }
+    }
   }
 
   /** Two-bone solve from hip to ankle (`kicks/solve.ts`). Out of reach, the hip follows the foot: it is off screen and never seen to move. */
