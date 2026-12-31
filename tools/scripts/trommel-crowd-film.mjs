@@ -124,7 +124,7 @@ export default async function film(page, h) {
       ctx.viewmodel.muzzle = out => out.copy(stand.muzzle);
       ctx.viewmodel.ejectPort = out => out.set(0.2, 0.02, -0.12).applyMatrix4(held.root.matrixWorld);
       ctx.events.on('weapon:fired', () => {
-        ctx.fx.muzzleFlash(stand.muzzle, stand.dir, 'rotary', { world: true, barrel: 0 });
+        ctx.fx.muzzleFlash(stand.muzzle, stand.dir, 'rotary', { world: true, barrel: 0, pattern: o.mods.includes('trommel12') ? 'trommel12' : undefined });
       });
       crowd.stand = stand;
     }
