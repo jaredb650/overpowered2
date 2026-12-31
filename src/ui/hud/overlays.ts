@@ -7,6 +7,7 @@ import { CALLINS } from '../data';
 import { callInIcon } from '../icons';
 import type { Settings } from '../settings';
 import type { HudState } from '../state';
+import { SabotScope } from './sabotScope';
 
 const RANGE_RATE = 1 / 10;
 
@@ -35,16 +36,7 @@ export const RETICLES: Partial<Record<WeaponId, { tag: string; svg: string }>> =
       </g>
     </svg>`,
   },
-  // A sniper's: hairline cross, mil dots out to five, a fine centre dot, thin posts at the rim.
-  sabot: {
-    tag: 'darts',
-    svg: `<svg class="sc-ret" viewBox="-300 -300 600 600" fill="none" stroke="currentColor">
-      <path stroke-width="1.2" d="M-200 0H-8M8 0H200M0 -200V-8M0 8V200"/>
-      <path stroke-width="4" d="M-300 0H-200M200 0H300M0 -300V-200M0 200V300"/>
-      <g fill="currentColor" stroke="none">${[1, 2, 3, 4, 5].flatMap(i => [[i, 0], [-i, 0], [0, i], [0, -i]])
-        .map(([x, y]) => `<circle cx="${x! * 34}" cy="${y! * 34}" r="2.6"/>`).join('')}<circle r="1.8"/></g>
-    </svg>`,
-  },
+  // The Sabot has a scope of its own (hud/sabotScope.ts).
 };
 
 /** Distance to whatever the crosshair is on, refreshed a few times a second. */
@@ -66,15 +58,18 @@ export class Scope {
   private reticle: WeaponId | null = null;
   private reticles = new Map<WeaponId, HTMLElement>();
   private clock = 0;
+  private readonly sabot: SabotScope;
+  private readonly plain: Shown;
 
   constructor(private readonly ctx: Ctx, private readonly settings: Settings) {
+    this.sabot = new SabotScope(ctx, settings);
     const range = span('sc-val');
     const mag = span('sc-val');
     const zoom = span('sc-tag');
     const tag = span('sc-tag', 'shells');
     for (const [id, r] of Object.entries(RETICLES)) this.reticles.set(id as WeaponId, markup(r.svg));
     const rangeRow = div('sc-read sc-range', span('sc-tag', 'range'), range, span('sc-tag', 'm'));
-    this.el = div('scope',
+    const plain = div('scope-plain',
       div('sc-mask'),
       div('sc-line sc-h'),
       div('sc-line sc-v'),
@@ -86,6 +81,8 @@ export class Scope {
       div('sc-read sc-mag', tag, mag),
       div('sc-read sc-zoom', zoom),
     );
+    this.plain = new Shown(plain, 'block');
+    this.el = div('scope', plain, this.sabot.el);
     this.shown = new Shown(this.el, 'block');
     this.range = new Num(range);
     this.mag = new Num(mag);
@@ -98,6 +95,13 @@ export class Scope {
   update(s: HudState, dt: number): void {
     this.shown.set(s.scoped);
     if (!s.scoped) return;
+    const own = s.weapon === 'sabot';
+    this.plain.set(!own);
+    if (own) {
+      this.sabot.update(s, dt);
+      return;
+    }
+    this.sabot.hide();
     if (s.weapon !== this.reticle) this.pickReticle(s.weapon);
     this.mag.set(s.mag);
     this.clock -= dt;

@@ -417,6 +417,48 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 900, wave: 4,
     lore: 'A brake on the Sabot\'s muzzle, so the gun stops arguing with your shoulder sooner and the next dart goes a quarter earlier. The shoulder was not consulted.',
   },
+  // The rest of the Sabot's (weapons/sabot.ts). The gun is sold after wave 6, so nothing of its own is locked before that, and through
+  // `lockWave` every one is on sale in Endless Humans by the break after wave 7.
+  sabotHolo: {
+    price: 500, wave: 6,
+    lore: 'A window with a ring in it, where the telescope was. For contractors who bought an anti-armour rifle and then went indoors.',
+  },
+  sabotLong: {
+    price: 1100, wave: 7,
+    lore: 'Twelve-power glass with an appraiser in a box on its side. It names what it is looking at and states, in darts, what it would cost to be rid of it.',
+  },
+  sabotReader: {
+    price: 2200, wave: 10,
+    lore: 'Shows the men behind the wall, and lights the ones the dart will reach. The rest are left in blue, as a kindness. Walls have asked for representation.',
+  },
+  sabotPyro: {
+    price: 1900, wave: 9,
+    lore: 'A core that burns when scraped. Everyone it passes through is alight, and so is the far side of whatever they were behind. Half as much again on armour. Do not lick.',
+  },
+  sabotFins: {
+    price: 2600, wave: 12,
+    lore: 'Vanes that unfold inside the first recipient. The dart leaves him, looks about, and turns for the next. Up to four more, provided they were not expecting it.',
+  },
+  sabotCoil: {
+    price: 3000, wave: 13,
+    lore: 'Three copper stages on the barrel. The dart leaves so fast that the men it misses are put on the floor by the air. Slower to fire. The barrel hums afterwards and will not say why.',
+  },
+  sabotCan: {
+    price: 900, wave: 7,
+    lore: 'A drainpipe of a suppressor. The report becomes a cough. The dart is still supersonic and still says so, but by then it is somebody else\'s conversation.',
+  },
+  sabotMag: {
+    price: 1200, wave: 8,
+    lore: 'Nine darts on the side where there were five. The gun leans to the left now. So does the balance of the argument.',
+  },
+  sabotBinary: {
+    price: 1700, wave: 11,
+    lore: 'One dart when you pull the trigger, another when you let it go. Changing your mind is now also a shot.',
+  },
+  sabotBipod: {
+    price: 1000, wave: 8,
+    lore: 'Two drilled legs. Stand still and they come down, the kick halves and the rate nearly doubles. Move and they fold themselves away, quietly disappointed.',
+  },
   trommel12: {
     price: 3000, wave: 12,
     lore: 'The Trommel rebarrelled for heavy machine-gun rounds: three barrels, the Piledriver\'s round, the Trommel\'s appetite. Walls are now a formality.',

@@ -119,7 +119,7 @@ export function limitsOf(weapon: string): GunLimits | null {
   let fastest = Infinity, damage = 0, pellets = 1, pierces = id === 'lance', instakill = false, akimbo = id === 'smg';
   for (const row of rows) {
     // A braced bipod (the AUGER's `augerBipod`) and the SPRIG's Auto Sear each fire at their own, faster interval.
-    fastest = Math.min(fastest, row.interval, row.smart?.interval ?? Infinity, row.altFan?.gap ?? Infinity, row.brace?.interval ?? Infinity, row.sear?.interval ?? Infinity);
+    fastest = Math.min(fastest, row.interval, row.smart?.interval ?? Infinity, row.altFan?.gap ?? Infinity, row.brace?.interval ?? Infinity, row.sear?.interval ?? Infinity, row.release ?? Infinity);
     if (row.rateSelect) {
       for (const m of row.rateSelect.modes) {
         if (m.rpm > 0) fastest = Math.min(fastest, 60 / m.rpm);
@@ -233,7 +233,7 @@ const CLOSE = 6;
 const DOUBT: readonly [rate: number, burst: number] = [1, 8];
 
 const TYPES = ['bullet', 'pellet', 'explosive', 'slash', 'melee', 'fire', 'shock', 'crush', 'true'];
-const LOADS = ['ap', 'hp', 'plusP', 'flechette', 'api', 'dragon', 'rubber', 'flash', 'needle'];
+const LOADS = ['ap', 'hp', 'plusP', 'flechette', 'api', 'dragon', 'rubber', 'flash', 'needle', 'pyro'];
 const ARMOURS = ['light', 'medium', 'heavy'];
 
 /** What the host knows about the two ends of a claim when it arrives. */

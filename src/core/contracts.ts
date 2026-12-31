@@ -203,7 +203,7 @@ export interface FlurrySliceOptions {
  * `rubber` is the Mattock's rubber bullet (weapons/mattock.ts RUBBER): blunt, no blood, no cut, a daze. `flash` its flash
  * shell: no damage, a burst where it lands that dazes every man near it.
  */
-export type AmmoLoad = 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'dragon' | 'rubber' | 'flash' | 'needle';
+export type AmmoLoad = 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'dragon' | 'rubber' | 'flash' | 'needle' | 'pyro';
 /**
  * A dart: the shotguns' flechettes and the Tacker's shredder needles (`needle`). Each one that reaches flesh opens its own small
  * dripping wound and adds to the body's bleed pool (enemies/damage.ts `dartBleed`), a smaller blood puff, and a needle in the wall.
@@ -1311,10 +1311,10 @@ export interface CorpseHit {
 // Effects
 // ---------------------------------------------------------------------------------------------
 
-export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'carbineShort' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp' | 'mattock' | 'mattockSawn' | 'mattockLong' | 'mattockBrake' | 'mattockDuckbill' | 'mattockPound' | 'sprigAuto'
+export type MuzzleKind = 'dart' | 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'carbineShort' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp' | 'mattock' | 'mattockSawn' | 'mattockLong' | 'mattockBrake' | 'mattockDuckbill' | 'mattockPound' | 'sprigAuto'
   // The AUGER's harmonica brake: the flash thrown out of both sides.
   | 'auger';
-export type TracerKind = 'piledriver' | 'piledriverRaufoss' | 'scout' | 'bullet' | 'heavy' | 'hellfire' | 'bloodthirst' | 'berserk' | 'plasma' | 'rail' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'raufoss' | 'scoutLong' | 'needle' | 'dragon' | 'heatSlug' | 'heatSlugComp' | 'heatGhost'
+export type TracerKind = 'dart' | 'dartFast' | 'dartPyro' | 'piledriver' | 'piledriverRaufoss' | 'scout' | 'bullet' | 'heavy' | 'hellfire' | 'bloodthirst' | 'berserk' | 'plasma' | 'rail' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'raufoss' | 'scoutLong' | 'needle' | 'dragon' | 'heatSlug' | 'heatSlugComp' | 'heatGhost'
   // The Mattock's own, one a load (fx/recipes/muzzle.ts TRACERS): buckshot, flechettes, the slug, the rubber round, the flash shell and Dragon's breath.
   | 'mattockBuck' | 'mattockDart' | 'mattockSlug' | 'mattockRubber' | 'mattockFlash' | 'mattockDragon'
   // The AUGER's (docs/proposals/auger.md): the fat pale-amber 20 mm shot and its fragments' short dull-orange streaks.
@@ -1386,9 +1386,11 @@ export type MuzzleSource = THREE.Object3D | {
   muzzle(out: THREE.Vector3, left?: boolean, barrel?: number): THREE.Vector3;
 };
 
-export type MuzzlePattern = 'piledriver' | 'brake' | 'figure8' | 'comp' | 'sabotBrake' | 'awl50' | 'longBrake' | 'howitzer' | 'trommel12';
+export type MuzzlePattern = 'piledriver' | 'brake' | 'figure8' | 'comp' | 'sabotStd' | 'sabotBrake' | 'awl50' | 'longBrake' | 'howitzer' | 'trommel12';
 
 export interface MuzzleOptions {
+  /** Fired with a full-screen scope up: the light and a glow under the picture, none of the fire, which through the glass would fill it. */
+  sight?: boolean;
   /** World-space blast at a Frame's gun, independent of handheld muzzle attachments. */
   frame?: 'rotary' | 'vulcan30' | 'cannon40' | 'howitzer105' | 'shotgun' | 'grenade' | 'cluster' | 'gatling';
   pattern?: MuzzlePattern;
@@ -1442,7 +1444,7 @@ export interface FxSystem extends GameSystem {
   slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface, scale?: number): void;
   /** The AUGER's 20 mm shot stopped by the world: the slug's burst at 1.6 times with steel sparks, a pale ring and a short light (fx/recipes/augerImpact.ts). */
   augerImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: ImpactSurface): void;
-  shellCasing(position: THREE.Vector3, velocity: THREE.Vector3, kind: 'pistol' | 'rifle' | 'shotgun' | 'cannon', soundOnly?: boolean): void;
+  shellCasing(position: THREE.Vector3, velocity: THREE.Vector3, kind: 'pistol' | 'rifle' | 'shotgun' | 'cannon' | 'necked', soundOnly?: boolean): void;
   explosion(position: THREE.Vector3, options: ExplosionOptions): void;
   /** Quiver Micro and Nano use shell damage with a small visual pressure front. */
   thermoPulse?(position: THREE.Vector3, radius: number): void;
@@ -2513,7 +2515,7 @@ export interface GameEvents {
   /** A structure or structural cluster collapsed and was liquidated for asset value. */
   'world:liquidated': { label: string; value: number; position: THREE.Vector3; kind: string };
   /** A spent casing hit the floor. `strength` is 0..1, loudest on the first bounce. The payload object is reused. */
-  'fx:casing': { position: THREE.Vector3; kind: 'pistol' | 'rifle' | 'shotgun' | 'cannon'; strength: number };
+  'fx:casing': { position: THREE.Vector3; kind: 'pistol' | 'rifle' | 'shotgun' | 'cannon' | 'petal' | 'necked'; strength: number };
 }
 
 // ---------------------------------------------------------------------------------------------

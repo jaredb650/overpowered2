@@ -44,8 +44,8 @@ export class Raufoss {
 
   constructor(private readonly ctx: Ctx, private readonly combat: Combat) {}
 
-  /** One round from `origin` along `dir`. `shot` is the round as the gun filled it; this takes it over. */
-  fire(origin: THREE.Vector3, dir: THREE.Vector3, shot: ShotSpec, t: RaufossTuning = TUNING.raufoss): void {
+  /** One round from `origin` along `dir`. `shot` is the round as the gun filled it; this takes it over. Returns where it burst (or flew to). */
+  fire(origin: THREE.Vector3, dir: THREE.Vector3, shot: ShotSpec, t: RaufossTuning = TUNING.raufoss): THREE.Vector3 {
     const c = this.ctx;
     const list = this.struck;
     list.count = list.walls = 0;
@@ -70,7 +70,7 @@ export class Raufoss {
     } else {
       // The ray stopped on a wall, or on nothing at all.
       const wall = c.physics.raycast(origin, dir, origin.distanceTo(res.end) + 0.05, CG.World);
-      if (!wall) return;
+      if (!wall) return this.at.copy(res.end);
       this.at.copy(wall.point);
       this.normal.copy(wall.normal);
       surface = wall.surface;
@@ -81,11 +81,11 @@ export class Raufoss {
     }
     this.combat.bursts.at(this.at, this.normal, t.burst, shot.source, enemy);
     this.flare(enemy, surface, dir);
-    if (!through) return;
+    if (!through) return this.at;
     // His armour took it: it bursts behind the plate, and every pellet goes into him.
     if (enemy && list.armoured![0] && enemy.alive) {
       this.inside(enemy, dir, damage * t.share, shot, t);
-      return;
+      return this.at;
     }
 
     const p = this.pellet;
@@ -108,6 +108,7 @@ export class Raufoss {
       this.combat.fireRay(this.exit, randomInCone(dir, t.cone, this.dir), p);
     }
     p.struck = undefined;
+    return this.at;
   }
 
   /**

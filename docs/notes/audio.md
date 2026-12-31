@@ -620,8 +620,8 @@ file's measured loudness. The ladder runs about 6 dB from the bottom to the top:
 `pump_shotgun_shot` (shotgun) at the old shotgun's level, `revolver_shot` (Judge), `sabot_shot`, and `autocannon_blast`
 on top. The pump shotgun racks between shots with `pump_rack_back` and `pump_rack_forward`, the two strokes cut out of
 the first game's `shotgun_fire`, played by `cycleFoley` at 0.14 s and 0.26 s after the shot to land on the viewmodel's
-pump. The files were trimmed of dead air, mixed to mono and peak-normalised to -1 dB. On 2026-11-14 the Sabot and the
-autocannon took the owner's newer recordings (`guns/sabot_shot.mp3`, `guns/autocannon_blast.mp3`), same ids, same
+pump. The files were trimmed of dead air, mixed to mono and peak-normalised to -1 dB. On 2026-11-14 the Sabot (until 2026-12-31, below) and the
+autocannon took the owner's newer recordings (the second is `guns/autocannon_blast.mp3`), same ids, same
 places on the ladder (0.246 and 0.285), remeasured. On 2026-11-16 the owner had the Sabot's shot raised to the loudest of the small arms: 0.27 on the ladder (loudness 0.219; the report measures it at 0.27): over the Deuce's 0.25 and the Judge's 0.24, level with the rocket's blast (0.271), under the tank, vehicle and nuke blasts (0.3) and the autocannon's 0.43. Its muzzle-brake mod keeps the same shot. The ids they replace on the guns
 (`smg_fire`, `shotgun_fire`, `thresher_fire`, `harrow_fire`, `rivet_fire`, `revolver_fire`, `piledriver_fire`) stay in
 the catalog.
@@ -909,7 +909,7 @@ Sabot's 0.44, under the howitzer's 0.48), `awl50_suppressed_shot` 0.209 at 0.40 
 |---|---|---|---|---|---|---|
 | `awl50_shot` | gunHeavy 0.8 | 0.47 | 0.299 | 0.299 | 0.376 | 0 dB |
 | `awl50_suppressed_shot` | gun 0.62 | 0.40 | 0.209 | 0.209 | 0.248 | -3.6 dB |
-| `sabot_shot` | gunHeavy 0.8 | 0.44 | 0.219 | 0.219 | 0.352 | -0.6 dB |
+| `sabot_shot` (the one before 2026-12-31) | gunHeavy 0.8 | 0.44 | 0.219 | 0.219 | 0.352 | -0.6 dB |
 | `ultramag_hyper_shot` | gunHeavy 0.8 | 0.46 | 0.3695 | 0.3695 | 0.368 | -0.2 dB |
 | `howitzer_shot` | gunHeavy 0.8 | 0.48 | 0.378 | 0.507 | 0.515 | +2.7 dB |
 | `awl_shot` | gun 0.62 | 0.38 | 0.24 | 0.239 | 0.235 | -4.1 dB |
@@ -1016,6 +1016,8 @@ The hydraulic push (`howitzer_ram`) plays while the hatch is still open. The lat
 **The Howitzer's shot** (2026-11-22, `guns/howitzer_shot.mp3`): `howitzer_shot` is the 105 mm artillery report shared by the Mech's
 105 mm siege cannon, the AC-130's 105 mm gun (`g105` and `wp`), and the shoulder-fired Howitzer. 44.1 kHz stereo MP3, 2.0 s, measured
 loudness 0.378, on `gunHeavy` at 0.48 on the ladder (`send` 0.32, `near` 20 m, `far` 260 m, `pitchJitter` 0.03).
+
+**The Sabot's set** (2026-12-31): all of it made from ChatGPT's Sound tool takes, no outside recordings; it replaces the owner's shot of 2026-11-14, kept in the review folder. `sabot_shot` is three takes of one shot (`guns/sabot_shot_1..3.mp3`, loudness 0.264 each, 0.52 on the `gunHeavy` ladder, ducks as the .50 does): a whole recorded crack carries it, over a bass drop from 140 Hz to 58 in 160 ms and a long roll; 11 % of its opening is above 2 kHz. The first mix, a separate crack laid on top with a synthetic rip under it, was thrown out by ear: an electronic "tshink" in held fire. `sabot_quiet` (the suppressor), `sabot_coil` (the accelerator, over the shot), the reload `sabot_gate_open`, `sabot_clip_out`, `sabot_clip_in`, `sabot_gate_close`, `sabot_bolt_back`, `sabot_bolt_forward`, `sabot_bolt_lock` (under the last dart, `WeaponDef.lastSound`), `sabot_reader` (the wall reader finding a man) and `sabot_petal` (the petals coming down, `fx:casing` kind `petal`).
 
 **The Bodkin's shot** (`bodkin_dart_shot`, `guns/bodkin_dart_shot.mp3`, 2026-12-28): made from Astra's Sound recordings, no outside
 audio, layered as the Shear's was and tuned for three rounds 50 ms apart: a close front, a punch 27 ms in, a bass drop from about 188 to

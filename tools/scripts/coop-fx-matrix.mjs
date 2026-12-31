@@ -681,6 +681,16 @@ const CASES = [
       ok(w.watched.raufoss === 1, 'the round is a Raufoss round on the watcher', w.watched);
       alike(s, w, ok, { same: ['burst', 'ring', 'embers'], ends: ['burst'], sounds: ['cannon_burst'], decals: ['scorch'], slack: 0.2 });
     } },
+  // Its mods of 2026-12-31: the accelerator's crack and faster dart, the burning dart, the dart that turns, the second dart on letting go.
+  { id: 'sabot-coil', weapon: 'sabot', mods: ['sabotCoil', 'sabotCan'], fire: { tap: 80 }, settle: 1100, shotAt: 120, expect: gun({ casing: false }) },
+  { id: 'sabot-pyro', weapon: 'sabot', mods: ['sabotPyro'], fire: { tap: 80 }, settle: 1100, shotAt: 120, expect: gun({ casing: false }) },
+  // It ends in a man, so there is no wall to mark: what counts is that every screen drew it bending as often.
+  { id: 'sabot-fins', weapon: 'sabot', mods: ['sabotFins'], dummies: 2, fire: { tap: 80 }, settle: 1100, shotAt: 120,
+    expect(s, w, ok) {
+      ok(s.log.tracers.dart >= 2 && w.log.tracers.dart === s.log.tracers.dart, `the dart bends as often (${s.log.tracers.dart} and ${w.log.tracers.dart})`, w.log.tracers);
+      alike(s, w, ok, { same: ['muzzleFlash'], ends: ['tracer'], sounds: ['sabot_shot'], slack: 0.2 });
+    } },
+  { id: 'sabot-binary', weapon: 'sabot', mods: ['sabotBinary'], fire: { tap: 80 }, settle: 1100, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'awl', weapon: 'awl', mods: ['awlBarrel'], fire: { tap: 80 }, settle: 1100, shotAt: 120, expect: gun({ casing: false }) },
   // The Furrow (docs/proposals/furrow-rifle.md section 5): a shot, the long barrel's wake, and both reloads.
   { id: 'furrow', weapon: 'furrow', fire: { tap: 80 }, settle: 1300, shotAt: 120, expect: gun({ casing: false }) },

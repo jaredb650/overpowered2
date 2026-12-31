@@ -100,6 +100,9 @@ function visibleHalfExtents(root: THREE.Object3D, frame: THREE.Object3D): THREE.
   );
 }
 
+/** Guns whose left side is the one to see, shown muzzle to the left: the Sabot's darts hang on it. */
+const LEFT_FACED: ReadonlySet<WeaponId> = new Set<WeaponId>(['sabot']);
+
 export class GunStage {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.01, 50);
@@ -232,7 +235,7 @@ export class GunStage {
     }
     // Side on, muzzle to the right, tilted purely toward/away from viewer; never roll or twist.
     this.turntable.rotation.x = this.pitch;
-    this.turntable.rotation.y = -Math.PI / 2 + this.yaw;
+    this.turntable.rotation.y = (this.shown && LEFT_FACED.has(this.shown) ? Math.PI : 0) - Math.PI / 2 + this.yaw;
     this.turntable.rotation.z = 0;
     if (this.aspect() && this.shown) {
       const c = this.clones.get(this.shown);

@@ -14,6 +14,7 @@ import { LANCE_MODS, type LanceFit } from './lanceMods';
 import { SLUG, pumpCues } from './mattock';
 import { AUGER_BRACE, AUGER_SCAB_SPALL, AUGER_TUNGSTEN_SPALL } from './auger';
 import { SPRIG } from './sprig';
+import { SABOT_BRACE, SABOT_BRACE_RATE, SABOT_COIL, SABOT_FINS, SABOT_MAG, SABOT_RELEASE, SABOT_WAKE } from './sabot';
 
 export interface ModDef {
   id: ModId;
@@ -139,7 +140,7 @@ export const needleInterval = (interval: number): number => 60 / (60 / interval 
 export const AMMO_GUNS: readonly WeaponId[] = ['smg', 'gimlet', 'harrow', 'shear', 'rivet', 'ultramag', 'autoraffica', 'tacker', 'sprig', 'judge', 'awl', 'flail', 'furrow'];
 
 /** AP and HP specialise in plates and flesh; +P multiplies damage and keeps ball penetration and plate rules. */
-function rounds(gun: WeaponId, load: Exclude<AmmoLoad, 'flechette' | 'api' | 'dragon' | 'rubber' | 'flash'>): ModDef {
+function rounds(gun: WeaponId, load: Exclude<AmmoLoad, 'flechette' | 'api' | 'dragon' | 'rubber' | 'flash' | 'pyro'>): ModDef {
   const row = WEAPONS[gun];
   const ap = load === 'ap';
   return {
@@ -425,9 +426,41 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     adjust: d => ({ interval: d.interval / 1.15 }),
   },
   // Every dart is a Raufoss round (raufoss.ts), as the Piledriver's held R loads. The Sabot's right click stays its scope.
-  raufoss: { id: 'raufoss', weapon: 'sabot', name: 'Raufoss rounds', patch: { raufoss: true } },
+  raufoss: { id: 'raufoss', weapon: 'sabot', name: 'Raufoss rounds', slot: 'ammo', patch: { raufoss: true } },
   // A T-shaped brake on the dart's barrel: less kick to wait out, so the next dart is a quarter sooner (0.45 to 0.36 s).
-  sabotBrake: { id: 'sabotBrake', weapon: 'sabot', name: 'Muzzle brake', patch: { muzzlePattern: 'sabotBrake', interval: WEAPONS.sabot.interval / 1.25 } },
+  sabotBrake: { id: 'sabotBrake', weapon: 'sabot', name: 'Muzzle brake', slot: 'muzzle', patch: { muzzlePattern: 'sabotBrake', interval: WEAPONS.sabot.interval / 1.25 } },
+  // The rest of the Sabot's (weapons/sabot.ts has the numbers and what each does). Three sights: a close one that aims down the gun, a
+  // twelve-power that prices what it looks at, and one that sees through as much wall as a dart does.
+  sabotHolo: { id: 'sabotHolo', weapon: 'sabot', name: 'Holographic sight', slot: 'sight', patch: { scope: false, ads: { zoom: 0.3, time: 0.2 } } },
+  sabotLong: { id: 'sabotLong', weapon: 'sabot', name: 'Appraiser scope', slot: 'sight', patch: { scopeFov: 2 * Math.atan(1 / 12) * 180 / Math.PI } },
+  sabotReader: { id: 'sabotReader', weapon: 'sabot', name: 'Wall reader', slot: 'sight', patch: { scopeFov: 20, reader: true } },
+  // Everyone the dart goes through burns, and so does what stood behind the wall. Half as hard again on armour.
+  sabotPyro: { id: 'sabotPyro', weapon: 'sabot', name: 'Pyrophoric darts', slot: 'ammo', patch: { load: 'pyro', tracer: 'dartPyro', bossDamage: 900 } },
+  sabotFins: { id: 'sabotFins', weapon: 'sabot', name: 'Steering fins', slot: 'ammo', patch: { fins: SABOT_FINS } },
+  sabotCoil: {
+    id: 'sabotCoil', weapon: 'sabot', name: 'Accelerator coils', slot: 'barrel',
+    patch: { damage: SABOT_COIL.damage, penetration: SABOT_COIL.penetration, wake: SABOT_WAKE },
+    adjust: d => ({
+      interval: d.interval * SABOT_COIL.interval, kick: d.kick * SABOT_COIL.kick, recoil: d.recoil * SABOT_COIL.kick, shake: d.shake * SABOT_COIL.kick,
+      ...(d.bossDamage ? { bossDamage: d.bossDamage * SABOT_COIL.damage / WEAPONS.sabot.damage } : {}),
+      ...(d.tracer === 'dart' ? { tracer: 'dartFast' } : {}),
+      sounds: [...d.sounds, { id: 'sabot_coil', pitchJitter: 0.02 }],
+    }),
+  },
+  sabotCan: {
+    id: 'sabotCan', weapon: 'sabot', name: 'Suppressor', slot: 'muzzle',
+    patch: { muzzle: 'suppressed', muzzlePattern: undefined, sounds: [{ id: 'sabot_quiet', pitchJitter: 0.02 }] },
+  },
+  sabotMag: {
+    id: 'sabotMag', weapon: 'sabot', name: 'Nine-dart clip', slot: 'mag', patch: { magSize: SABOT_MAG.size },
+    adjust: d => ({ reloadTime: d.reloadTime * SABOT_MAG.reload }),
+  },
+  sabotBinary: { id: 'sabotBinary', weapon: 'sabot', name: 'Two-way trigger', slot: 'trigger', patch: { release: SABOT_RELEASE } },
+  // Its rate goes by the gun it is on, so it is worked out after the brake and the coils.
+  sabotBipod: {
+    id: 'sabotBipod', weapon: 'sabot', name: 'Bipod', slot: 'forend', patch: {},
+    adjust: d => ({ brace: { ...SABOT_BRACE, interval: d.interval * SABOT_BRACE_RATE } }),
+  },
   // Three heavy barrels where there were six: the Piledriver's round at the Trommel's rate. Spin-up, cone and slow are the
   // Trommel's; the round no longer bursts. The barrage is heard a step lower (`loopPitch`).
   trommel12: {
@@ -1239,7 +1272,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'bodkinAcog', 'bodkinMag', 'bodkinBurst5', 'bodkinAuto', 'bodkinTungsten', 'bodkinOicw',
   'raufoss', 'rivetAp', 'rivetHp', 'rivetPlusP', 'ultramagAp', 'ultramagHp', 'ultramagPlusP', 'judgeAp', 'judgeHp', 'judgePlusP',
   'autorafficaAp', 'autorafficaHp', 'autorafficaPlusP', 'autorafficaMag',
-  'sabotBrake', 'trommel12', 'trommelPack', 'trommelMotor', 'trommelSight', 'autocannonFlak', 'autocannonBarrel', 'piledriverDot', 'piledriverHolo', 'piledriverAcog',
+  'sabotHolo', 'sabotLong', 'sabotReader', 'sabotPyro', 'sabotFins', 'sabotCan', 'sabotBrake', 'sabotCoil', 'sabotMag', 'sabotBinary', 'sabotBipod', 'trommel12', 'trommelPack', 'trommelMotor', 'trommelSight', 'autocannonFlak', 'autocannonBarrel', 'piledriverDot', 'piledriverHolo', 'piledriverAcog',
   'ultramagHyper', 'ultramagCan', 'ultramagDot', 'ultramagLam', 'ultramagMag', 'ultramagComp', 'ultramagSlide', 'ultramagTrigger',
   'rivetCan', 'rivetDot', 'rivetLam', 'rivetComp',
   'tackerAp', 'tackerHp', 'tackerPlusP', 'tackerNeedle', 'tackerMag', 'tackerCan', 'tackerComp', 'tackerDot', 'tackerLam', 'tackerStock',

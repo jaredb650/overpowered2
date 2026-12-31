@@ -58,6 +58,29 @@ export function casing(): THREE.BufferGeometry {
   return faceted(g);
 }
 
+/** A third of a sabot: a curved leaf of plastic with a scoop flared out at its front. */
+export function petal(): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  const pos: number[] = [];
+  // Stations down its length: how far along, how far out, how thick.
+  const rows = [[-1.15, 0.62, 0.2], [0.1, 0.62, 0.2], [0.55, 0.5, 0.14], [1.15, 0.98, 0.1]] as const;
+  const at = (r: number, a: number, y: number): [number, number, number] => [Math.cos(a) * r - 0.6, y, Math.sin(a) * r];
+  const quad = (a: number[], b: number[], c: number[], d: number[]): void => { pos.push(...a, ...b, ...c, ...a, ...c, ...d); };
+  const cols = 4, half = 0.98;
+  for (let i = 0; i < rows.length - 1; i++) {
+    const [y0, r0, t0] = rows[i]!, [y1, r1, t1] = rows[i + 1]!;
+    for (let j = 0; j < cols; j++) {
+      const a0 = -half + (2 * half * j) / cols, a1 = -half + (2 * half * (j + 1)) / cols;
+      quad(at(r0, a0, y0), at(r1, a0, y1), at(r1, a1, y1), at(r0, a1, y0));
+      quad(at(r0 - t0, a1, y0), at(r1 - t1, a1, y1), at(r1 - t1, a0, y1), at(r0 - t0, a0, y0));
+    }
+    quad(at(r0 - t0, -half, y0), at(r1 - t1, -half, y1), at(r1, -half, y1), at(r0, -half, y0));
+    quad(at(r0, half, y0), at(r1, half, y1), at(r1 - t1, half, y1), at(r0 - t0, half, y0));
+  }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  return faceted(g);
+}
+
 /** Corners of a centred quad, for anything that computes its own orientation. */
 export function quad(): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();

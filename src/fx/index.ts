@@ -83,6 +83,10 @@ const CASINGS = {
   rifle: { size: 0.022, color: CHIP.brass, bounce: 0.44 },
   shotgun: { size: 0.034, color: CHIP.red, bounce: 0.34 },
   cannon: { size: 0.07, color: CHIP.brassDark, bounce: 0.38 },
+  // The Sabot's discarded petals (recipes/dart.ts throws and books them; this row is their name and their place in the packing).
+  petal: { size: 0.036, color: CHIP.orange, bounce: 0.34 },
+  // The Sabot's own case: a rifle's shape, a hand long.
+  necked: { size: 0.037, color: CHIP.brass, bounce: 0.4 },
 } as const;
 
 type CasingKind = keyof typeof CASINGS;
@@ -143,7 +147,7 @@ class Fx implements FxSystem {
   muzzleFlash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, options: boolean | MuzzleOptions = false): void {
     const opts = typeof options === 'object' ? options : undefined;
     muzzleFlash(this.core, position, dir, kind, options === true, opts);
-    if (options !== true) this.muzzleSmoke.fire(this.core, position, kind, opts?.source, opts?.left, opts?.barrel);
+    if (options !== true && !opts?.sight) this.muzzleSmoke.fire(this.core, position, kind, opts?.source, opts?.left, opts?.barrel);
   }
 
   muzzleBloom(at: THREE.Vector3, size: number, seconds: number, minPx: number, r: number, g: number, b: number): void {

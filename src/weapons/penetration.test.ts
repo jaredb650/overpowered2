@@ -350,7 +350,7 @@ describe('the guns', () => {
     // Three walls: an entry and an exit each, a puff behind each, and the thick tracer in four pieces.
     expect(r.record.impacts.length).toBe(6);
     expect(r.record.puffs.length).toBe(3);
-    expect(r.record.tracers.filter(t => t.kind === 'sabot').length).toBe(4);
+    expect(r.record.tracers.filter(t => t.kind === 'dart').length).toBe(4);
     expect(r.weapons.ammo('sabot').mag).toBe(WEAPONS.sabot.magSize - 1);
     expect(r.weapons.ammo('autocannon').mag).toBe(WEAPONS.autocannon.magSize);
   });
