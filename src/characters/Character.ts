@@ -1,6 +1,7 @@
 /** One pooled skinned character, and the severed limbs it sheds. */
 import * as THREE from 'three';
 import type { FaceFit, CharacterInstance, SeveredLimb, SurfaceImpact, TorsoTrauma, WoundHit } from '../core/contracts';
+import { PressedHead, type HeadPress } from './headPress';
 import { CavitationTuning, cavityEnvelope, CONTACT_END, RELEASE_PEAK, contactHeight, contactRadius, contactSampleTime, headRingRadius, type CavityHold } from '../gore/cavitation';
 import { Gore4 } from '../core/gore4';
 import { Gore5 } from '../core/gore5';
@@ -313,6 +314,9 @@ function placeWound(a: ArchetypeData, book: SurfaceWoundBook, bone: THREE.Bone, 
   book.add(spec, surface !== undefined, boneIndex, hit.family, a.time.elapsed, travel, close, hit.traverse);
   if (hit.boreDepth || hit.kind === WoundKind.exit) book.projectile(hit);
 }
+
+/** Baked packs that ride on the chest bone (`shedPack`). */
+const PACKS: ReadonlySet<string> = new Set(['eliteDrum', 'eliteRocketPack', 'eliteTanks']);
 
 interface AttachedProp {
   bone: number;
@@ -1572,7 +1576,7 @@ export class Character implements CharacterInstance {
     if (full === this.fullInside) return;
     this.fullInside = full;
     if (this.inside) {
-      this.inside.geometry = insideGeometry(this.a, this.lod, this.opens, this.book, full);
+      this.inside.geometry = this.shaped(insideGeometry(this.a, this.lod, this.opens, this.book, full));
       if (this.lod === 0 && needsSectionFit(this.inside)) {
         fitTears(this.inside, this.mesh.geometry, this.book, this.data, this.extras + EXTRA_WOUNDS * 4, true, this.hidden);
       }
@@ -1586,7 +1590,7 @@ export class Character implements CharacterInstance {
     const casts = this.mesh.castShadow || this.backing!.castShadow;
     this.inside!.visible = open && (lod < 1 || lod < insideLod(this.a));
     if (this.inside!.visible) {
-      this.inside!.geometry = geometry ?? insideGeometry(this.a, lod, this.opens, this.book, this.fullInside);
+      this.inside!.geometry = this.shaped(geometry ?? insideGeometry(this.a, lod, this.opens, this.book, this.fullInside));
     }
     this.backing!.visible = open;
     this.backing!.geometry = this.mesh.geometry;
@@ -1899,6 +1903,18 @@ export class Character implements CharacterInstance {
     return out.length;
   }
 
+  /** What he carries on his back as one big piece (an ammunition drum, a rocket pack, tanks), into `out` and hidden until reset. */
+  shedPack(out: THREE.Object3D[]): number {
+    out.length = 0;
+    for (const p of this.props) {
+      if (p.bone !== H.chest || p.untilReset || p.object.parent !== this.bones[H.chest] || !p.object.visible || !PACKS.has(p.object.name)) continue;
+      this.keepHeadgearBase(p);
+      out.push(p.object);
+      p.object.visible = false;
+    }
+    return out.length;
+  }
+
   /** Puts headgear that melted or fell back on the head as it was (reset). */
   private restoreHeadgear(): void {
     for (const [object, base] of this.headgearBase) {
@@ -2195,6 +2211,20 @@ export class Character implements CharacterInstance {
     }
   }
 
+  private headShape?: PressedHead;
+  private shaped(g: THREE.BufferGeometry): THREE.BufferGeometry {
+    return this.headShape?.of(g) ?? g;
+  }
+
+  /** His own head pressed out of shape until he is given back (headPress.ts): all of the faces it has met so far. */
+  pressHead(presses: readonly HeadPress[]): boolean {
+    if (this.a.def.rig !== 'humanoid' || !hasFlesh(this.a) || this.hidden[H.head] || this.standInBones.has(H.head)) return false;
+    this.headShape ??= new PressedHead(H.head, this.a.bindPositions[H.head]!, this.rig.height / 1.85);
+    this.headShape.set(presses);
+    this.setLod(this.lod, true);
+    return true;
+  }
+
   setLod(level: number, force = false): void {
     if (level === this.lod && !force) return;
     this.lod = level;
@@ -2204,7 +2234,7 @@ export class Character implements CharacterInstance {
     const i = Math.min(level, set.length - 1);
     const gear = this.organsGone & FACE_GEAR;
     const fit = gear && this.faceFit;
-    this.mesh.geometry = fit ? brokenFaceGeometry(this.a.model, set[i]!, fit, gear) : set[i]!;
+    this.mesh.geometry = this.shaped(fit ? brokenFaceGeometry(this.a.model, set[i]!, fit, gear) : set[i]!);
     // The last LOD indexes welded vertices, so its UVs are meaningless and it paints from vertex colour.
     this.mesh.material = this.skinMaterialFor(i);
     if (this.inside) this.showInside(this.holed ? i : FAR_LOD);
@@ -2844,6 +2874,7 @@ export class Character implements CharacterInstance {
 
   /** Called by the library. Restores the pristine pose and surface. */
   reset(): void {
+    this.headShape?.set([]);
     this.strippedLimbs.clear();
     this.restedSurface = false;
     this.torsoTrauma.energy = this.torsoTrauma.at = 0;

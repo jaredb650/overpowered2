@@ -17,7 +17,7 @@ import { DevFlags } from '../core/devflags';
 import { newTemper, temper, type Condition } from '../gore/between';
 import type { Enemy } from './Enemy';
 import { limbPoolSize, usesJointLimbPools } from './limbPools';
-import { ELITE_IDS } from './outpost/elite/plan';
+import { ELITE_IDS, isLightElite } from './outpost/elite/plan';
 import { soldierOf } from './outpost/soldier';
 import { HEAVY_ROUND } from './wounds/rules';
 
@@ -41,6 +41,8 @@ export interface ReactionProfile {
   daze: number;
   /** Seconds before it can be staggered again. Otherwise an SMG holds a body in place for as long as the magazine lasts. */
   cooldown: number;
+  /** Times the push a head hit needs to put it on the floor (`HEAD_KNOCK_FORCE`). Left out: 1. */
+  headStout?: number;
 }
 
 const FLESH: ReactionProfile = {
@@ -59,13 +61,15 @@ const HEAVY: ReactionProfile = {
 const CYBER: ReactionProfile = {
   stagger: 1.05, fall: 2.3, thrown: 1.2, reel: 1, trip: 0.35, lie: [0.35, 0.8], rise: 1.4, pain: 0.2, daze: 0.4, cooldown: 1.3,
 };
-const CYBER_HEAVY: ReactionProfile = { ...CYBER, reel: 0.6, trip: 0.2, rise: 1.9, cooldown: 1.7 };
+/** In full plate: it takes a big hit, or several quickly, to have him off his feet, and a light round to the helmet only rocks him. */
+const PLATED: ReactionProfile = { ...CYBER, stagger: 0.95, fall: 2.6, thrown: 1.5, reel: 0.7, trip: 0.15, headStout: 2.5 };
+const CYBER_HEAVY: ReactionProfile = { ...PLATED, reel: 0.6, trip: 0.1, rise: 1.9, cooldown: 1.7, headStout: 4 };
 
 const BODIES: Partial<Record<EnemyId, ReactionProfile>> = {
   // The dog lies long enough to be walked up to and finished (enemies/hound).
   hound: { ...FLESH, lie: [2, 3], rise: 0.9, daze: 0 },
   husk: UNDEAD, leaper: UNDEAD, bomber: UNDEAD, stalker: NIMBLE, brute: HEAVY,
-  ...Object.fromEntries(ELITE_IDS.map(id => [id, id === 'elite_brute' ? CYBER_HEAVY : CYBER])),
+  ...Object.fromEntries(ELITE_IDS.map(id => [id, id === 'elite_brute' || id === 'elite_riot' ? CYBER_HEAVY : isLightElite(id) ? CYBER : PLATED])),
 };
 
 /** Null for anything that is not a person falling over: bosses and machines stagger by `poise`, the old way. */
@@ -200,10 +204,10 @@ export function mustFall(r: Reaction, d: DamageInfo): void {
  * feet rather than auto-felling; heavy cleaves/overheads still floor. A helmet stops the metal and none of the rest. In
  * the Campaign a clean head hit always kills, so this only ever meets glances and helmets there.
  */
-function knocksOut(d: DamageInfo, region: GoreRegion, force: number): boolean {
+function knocksOut(d: DamageInfo, region: GoreRegion, force: number, stout = 1): boolean {
   if (region !== 'head' || d.type === 'explosive') return false;
   if (d.type === 'slash') return force >= SLASH_HEAD_KNOCK_FORCE;
-  return knocksCold(d) || force >= HEAD_KNOCK_FORCE;
+  return knocksCold(d) || force >= HEAD_KNOCK_FORCE * stout;
 }
 
 /** The ones that knock it cold. */
@@ -259,7 +263,7 @@ export function chooseReaction(e: Enemy, d: DamageInfo, profile: ReactionProfile
   out.knockout = false;
   // A body with no legs has nothing left to fall off. It flinches and keeps crawling.
   if (e.maim.legs === 0) return out;
-  if (knocksOut(d, region, force)) {
+  if (knocksOut(d, region, force, profile.headStout)) {
     out.level = 'felled';
     out.knockout = KNOCK_PASS && knocksCold(d);
     out.strength = Math.max(out.strength, knocksCold(d) ? HEAD_KNOCK : HEAD_KNOCK_LIGHT);

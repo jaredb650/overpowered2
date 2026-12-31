@@ -162,6 +162,30 @@ describe('plan 3.1: a kick throws by its force over its base force', () => {
   });
 });
 
+describe('Elites in steel plate', () => {
+  it('take the first boot on their feet and go over to the next, nearer than a man flies; the light ones fly at once', () => {
+    const w = world();
+    Object.assign(w.ctx, { render: { ...w.ctx.render, materials: { patch: <T>(m: T) => m } } });
+    const boot = (): DamageInfo => hit('kick', new THREE.Vector3(0, 0, -1), KICK.force);
+    w.manager.applyDamage(w.spawn(), boot());
+    const man = flat(w.knocks[0]!.velocity);
+    const e = w.spawn('elite_trooper', -2.5);
+    w.manager.applyDamage(e, boot());
+    expect(w.knocks).toHaveLength(1);
+    expect(e.stagger).toBeGreaterThan(0);
+    w.manager.applyDamage(e, boot());
+    expect(w.knocks).toHaveLength(2);
+    expect(flat(w.knocks[1]!.velocity)).toBeLessThan(man * 0.8);
+    w.manager.applyDamage(w.spawn('elite_smg', -3), boot());
+    expect(w.knocks).toHaveLength(3);
+  });
+  it('weigh about twice a man of their size as a ragdoll', () => {
+    const mass = (id: EnemyId): number => rigInfo(rigFor(archetypeById(id))).mass;
+    expect(mass('elite_trooper') / mass('trooper')).toBeGreaterThan(1.9);
+    expect(mass('elite_brute') / mass('brute')).toBeGreaterThan(2);
+  });
+});
+
 describe('plan 3.14: the ground knee and the launch after it', () => {
   it('kickKnee on a standing trooper launches him 8.0 to 8.8 up with under 1.5 flat', () => {
     const w = world();

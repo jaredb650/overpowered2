@@ -5,7 +5,7 @@ import { strikeTeeth } from './dentition';
 import { FacePart } from '../characters/anatomy/build';
 import { OpenDepth } from '../characters/anatomy/open';
 import { HumanoidBone as B } from '../characters/rig';
-import { CG, isDart, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, type FaceFit, type RayHit } from '../core/contracts';
+import { CG, isDart, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, type FaceFit, type HeadBlow, type RayHit } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
 import { Gore6 } from '../core/gore6';
@@ -602,6 +602,66 @@ export class FacialTrauma {
       f.bleed.queue(onExit ? local : entry, vel, power, corpse);
     }
     return !!gear;
+  }
+
+  /** A floor or a boot (`GoreSystem.maulHead`): the same broken parts a round leaves, chosen by the blow and not by a hole. */
+  maul(char: CharacterInstance, blow: HeadBlow, corpse: boolean): boolean {
+    const fit = char.faceFit;
+    if (!fit || !DevFlags.underSkin || WoundTuning.level === 0 || char.severed.has('head')) return false;
+    let f = this.faces.get(char);
+    if (f && f.epoch !== epochOf(char)) { this.forget(char); f = undefined; }
+    f ??= this.make(char);
+    const { head } = f, s = fit.scale;
+    head.updateWorldMatrix(true, false);
+    inverse.copy(head.matrixWorld).invert();
+    const into = blow.from.clone().negate();
+    f.impulse.copy(into);
+    f.lastHitAt = this.ctx.time.elapsed;
+    const gear = char.breakFaceGear?.(FACE_GEAR);
+    if (gear) this.shatter(head, fit, gear, into, char.visorCentre, char.archetype);
+    const open = (x: number, y: number, z: number, r: number): void => {
+      char.openPatch?.(B.head, world.set(x, y, z).applyMatrix4(head.matrixWorld), r * s, OpenDepth.toBone);
+    };
+    if (blow.teeth) {
+      strikeTeeth(char, fit, entry.set(0.012 * s, fit.mouthY, fit.front), vel.set(-0.2, 0, -1).normalize(), 0.034 * s, 0.08 * s);
+      f.features |= MOUTH;
+      open(0.01 * s, fit.mouthY + 0.004 * s, fit.front, 0.036);
+      open(-0.028 * s, fit.eyeY + 0.03 * s, fit.brow, 0.03);
+    }
+    if (blow.jaw && !(f.features & JAW)) {
+      f.features |= MOUTH | JAW;
+      this.breakJaw(f, 0.03 * s, 0.036 * s, false);
+      open(0.014 * s, fit.mouthY - 0.018 * s, fit.front, 0.056);
+      open(0.05 * s, fit.mouthY + 0.022 * s, fit.mouthZ, 0.034);
+    }
+    if (blow.eyes) for (const id of EYES) {
+      if (blow.eyes === 'one' && id !== FacePart.leftEye) continue;
+      const bit = 1 << id, side = id === FacePart.leftEye ? 1 : -1;
+      if (!(f.features & bit)) {
+        f.features |= bit;
+        f.bias[id] = side * 0.55;
+        char.markFacePart?.(id);
+        open(side * fit.eyeX, fit.eyeY, fit.brow, 0.032);
+      }
+      if (blow.eyes === 'out' && id === FacePart.leftEye) f.pendingEyes |= bit & ~f.released;
+    }
+    if (blow.press) char.pressHead?.(blow.press);
+    f.dirty = true;
+    if (blow.crack) {
+      // High on the brow, on the side the blow came from: a plate of the skull off, and what was under it out.
+      entry.copy(blow.from).transformDirection(inverse);
+      const x = THREE.MathUtils.clamp(entry.x, -0.7, 0.7) * 0.07 * s;
+      world.set(x, fit.eyeY + 0.062 * s, fit.eyeZ - 0.01 * s).applyMatrix4(head.matrixWorld);
+      f.lastFrame = -1;
+      this.breakOnKill(char, {
+        amount: 90, type: 'melee', point: world.clone(), dir: into, force: 40, source: blow.source, region: 'head', bone: B.head,
+      }, 'slug', corpse);
+    }
+    if (this.bleeding) {
+      f.bleed ??= new HeadBleed(this.ctx, this.bleeding, char);
+      f.bleed.queue(entry.set(0, blow.jaw ? fit.mouthY : fit.eyeY, fit.front), vel.set(0, -0.3, 1).normalize(), blow.jaw || blow.crack ? 0.86 : 0.6, corpse);
+    }
+    return true;
   }
 
   private shatter(head: THREE.Bone, fit: FaceFit, broken: number, direction: THREE.Vector3,

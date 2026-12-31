@@ -742,6 +742,8 @@ export interface CharacterInstance {
   readonly woundCells?: readonly Readonly<import('../characters/anatomy/damageMemory').DamageCell>[];
   /** Set a persistent facial state on this body. Detached parts also stay hidden when baked for a cut. */
   markFacePart?(id: number): void;
+  /** His own head pressed out of shape against flat faces (characters/headPress.ts), until he is given back. */
+  pressHead?(presses: readonly import('../characters/headPress').HeadPress[]): boolean;
   /** Newly broken parts of a visor or breathing mask baked into the skin. */
   breakFaceGear?(bits: number): number;
   visorAt?(point: THREE.Vector3, radius: number): boolean;
@@ -948,6 +950,39 @@ export interface HeadSplit {
   glow(k: number): void;
 }
 
+/** What one blow does to a man's own head (`GoreSystem.maulHead`). Each is as well as whatever came before. */
+export interface HeadBlow {
+  /** The way it came from, out of the head (world). */
+  from: THREE.Vector3;
+  source: string;
+  teeth?: boolean;
+  /** The jaw broken off one hinge and hanging by the other. */
+  jaw?: boolean;
+  /** Out of their sockets, on their strings. `out`: torn free. */
+  eyes?: 'one' | 'both' | 'out';
+  /** The skull broken open there, a plate of it off and the brain out. */
+  crack?: boolean;
+  /** Every face his head has been pressed against by now, head axes. */
+  press?: readonly import('../characters/headPress').HeadPress[];
+}
+
+/** One bone of a ragdoll in somebody's hands (`GoreSystem.grapple`). World space. */
+export interface GrappleGoal {
+  bone: number;
+  /** Where the bone's joint should be, and the turn it should have. */
+  at?: THREE.Vector3;
+  turn?: THREE.Quaternion;
+  /** Per second: how quickly it closes on them; and the fastest it may go, m/s. */
+  rate: number;
+  max: number;
+  /** 0..1: how firmly it is held. 0 lets it be. */
+  hold: number;
+  /** A knock, m/s, added once this frame. */
+  add?: THREE.Vector3 | null;
+  /** 0..1 of the way there this frame, put there and not driven: a limb wound round something no pull gets it off, a trunk rolled over its own arm. Needs `at` and `turn`; it keeps up to `max` of its speed. */
+  put?: number;
+}
+
 export interface GoreSystem extends GameSystem {
   owns?(char: CharacterInstance): boolean;
   /** The map was put back: blood and loose pieces go, and each body and limb `place` has another spot for (the point under it) is laid there. */
@@ -1034,6 +1069,8 @@ export interface GoreSystem extends GameSystem {
   headPellets(char: CharacterInstance, damage: DamageInfo): number;
   /** Shed cosmetic headgear after a lethal hit clears armour. */
   shedShotGear?(char: CharacterInstance, dir: THREE.Vector3): void;
+  /** The big pack on his back (an Elite's drum, rockets or tanks) torn off and thrown. False when he has none. */
+  knockPack?(char: CharacterInstance, dir: THREE.Vector3): boolean;
   strikeVisor?(char: CharacterInstance, damage: DamageInfo): void;
   /** Nearest ragdoll, corpse or severed limb along a ray. Bodies stay shootable after death. */
   raycastCorpses(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean, pellet?: boolean): CorpseHit | null;
@@ -1088,6 +1125,12 @@ export interface GoreSystem extends GameSystem {
    * Call it every frame it is held. An execution's torn-off arm. False if there is nothing to hold.
    */
   holdPart?(hit: CorpseHit, at: THREE.Vector3 | null, velocity?: THREE.Vector3): boolean;
+  /** A floor or a boot against his own head: gear, teeth, jaw, eyes, skull and shape, whichever the blow names. No stand-in. */
+  maulHead?(char: CharacterInstance, blow: HeadBlow): boolean;
+  /** What was in an opened skull, loose on the floor: `dir` the way it goes, `scale` his size. */
+  spillBrain?(at: THREE.Vector3, dir: THREE.Vector3, scale: number): void;
+  /** One frame of a whole ragdoll in somebody's hands, bone by bone (gore/index.ts `grapple`): the ground executions. */
+  grapple?(char: CharacterInstance, goals: readonly GrappleGoal[], dt: number): boolean;
   /** Late render correction for a loose piece held rigidly between both hands. */
   poseHeldPart?(hit: CorpseHit, at: THREE.Vector3, rotation: THREE.Quaternion): void;
   /**

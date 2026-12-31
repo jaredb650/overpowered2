@@ -98,6 +98,20 @@ describe('who can be executed (A4, spec section 2)', () => {
       expect(execState(man({ goreDown: true, healthFrac: 0.5, ...o }))).toBeNull();
     });
   }
+  it('a grounded Elite allows only the slow scenes, whatever is in hand; nobody else ever gets them', () => {
+    const facts = (o: Partial<PickFacts>): PickFacts => ({
+      body: 'downed', state: 'downed', headWhole: true, armR: true, armL: true, lane: true, weapon: 'smg', type: 'trooper', energy: false, armed: false, elite: true, ...o,
+    });
+    const slow = ['eliteHeadRip', 'elitePress', 'eliteSlam', 'eliteSmash'];
+    for (const body of ['downed', 'floor', 'fours'] as const) for (const weapon of ['smg', 'sword', 'greatsword'] as const) {
+      expect(allowedScenes(SCENES, facts({ body, state: body, weapon })).map(x => x.id).sort()).toEqual(slow);
+      expect(allowedScenes(SCENES, facts({ body, state: body, weapon, elite: false })).some(x => x.grip)).toBe(false);
+    }
+    expect(allowedScenes(SCENES, facts({ body: 'stand', state: 'hurt' })).some(x => x.grip)).toBe(false);
+    // Lost his nerve while he lay there: finished on the floor, not knelt up as a prisoner.
+    expect(execState(man({ id: 'elite_trooper', goreDown: true, healthFrac: 0.4, fate: 'surrender' }))).toBe('downed');
+  });
+
   it('offers riot men; Brutes allow executions + takedownBrute, excluding takedownStab/Slit and boneSpear (owner)', () => {
     expect(NEVER.has('riot')).toBe(false);
     expect(NEVER.has('brute')).toBe(false);
@@ -154,7 +168,7 @@ describe('who can be executed (A4, spec section 2)', () => {
     const excluded = ['boneSpear', 'spearHand', 'handshake', 'pullStart', 'takedownStab', 'takedownBack', 'takedownSlit'];
     for (const id of excluded) expect(bruteAllowed.has(id)).toBe(false);
     expect(bruteAllowed.has('takedownBrute')).toBe(true);
-    expect(bruteAllowed.size).toBe(SCENES.length - excluded.length);
+    expect(bruteAllowed.size).toBe(SCENES.filter(x => !x.grip).length - excluded.length);
     // Brute back-facing pool is strictly takedownBrute (even with katana in hand).
     expect(allowedScenes(SCENES, base({ type: 'brute', body: 'back', state: 'takedown', weapon: 'sword' })).map(s => s.id)).toEqual(['takedownBrute']);
     // Trooper keeps boneSpear + standard takedowns and never gets takedownBrute.

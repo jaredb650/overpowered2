@@ -19,7 +19,7 @@ import { ARCHETYPES } from '../characters/archetypes';
 import { ELITE_IDS } from '../characters/elite/ids';
 import { HoundBone, HumanoidBone, isLegRegion, type GoreRegion } from '../characters/rig';
 import { fallPose } from '../characters/animation/fall';
-import {
+import { type GrappleGoal, type HeadBlow,
   CG, DEFAULT_FORCE, type CapsuleHit, type CharacterInstance, type CorpseHit, type CorpsePlate, type Ctx, type DamageInfo, type EmitterHandle,
   HEAD_VOLLEY, type GoreSystem, type HeadOutcome, type HeadSplit, type HeadSplitOptions, type HeldSliceTarget, type RagdollOptions, type RagdollSlide, type RayHit, type SeveredLimb, type SeverResult,
   type RadialBand, type SlicePlate, type SurfaceKind, type TornPiece,
@@ -592,6 +592,8 @@ class LooseLimb {
   /** World time it was born or last woken, so enforceBudget prefers freezing older limbs first. */
   wokeAt = 0;
   nuclear = false;
+  /** World time until which it is in somebody's hand, or has just left it: it may not be put to sleep. */
+  heldUntil = -1;
   /** Per-frame hit tracking in damageCorpse to prevent multi-pellet impulse stacking. */
   lastHitFrame = -1;
   frameHitForce = 0;
@@ -2183,9 +2185,98 @@ export class Gore implements GoreSystem {
     v.subVectors(this.holdAt, p).divideScalar(dt).clampLength(0, 40);
   };
 
+  spillBrain(at: THREE.Vector3, dir: THREE.Vector3, scale: number): void {
+    for (const [kind, size] of [['brain', 0.062], ['brain', 0.05], ['brain', 0.04], ['brain', 0.03], ['cranium', 0.07], ['cranium', 0.05], ['meat', 0.03], ['meat', 0.026]] as const) {
+      scatter(dir, 1.4, 1.1, 1, _v);
+      randomUnit(_v2);
+      _q.setFromUnitVectors(_up, _v2);
+      this.chunks.spawn(kind, at.x, at.y, at.z, _v.x, _v.y, _v.z, size * scale, _q, 10);
+    }
+  }
+
+  maulHead(char: CharacterInstance, blow: HeadBlow): boolean {
+    if (isMachine(char) || this.fire.sooted(char)) return false;
+    const body = this.owned.get(char);
+    return this.faces.maul(char, blow, body !== undefined && body.down === null);
+  }
+
+  /**
+   * One frame of a whole body in somebody's hands (the ground executions): each named bone is driven toward a place, and a
+   * turn if it is given one, with its own strength, and everything else hangs off those and follows by its joints. The
+   * bodies stay real: they weigh what they weigh, hit the floor and drag what they are joined to. Living or dead, as long as
+   * gore has him as a ragdoll. False when it does not.
+   */
+  grapple(char: CharacterInstance, goals: readonly GrappleGoal[], dt: number): boolean {
+    const body = this.owned.get(char);
+    const rag = body?.rag;
+    if (!body || !rag || dt <= 0) return false;
+    if (!rag.active) {
+      this.wake(body);
+      if (!rag.active) return false;
+    }
+    const now = this.ctx.time.elapsed;
+    body.freshAt = now;
+    body.holdUntil = Math.max(body.holdUntil, now + 0.5);
+    const top = 0.9 / Math.max(dt, 1 / 240);
+    let fast = 0;
+    for (const g of goals) {
+      const part = g.hold > 0 || g.add || g.put ? rag.partFor(g.bone) : null;
+      if (!part) continue;
+      if (g.put && g.at && g.turn && part.bone === g.bone) {
+        part.body.translation(part.p);
+        part.body.rotation(part.q);
+        // Carried, not stopped: with a `max` it goes on at the speed it was moved, and what hangs off it swings after it.
+        _tugV.subVectors(g.at, part.p).multiplyScalar(g.put / dt).clampLength(0, g.max);
+        part.body.setTranslation(part.p.lerp(g.at, g.put), true);
+        part.body.setRotation(part.q.slerp(g.turn, g.put), true);
+        part.body.setLinvel(_tugV, true);
+        part.body.setAngvel(_tugV.setScalar(0), true);
+        rag.poseFresh = false;
+        continue;
+      }
+      part.body.linvel(_tugV);
+      if (g.hold > 0 && g.at) {
+        part.body.translation(_tugAt);
+        _flingV.subVectors(g.at, _tugAt);
+        // A hand has no body of its own: the forearm goes where it has to for the hand to be there.
+        if (part.bone !== g.bone) _flingV.sub(_v.setFromMatrixPosition(char.bones[g.bone]!.matrixWorld)).add(_v2.setFromMatrixPosition(char.bones[part.bone]!.matrixWorld));
+        _flingV.multiplyScalar(Math.min(g.rate, top)).clampLength(0, g.max);
+        _flingV.y -= this.ctx.physics.world.gravity.y * rag.gravity * dt;
+        _tugV.lerp(_flingV, Math.min(1, g.hold));
+      }
+      if (g.add) _tugV.add(g.add);
+      fast = Math.max(fast, _tugV.lengthSq());
+      part.body.setLinvel(_tugV, true);
+      if (g.turn && g.hold > 0 && part.bone === g.bone) {
+        part.body.rotation(part.q);
+        _q.copy(part.q).invert().premultiply(g.turn);
+        if (_q.w < 0) _q.set(-_q.x, -_q.y, -_q.z, -_q.w);
+        const half = Math.acos(Math.min(1, _q.w));
+        const sin = Math.sin(half);
+        _flingV.set(0, 0, 0);
+        if (sin > 1e-4) _flingV.set(_q.x, _q.y, _q.z).multiplyScalar(((2 * half) / sin) * Math.min(g.rate, top)).clampLength(0, 32);
+        part.body.angvel(_tugV);
+        part.body.setAngvel(_tugV.lerp(_flingV, Math.min(1, g.hold)), true);
+      }
+    }
+    if (fast >= CCD_ON * CCD_ON) rag.sweep(true);
+    rag.pushed = true;
+    rag.invalidateVelocity();
+    return true;
+  }
+
+  /**
+   * A piece held still in a hand has come to rest as far as physics can tell. Put to sleep there it was laid away in the air
+   * (`freezeLimb`: nothing under it) and the throw that followed never moved it: the head left hanging where it was let go.
+   */
+  private inHand(hit: CorpseHit, seconds: number): void {
+    if (hit.handle instanceof LooseLimb) hit.handle.heldUntil = Math.max(hit.handle.heldUntil, this.ctx.time.elapsed + seconds);
+  }
+
   poseHeldPart(hit: CorpseHit, at: THREE.Vector3, rotation: THREE.Quaternion): void {
     const limb = this.handled(hit.handle);
     if (!(limb instanceof LooseLimb) || !limb.rag.active || limb.rag.parts.length !== 1) return;
+    this.inHand(hit, 0.3);
     const body = limb.rag.partFor(hit.bone).body;
     body.setTranslation(at, true);
     body.setRotation(rotation, true);
@@ -2200,6 +2291,7 @@ export class Gore implements GoreSystem {
     if (at) this.holdAt.copy(at);
     if (velocity) this.holdV.copy(velocity);
     else this.holdV.set(0, 0, 0);
+    this.inHand(hit, at ? 0.3 : 1.5);
     // The whole piece takes the held bone's change of speed (share 1), and while held it floats.
     return this.carry(hit, this.holdPull, 1, at ? 1 : 0) !== null;
   }
@@ -2672,7 +2764,7 @@ export class Gore implements GoreSystem {
     // Pass 1: freeze older limbs first so freshly-woken limbs during a single blast pass aren't re-frozen immediately.
     for (let i = 0; i < this.limbs.length && liveLimbs > GoreTuning.maxLiveLimbs; i++) {
       const l = this.limbs[i]!;
-      if (l.sinking >= 0 || !l.rag.active || l === keep) continue;
+      if (l.sinking >= 0 || !l.rag.active || l === keep || now < l.heldUntil) continue;
       if (l.nuclear && l.rag.massSpeed > GoreTuning.freezeSpeed) continue;
       if (l.rag.age < 0.05 || now - l.wokeAt < 0.05) continue;
       this.freezeLimb(l);
@@ -2681,7 +2773,7 @@ export class Gore implements GoreSystem {
     // Pass 2: if still over budget after older limbs are frozen, freeze remaining oldest (except `keep`).
     for (let i = 0; i < this.limbs.length && liveLimbs > GoreTuning.maxLiveLimbs; i++) {
       const l = this.limbs[i]!;
-      if (l.sinking >= 0 || !l.rag.active || l === keep) continue;
+      if (l.sinking >= 0 || !l.rag.active || l === keep || now < l.heldUntil) continue;
       if (l.nuclear && (l.rag.age < 0.05 || l.rag.massSpeed > GoreTuning.freezeSpeed)) continue;
       this.freezeLimb(l);
       liveLimbs--;
@@ -4405,6 +4497,10 @@ export class Gore implements GoreSystem {
   strikeVisor(char: CharacterInstance, damage: DamageInfo): void {
     this.dislodgeVisor(char, damage);
     if (canStump(char)) this.faces.strikeVisor(char, damage);
+  }
+
+  knockPack(char: CharacterInstance, dir: THREE.Vector3): boolean {
+    return this.breaks.knockPack(char, dir);
   }
 
   shedShotGear(char: CharacterInstance, dir: THREE.Vector3, lethal = true): void {
@@ -7650,7 +7746,7 @@ export class Gore implements GoreSystem {
     }
     this.hear(rag, l.material, wetFlesh);
     // A head still hanging by its neck sleeps when he does (`freezeBody`), never by itself.
-    if (this.hanging.charOf(l)) return;
+    if (this.hanging.charOf(l) || now < l.heldUntil) return;
     if (rag.calm > t.settleTime || rag.age > (l.stakes.length > 0 ? t.maxPinnedSimTime : t.maxSimTime)) this.freezeLimb(l);
   }
 

@@ -58,7 +58,7 @@ import { dropOff } from './roles';
 import type { Enemy } from './Enemy';
 import { attachPinnedShield, bucklePlate, DEFAULT_SHATTER_CHANCE, deformPlateLocal, isHelmetPlate, piercePlate, plateContact, type Plate } from './armor';
 import { resolveShieldHit, shieldBlocksAngleAndRegion, SHIELD_TUNING } from './shieldRules';
-import { bodyTypeOf, ELITE_SHIELD, ELITE_SPOIL, isEliteId } from './outpost/elite/plan';
+import { bodyTypeOf, ELITE_SHIELD, ELITE_SPOIL, isEliteId, isLightElite } from './outpost/elite/plan';
 import { sharedHarpoonGeometry, sharedHarpoonMaterial } from '../weapons/harpoon';
 import type { AiWorld } from './aiWorld';
 import type { EnemyManager } from './EnemyManager';
@@ -2543,7 +2543,7 @@ export class DamageModel {
    */
   blowTank(e: Enemy, d: DamageInfo): void {
     // A creature never bursts on the hands that are executing it (outpost/executions/creatures.ts).
-    if (!soldierOf(e) && executingOn(e)) return;
+    if (e.tankSafe || (!soldierOf(e) && executingOn(e))) return;
     const { ctx } = this.w;
     const t = e.def.tank!;
     e.tankBlown = true;
@@ -2798,7 +2798,7 @@ export class DamageModel {
     // A kick's kill (weapons/melee/kickKill.ts): the owner's grunt from his head, in place of his dying line (one voice a man).
     if (isKickKill(d.source) && !headshot && !gibbed && kickGore?.kind !== 'head' && !splatGore?.head && humanVoice) this.kickGrunt(e);
     // A man who went mortal or down on an earlier frame has had his dying line (audio's `sayDying`): one voice per man.
-    else if (!headshot && !splatGore?.head && !((body?.dyingFrom ?? Infinity) < this.w.now)
+    else if (!headshot && !splatGore?.head && !e.noLastBreath && !((body?.dyingFrom ?? Infinity) < this.w.now)
       && !seizureVoice(ctx.gore, e)) say(e, this.w, e.def.voice.die, 0.7);
     this.dying = false;
     // A guest's own kills are told to its own game by the co-op world, once it knows whose they were (net/world/hits.ts).
@@ -3899,7 +3899,10 @@ export class DamageModel {
     const throwOf = standingThrow(d);
     // Speed = damage (plan 3.1): the throw away and the topple grow with the kick's force over its base, and so does the cap.
     const k = forceRatio(d);
-    const launched = KNOCK_PASS && !held && !this.toldStands() && (() => {
+    // A plated Elite in good order takes the first boot on his feet, reeling; hurt, or still reeling from the last, he goes over.
+    const braced = isEliteId(e.id) && !isLightElite(e.id) && e.health > e.maxHealth * 0.55 && e.stagger <= 0 && e.reactAt <= this.w.now
+      && !POP_SOURCES.has(d.source) && k < 1.3;
+    const launched = KNOCK_PASS && !held && !braced && !this.toldStands() && (() => {
       const cap = throwCap(d.source, k);
       _kickLaunch.set(_kickDir.x * throwOf.away * weight * k, throwOf.up * weight, _kickDir.z * throwOf.away * weight * k);
       if (_kickLaunch.lengthSq() > cap * cap) _kickLaunch.setLength(cap);
@@ -3931,6 +3934,7 @@ export class DamageModel {
     unmoved(e, this.w.now, _kickDir.x * shove, _kickDir.z * shove);
     e.char.anim.flinch(B.chest, _kickDir, 1, d.point);
     this.stagger(e, STAGGER_MAX, _kickDir, 1, B.chest, profile.reel * 2);
+    if (braced) e.reactAt = this.w.now + profile.cooldown;
     if (profile.pain > 0) this.cryOut(e);
   }
 

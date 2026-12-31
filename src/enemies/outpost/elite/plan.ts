@@ -26,6 +26,9 @@ export const ELITE_IDS = [
 
 const ID_SET: ReadonlySet<string> = new Set<string>(ELITE_IDS);
 
+/** The quick ones in lighter plate: they still go flying like men. */
+const LIGHT: ReadonlySet<string> = new Set(['elite_smg', 'elite_sniper', 'elite_advisor']);
+export const isLightElite = (id: string): boolean => LIGHT.has(id);
 export const isEliteId = (id: string | null | undefined): id is EliteId => id !== null && id !== undefined && ID_SET.has(id);
 
 /**
@@ -297,7 +300,7 @@ export const ELITE_LINES = [
   'adaptFire', 'adaptFlash', 'adaptExplosive', 'adaptSniper', 'adaptMelee', 'adaptVertical', 'adaptCamp', 'adaptAir', 'adaptShield',
   'advisorKick', 'advisorDive', 'advisorSmoke', 'advisorLast', 'advisorTeamWiped',
   'preach', 'preacherDown', 'directorLock', 'directorMark', 'directorDown', 'gunSetup', 'gunSet', 'eyeLock', 'eyeFlush',
-  'eyeDown', 'twinsLink', 'twinFrenzy', 'twinSpent',
+  'eyeDown', 'twinsLink', 'twinFrenzy', 'twinSpent', 'grabbed',
 ] as const satisfies readonly EliteKey[];
 
 /** Seconds before the same key again, anywhere on the map (default 3). */
