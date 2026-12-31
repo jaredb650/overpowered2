@@ -6,6 +6,8 @@ import { recordError } from '../core/diagnostics';
 import { threatensPlayer, underThreat } from '../enemies/bulletThreat';
 import { messBudget } from '../gore/mess';
 import type { WeaponDef } from '../weapons/data';
+import type { SeekerFlight } from '../weapons/seeker';
+import { SeekerCam } from './seekerCam';
 import { ImpactReveal } from '../characters/anatomy/impactReveal';
 import { BulletImpact } from './bulletImpact';
 import { BulletPose } from './bulletPose';
@@ -16,6 +18,8 @@ import { models, shapeOf, ShotVisual, type FollowUp, type PelletRay, type Projec
 
 const SCALE = 'bulletCam';
 const HANDS = 'bulletCamHands';
+/** The world while the camera rides a seeking dart. */
+const GUIDED_SCALE = 0.05;
 
 interface Finish {
   pose: BulletPose;
@@ -43,6 +47,8 @@ export class BulletDirector {
   private finish?: RoundFinish;
   private readonly poses = new Map<number, BulletPose | null>();
   private buffered = false;
+  /** A seeking dart the camera is riding (weapons/seeker.ts), and the lens on it. */
+  private guided: { flight: SeekerFlight; cam: SeekerCam; finish?: RoundFinish } | null = null;
   private readonly followUps: FollowUp[] = [];
   private readonly offset = new Vector3();
   private readonly hideUntilHit: Object3D[] = [];
@@ -62,6 +68,7 @@ export class BulletDirector {
   private readonly visual = new ShotVisual();
   private readonly position = new Vector3();
   private readonly rotation = new Quaternion();
+  private readonly up = new Vector3();
   private readonly traces: Object3D[] = [];
   private stretch = false;
   private spray?: Mesh;
@@ -117,6 +124,109 @@ export class BulletDirector {
       this.poses.set(enemy.uid, new BulletPose(enemy.char, threatensPlayer(this.ctx, enemy), this.ctx.render.decals?.markSequence));
     } catch (error) {
       recordError(classifyError(error), { stage: 'bullet-camera-pose', error });
+    }
+  }
+
+  /** Whether a dart that takes these men leaves nobody else in the fight, so there is time to watch it. */
+  guideable(men: readonly (EnemyInstance | null)[], count: number): boolean {
+    if (this.live || this.guided || !this.eligible()) return false;
+    for (let i = 0; i < count; i++) if (!men[i] || men[i]!.isBoss || men[i]!.machine) return false;
+    let engaged = this.ctx.enemies.remaining <= count;
+    for (const e of this.ctx.enemies.alive) {
+      if (!threatensPlayer(this.ctx, e)) continue;
+      if (!men.includes(e)) return false;
+      engaged = true;
+    }
+    return engaged;
+  }
+
+  /**
+   * Ride a seeking dart. Unlike a replay nothing has happened yet: the world all but stops, the dart flies at the camera's pace, and each man
+   * is struck, for real, when it gets to him.
+   */
+  guide(flight: SeekerFlight): void {
+    this.discardPending();
+    const finish = this.finish;
+    this.clearPoses();
+    this.volley = undefined;
+    const c = this.ctx;
+    this.guided = { flight, finish, cam: new SeekerCam(flight, (a, b) => !c.physics.sweepCapsule(a, 0.12, 0, this.offset.subVectors(b, a))) };
+    this.hud = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('#ui .hud') : null;
+    if (this.hud) {
+      this.visibility = this.hud.style.visibility;
+      this.hud.style.visibility = 'hidden';
+    }
+    c.time.pushScale(SCALE, GUIDED_SCALE, 0, 0);
+    c.time.pushScale(HANDS, GUIDED_SCALE, 0, 0, true);
+    this.sound.ride();
+  }
+
+  /** One frame of the ride. The world runs on, very slowly, so what the dart does to them is seen. */
+  private ride(): boolean {
+    const g = this.guided!;
+    const c = this.ctx;
+    const { input } = c;
+    if (!this.eligible() || input.pressed('fire') || input.pressed('jump') || input.pressed('dash') || input.pressed('reload')) {
+      this.endRide();
+      return false;
+    }
+    input.consumeLook();
+    const met = g.flight.met;
+    const more = g.cam.advance(c.time.realDt);
+    if (g.flight.met > met) this.sound.pop(g.flight.met);
+    if (!more) {
+      this.endRide();
+      return false;
+    }
+    // The last one down: let them fall.
+    const scale = g.cam.worldScale();
+    c.time.pushScale(SCALE, scale, 0, 0);
+    c.time.pushScale(HANDS, scale, 0, 0, true);
+    return false;
+  }
+
+  private endRide(): void {
+    const g = this.guided;
+    if (!g) return;
+    this.guided = null;
+    g.flight.finish();
+    g.flight.drop();
+    this.sound.cancel();
+    this.ctx.time.popScale(SCALE);
+    this.ctx.time.popScale(HANDS);
+    if (this.hud) this.hud.style.visibility = this.visibility;
+    this.hud = null;
+  }
+
+  private drawRide(): void {
+    const { cam, flight, finish } = this.guided!;
+    const { render } = this.ctx;
+    const { camera, viewScene } = render;
+    const fov = camera.fov;
+    const visible = viewScene.visible;
+    this.position.copy(camera.position);
+    this.rotation.copy(camera.quaternion);
+    this.up.copy(camera.up);
+    const dart = cam.flying ? this.visual.solo('sabot', flight.at, flight.way, cam.seconds, finish) : null;
+    try {
+      if (dart) render.scene.add(dart);
+      viewScene.visible = false;
+      camera.up.copy(cam.up);
+      camera.position.copy(cam.eye);
+      camera.lookAt(cam.look);
+      camera.fov = cam.fov;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+      render.render();
+    } finally {
+      dart?.removeFromParent();
+      viewScene.visible = visible;
+      camera.up.copy(this.up);
+      camera.position.copy(this.position);
+      camera.quaternion.copy(this.rotation);
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
     }
   }
 
@@ -328,6 +438,7 @@ export class BulletDirector {
   /** Hold the resolved frame during the flyby. On impact, run the real player and
    * weapon clocks together: held auto, release and a fresh burst all use normal cadence. */
   advance(): boolean {
+    if (this.guided) return this.ride();
     const live = this.live;
     if (!live) return false;
     const c = this.ctx;
@@ -363,6 +474,10 @@ export class BulletDirector {
 
   /** Borrow the lens for one draw. The next weapon ray always sees the player's camera. */
   draw(): boolean {
+    if (this.guided) {
+      this.drawRide();
+      return true;
+    }
     const live = this.live;
     if (!live) return false;
     const { shot, seconds, cam } = live;
@@ -456,6 +571,7 @@ export class BulletDirector {
   }
 
   private cancel(): void {
+    this.endRide();
     this.discardPending();
     this.buffered = false;
     this.clearPoses();

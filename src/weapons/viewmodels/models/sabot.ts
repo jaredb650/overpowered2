@@ -2,8 +2,10 @@
  * The Sabot: key 4's first gun, a skinny semi-automatic anti-armour rifle that fires tungsten darts out of discarding petals. Rebuilt from
  * nothing on 2026-12-30 (owner's words and the shape's sources are at the top of sabotParts.ts).
  *
- * What moves on a shot: the whole barrel runs back into its cut-open shroud and squeezes the spring round it, the bolt slams the length of
- * its window with its handle, the stack of darts climbs one. After the last dart the bolt stays back.
+ * What moves on a shot: the whole barrel is driven eighteen centimetres back into its cut-open shroud with the steel saddle over it, squeezing the spring round it, hangs,
+ * and is thrown home hard enough to run past its stop and rebound (owner, 2026-12-31: "the barrel recoiling dramatically, back and
+ * forth"); the bolt slams the length of its window with its handle and shoves the clip's top dart sideways into the gun as it shuts; the
+ * stack climbs one. The gun itself barely moves: the barrel takes the kick. After the last dart the bolt stays back.
  */
 import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
@@ -16,7 +18,7 @@ import { HANDS } from '../poses';
 import { OPTIC_GLOWS, holoSight } from './optics';
 import { LASER_GLOW, SNIPER_LAM_RANGE, lamSocket, weaponLam } from './laser';
 import { unworn } from './bodkinParts';
-import { BARREL_RUN, BIG_BRAKE_LEN, BOLT_RUN, BORE, BRAKE_LEN, CAN_LEN, HALF, RAIL_TOP, SCOPE_Y, SHROUD_HALF, TIP } from './sabotParts';
+import { BARREL_RUN, BIG_BRAKE_LEN, COIL_RUN, BOLT_RUN, BORE, BRAKE_LEN, CAN_LEN, HALF, RAIL_TOP, SCOPE_Y, SHROUD_HALF, TIP } from './sabotParts';
 import { bolt, butt, lower, upper } from './sabotBody';
 import { STAGES, barrel, bipod, shroud } from './sabotFront';
 import { BIG_ROUNDS, CLIP_OUT, LEAN, STD_ROUNDS, clips, feed, loadNames, roundName, stack } from './sabotClip';
@@ -103,10 +105,20 @@ function buildSabot(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
 export const SABOT_EMPTY = { open: 0.10, out: 0.17, away: 0.31, back: 0.33, home: 0.56, shut: 0.68, pull: 0.79, slam: 0.86 } as const;
 export const SABOT_PARTIAL = { open: 0.12, out: 0.21, away: 0.40, back: 0.45, home: 0.72, shut: 0.86 } as const;
 
-/** Metres the barrel is back `t` seconds after a shot: gone in two frames, home on the spring. */
-export const barrelBack = (t: number): number => (t < 0.028 ? outCubic(t / 0.028) : t < 0.20 ? 1 - inOut((t - 0.028) / 0.172) : 0) * BARREL_RUN;
+/** The barrel's times after a shot, seconds: hard back, a hang, home on the spring, past its stop and back to it. */
+const BARREL = { back: 0.026, hang: 0.052, home: 0.170, settled: 0.330 } as const;
+/** Metres the barrel is back `t` seconds after a shot; a little under nothing as it runs past its stop. */
+export function barrelBack(t: number): number {
+  const b = BARREL;
+  if (t < b.back) return outCubic(Math.max(0, t) / b.back) * BARREL_RUN;
+  if (t < b.hang) return BARREL_RUN;
+  if (t < b.home) return (1 - inQuad((t - b.hang) / (b.home - b.hang))) * BARREL_RUN;
+  if (t >= b.settled) return 0;
+  const k = (t - b.home) / (b.settled - b.home);
+  return -Math.sin(k * Math.PI * 2) * (1 - k) * 0.075 * BARREL_RUN;
+}
 /** The bolt's: a little behind the barrel, all the way back, then slammed home. */
-export const boltBack = (t: number): number => (t < 0.012 ? 0 : t < 0.055 ? outCubic((t - 0.012) / 0.043) : t < 0.080 ? 1 : t < 0.150 ? 1 - inQuad((t - 0.080) / 0.070) : 0) * BOLT_RUN;
+export const boltBack = (t: number): number => (t < 0.012 ? 0 : t < 0.055 ? outCubic((t - 0.012) / 0.043) : t < 0.080 ? 1 : t < 0.132 ? 1 - inQuad((t - 0.080) / 0.052) : 0) * BOLT_RUN;
 
 function sabotAnim(a: Anim): void {
   const P = a.parts;
@@ -114,7 +126,7 @@ function sabotAnim(a: Anim): void {
   P.triggerTwo!.rotation.x = P.trigger!.rotation.x;
   const t = a.sinceFire;
   const p = a.reload;
-  const back = barrelBack(t);
+  const back = barrelBack(t) * (a.mods?.has('sabotCoil') ? COIL_RUN / BARREL_RUN : 1);
   P.barrel!.position.z += back;
   P.spring!.scale.z = 1 - back / 0.31;
   const empty = p >= 0 ? a.reloadFromEmpty || a.mag <= 0 : a.mag <= 0;
@@ -139,11 +151,13 @@ function sabotAnim(a: Anim): void {
 
   const s = empty ? SABOT_EMPTY : SABOT_PARTIAL;
   const swapped = p >= (s.away + s.back) / 2;
-  const climb = p < 0 ? 1 - outCubic(seg(t, 0.07, 0.17)) : 0;
+  // The shutting bolt takes the top dart in, then the rest climb.
+  const taken = p < 0 ? inOut(seg(t, 0.080, 0.132)) : 1;
+  const climb = p < 0 ? 1 - outCubic(seg(t, 0.132, 0.240)) : 0;
   const left = (size: number): number => (swapped ? size : Math.min(size, Math.max(0, a.mag)));
   const lag = (size: number): number => (left(size) < size && t < 1 ? climb : 0);
-  stack(P, false, left(STD_ROUNDS), lag(STD_ROUNDS));
-  stack(P, true, left(BIG_ROUNDS), lag(BIG_ROUNDS));
+  stack(P, false, left(STD_ROUNDS), lag(STD_ROUNDS), taken);
+  stack(P, true, left(BIG_ROUNDS), lag(BIG_ROUNDS), taken);
 
   if (a.draw < 1) {
     const k = 1 - outCubic(a.draw);
@@ -206,8 +220,8 @@ export function sabotDef(kit: Kit): ViewDef {
     pos: [0.18, -0.215, -0.45],
     rot: [0.014, 0.055, 0],
     scopeEye: [0, SCOPE_Y, 0.1200],
-    // A hard straight shove into the shoulder, and a muzzle that jumps and comes back at once.
-    recoil: { back: 0.21, lift: 0.014, pitch: 0.062, yaw: 0.010, roll: 0.014, omega: 32, zeta: 0.52 },
+    // The barrel does the moving: the gun gives a short tap into the shoulder and the sight is back on the man at once.
+    recoil: { back: 0.095, lift: 0.006, pitch: 0.030, yaw: 0.004, roll: 0.004, omega: 40, zeta: 0.62 },
     right: { socket: 'gripR', pose: HANDS.grip },
     left: { socket: 'gripL', pose: HANDS.support },
     heatPerShot: 0.06,

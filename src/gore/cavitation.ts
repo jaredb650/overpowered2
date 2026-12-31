@@ -150,7 +150,7 @@ export const CAVITY: Readonly<Record<string, number>> = {
   awl: 1.6,
   // The Furrow's heavier round: a body shot that kills where the Awl wants the head.
   furrow: 1.9,
-  sabot: 1.3,
+  sabot: 0.8,
   // The AUGER's 20 mm shot: bigger than the Awl's, under the Mattock slug's 2.6 (docs/proposals/auger.md 2.3).
   auger: 1.9,
   // Key 8's machine guns.

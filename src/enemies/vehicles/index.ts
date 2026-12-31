@@ -25,7 +25,7 @@ import { ACTIVE } from '../../contracts/select';
 import type { ExplosionKind, RayHit } from '../../core/contracts';
 import { CG, type Ctx, type PlayerSystem } from '../../core/contracts';
 import type { ThreatSink } from '../../frame/threats';
-import type { CrashHit, EnemyId, EnemyInstance, ExplosionSpec, FriendlyAircraft, HijackClaim, HijackableVehicle, MissileTarget, VehicleGrappleHit, VehicleRadarTarget, VehicleTargets } from '../../core/gameplay';
+import type { CrashHit, EnemyId, EnemyInstance, ExplosionSpec, FriendlyAircraft, HijackClaim, HijackableVehicle, MissileTarget, VehicleGrappleHit, VehicleRadarTarget, VehicleReading, VehicleTargets, WeakPoint } from '../../core/gameplay';
 import type { Ally } from '../../allies/ally';
 import { clamp, rand } from '../../core/math';
 import { Airframe } from '../../progression/callins/airframe';
@@ -155,6 +155,8 @@ const _dir = new THREE.Vector3();
 const _step = new THREE.Vector3();
 /** Most pooled radar tracks `listTargetsPooled` hands out in one call. */
 const RADAR_POOL_MAX = 32;
+/** Weak points as the analyser scope names them. */
+const WEAK_NAMES: Partial<Record<string, string>> = { roof: 'hatch', ring: 'turret ring', vents: 'engine', pilot: 'pilot', tailRotor: 'tail rotor' };
 const _claimed = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
@@ -935,6 +937,33 @@ export class VehicleSystem implements VehicleTargets {
     else if (zone.id === 'roof') this.callout(point, 'THROUGH THE HATCH');
     return Math.max(dealt, share * v.def.health);
   }
+
+  weakPoints(out: WeakPoint[]): number {
+    let n = 0;
+    for (const v of this.live) {
+      if (!v.alive || !v.def.armoured || !v.def.weak) continue;
+      for (const z of v.def.weak) {
+        if (n >= out.length) return n;
+        const p = out[n++]!;
+        v.weakCentre(z, p.position);
+        p.label = WEAK_NAMES[z.id] ?? z.id;
+        p.darts = Math.max(1, Math.ceil(v.health / Math.max(z.sabot * v.def.health, 1)));
+      }
+    }
+    return n;
+  }
+
+  reading(collider: RAPIER.Collider | null): VehicleReading | null {
+    const v = this.part(collider)?.owner;
+    if (!v?.alive) return null;
+    this.read.name = v.def.name;
+    this.read.health = v.health;
+    this.read.maxHealth = v.def.health;
+    this.read.armoured = v.def.armoured;
+    return this.read;
+  }
+
+  private readonly read: VehicleReading = { name: '', health: 0, maxHealth: 1, armoured: false };
 
   /** `quiet`: no hit marker or marker sound on this screen (a co-op guest's round, applied by the host: `claimed`). */
   shot(collider: RAPIER.Collider | null, point: THREE.Vector3, amount: number, source: string, quiet = false): boolean {

@@ -80,11 +80,22 @@ describe('the clip', () => {
     }
   });
 
-  it('hangs on the left, the player\'s side', () => {
+  it('feeds from the side: the shutting bolt takes the top dart into the gun, then the rest climb', () => {
+    pose({ mag: 4 });
+    const x = at('std1').x;
+    pose({ mag: 4, sinceFire: 0.115 });
+    expect(darts()).toBe(5);
+    expect(at('std0').x - x).toBeGreaterThan(0.01);
+    pose({ mag: 4, sinceFire: 0.2 });
+    expect(darts()).toBe(4);
+  });
+
+  it('hangs straight down on the left, the player\'s side', () => {
+    expect(LEAN).toBe(0);
     pose();
     const box = new THREE.Box3().setFromObject(def.model.parts.clipStd!);
     expect(box.max.x).toBeLessThan(0);
-    expect(box.min.x).toBeLessThan(-HALF - 0.05);
+    expect(box.min.x).toBeLessThan(-HALF - 0.04);
   });
 
   it('comes out empty and goes back full', () => {
@@ -97,14 +108,18 @@ describe('the clip', () => {
 
 describe('a shot', () => {
   it('runs the whole barrel back into the shroud and home before the next dart', () => {
-    expect(barrelBack(0.028)).toBeCloseTo(BARREL_RUN, 5);
+    expect(barrelBack(0.04)).toBeCloseTo(BARREL_RUN, 5);
+    // A long run, home hard enough to pass its stop, and settled (owner, 2026-12-31: "dramatically, back and forth").
+    expect(BARREL_RUN).toBeGreaterThan(0.1);
+    expect(Math.min(...Array.from({ length: 40 }, (_, i) => barrelBack(0.17 + i * 0.004)))).toBeLessThan(-0.004);
     expect(boltBack(0.07)).toBeCloseTo(BOLT_RUN, 5);
     const quick = WEAPONS.sabot.interval / 1.25 * 0.6;
-    expect(barrelBack(quick)).toBe(0);
+    // Home by then; only the rebound off its stop is left.
+    expect(Math.abs(barrelBack(quick))).toBeLessThan(0.012);
     expect(boltBack(quick)).toBe(0);
     pose();
     const rest = at('barrel').z, brake = at('brakeStd').z;
-    pose({ sinceFire: 0.028, mag: 4 });
+    pose({ sinceFire: 0.04, mag: 4 });
     expect(at('barrel').z - rest).toBeCloseTo(BARREL_RUN, 4);
     expect(at('brakeStd').z - brake).toBeCloseTo(BARREL_RUN, 4);
   });

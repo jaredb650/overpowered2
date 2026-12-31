@@ -38,7 +38,7 @@ describe('cluster sources in the wall damage table', () => {
 });
 
 /** Guns that break structure (owner, 2026-12-25: 12 mm and up, and cannons), and what no bullet does: blasts, blades, fire, the exploding bolts. */
-const BIG_BORE: readonly WeaponId[] = ['piledriver', 'sabot', 'auger', 'autocannon', 'lance'];
+const BIG_BORE: readonly WeaponId[] = ['piledriver', 'auger', 'autocannon', 'lance'];
 const NO_BULLET: readonly WeaponId[] = [
   'rocket', 'quiver', 'mgl', 'satchel', 'howitzer', 'sword', 'greatsword', 'fists', 'knife', 'crowbar', 'shovel', 'baton', 'kiln', 'autoclave', 'stakegun', 'gaff',
 ];
