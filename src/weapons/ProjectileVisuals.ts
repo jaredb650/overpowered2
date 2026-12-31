@@ -6,7 +6,10 @@ import * as THREE from 'three';
 import type { Ctx, TracerKind } from '../core/contracts';
 import { clamp } from '../core/math';
 import { TUNING } from './data';
+import type { ChargeKind } from '../core/gameplay';
+import { claymoreAim } from './charges';
 import type { Projectile, ProjectileKind } from './Projectiles';
+import { CHARGE_WORLD, chargeGeometry } from './viewmodels/models/charges';
 
 const CAPACITY: Record<ProjectileKind, number> = {
   rocket: 96, shell: 64, grenade: 32, bullet: 192, plasma: 64, stake: 24, acid: 48,
@@ -310,18 +313,6 @@ function stickyBody(): THREE.BufferGeometry {
   ]);
 }
 
-/** Demolition satchel charge: flat backing at -Y, canvas-olive pack + twin charge blocks + straps + detonator puck at +Y. */
-function satchelBody(): THREE.BufferGeometry {
-  return merged([
-    rotated(new THREE.BoxGeometry(0.32, 0.11, 0.22), 0, 0.015, 0),
-    rotated(new THREE.BoxGeometry(0.11, 0.04, 0.17), -0.075, 0.08, 0),
-    rotated(new THREE.BoxGeometry(0.11, 0.04, 0.17), 0.075, 0.08, 0),
-    rotated(new THREE.BoxGeometry(0.34, 0.135, 0.032), 0, 0.02, -0.058),
-    rotated(new THREE.BoxGeometry(0.34, 0.135, 0.032), 0, 0.02, 0.058),
-    rotated(new THREE.CylinderGeometry(0.042, 0.048, 0.048, 8), 0, 0.105, 0),
-  ]);
-}
-
 /** Snake-Eye high-drag retarded bomb cruciform parachute canopy (trailing behind -Y tail). */
 function bombChuteCanopy(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [
@@ -367,6 +358,15 @@ const basic = (color: THREE.Color, extra: THREE.MeshBasicMaterialParameters = {}
 const metal = (color: number, roughness: number, metalness: number, emissive = 0x000000): THREE.MeshStandardMaterial =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness, emissive });
 
+/** Built once however many games are made: shading one takes some milliseconds. */
+const chargeModels = new Map<ChargeKind | 'plain', THREE.BufferGeometry>();
+function charge(kind: ChargeKind | 'plain'): Layer {
+  let g = chargeModels.get(kind);
+  if (!g) chargeModels.set(kind, (g = chargeGeometry(kind)));
+  const shine = kind === 'shaped' ? 0.55 : 0.18;
+  return layer(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: kind === 'shaped' ? 0.36 : 0.56, metalness: shine, emissive: 0x0b0d08 }), TUNING.satchel.maxOut * 4);
+}
+
 interface StuckStake {
   position: THREE.Vector3;
   rotation: THREE.Quaternion;
@@ -380,7 +380,7 @@ export class ProjectileVisuals {
   private readonly layers: Record<
     ProjectileKind
     | 'flare' | 'blink'
-    | 'sticky' | 'stickyLed' | 'satchel' | 'satchelLed'
+    | 'sticky' | 'stickyLed' | 'satchel' | 'satchelLed' | ChargeKind
     | 'bombHeBody' | 'bombHeFins' | 'bombHeBand'
     | 'bombNapalmBody' | 'bombNapalmBand'
     | 'bombThermoBody' | 'bombThermoBand'
@@ -440,9 +440,11 @@ export class ProjectileVisuals {
       // Milkor MGL sticky bomb: chunky olive-steel 40mm canister + pulsing red-amber armed LED.
       sticky: layer(stickyBody(), basic(hdr(0x4b5642, 1.05)), CAPACITY.shell),
       stickyLed: layer(new THREE.IcosahedronGeometry(0.048, 1), basic(hdr(0xff4210, 5.5)), CAPACITY.shell),
-      // Demolition Satchel Charge: canvas-olive demolition pack + bright pulsing red armed beacon light.
-      satchel: layer(satchelBody(), basic(hdr(0x556242, 1.05)), CAPACITY.shell),
+      // The satchel charge, and the red light on top of it and of every other charge.
+      satchel: charge('plain'),
       satchelLed: layer(new THREE.IcosahedronGeometry(0.058, 1), basic(hdr(0xff1e12, 7.5)), CAPACITY.shell),
+      // The satchel's charge mods: the very models that are in the hand (viewmodels/models/charges.ts).
+      demo: charge('demo'), mine: charge('mine'), claymore: charge('claymore'), shaped: charge('shaped'), tankmine: charge('tankmine'), ied: charge('ied'),
       // Modeled aircraft gravity bombs (Mk-82 / Mk-84 HE, BLU-27 Napalm, BLU-121/B Thermobaric, & Snake-Eye drag parachute).
       bombHeBody: layer(bombHeBody(), metal(0x4a563d, 0.58, 0.28, 0x0b0e08), CAPACITY.shell),
       bombHeFins: layer(bombHeFins(), metal(0x282e36, 0.44, 0.62, 0x07090b), CAPACITY.shell),
@@ -568,6 +570,43 @@ export class ProjectileVisuals {
     return at;
   }
 
+  /** A satchel's charge: tumbling through the air, then sitting on its base, a claymore on its legs with its face the way it looks. */
+  private placeCharge(p: Projectile, kind: ChargeKind | 'plain', pos: THREE.Vector3, dt: number): void {
+    const W = CHARGE_WORLD[kind];
+    const led = this.led.set(W.led[0], W.led[1], W.led[2]);
+    let glow = 0.5;
+    if (p.resting) {
+      const stands = kind === 'claymore';
+      // `position` is 5.5 cm off what it lies on (Projectiles.stickCharge); the model's base goes back down onto it.
+      const lift = W.base * W.size - 0.055;
+      if (stands) {
+        const face = claymoreAim(p, this.face);
+        // Out of a wall the plate stands on its edge, upright; on a floor on that floor's own up.
+        const up = Math.abs(face.y) > 0.9 ? this.up.set(1, 0, 0) : this.dir.y >= 0.55 ? this.up.copy(this.dir) : this.up.copy(Y).addScaledVector(face, -face.y).normalize();
+        this.basis.makeBasis(this.side.crossVectors(face, up).normalize(), up, this.back.copy(face).negate());
+        this.spin.setFromRotationMatrix(this.basis);
+        if (this.dir.y >= 0.55) pos.addScaledVector(up, lift);
+      } else {
+        this.spin.copy(this.quat);
+        pos.addScaledVector(this.dir, lift);
+      }
+      // The plain ones are waited for and set off by hand: their beacon is the big one.
+      glow = kind === 'plain' || kind === 'demo' ? (p.blink > 0 ? 1.3 : 0.5) : p.blink > 0 ? 0.62 : 0.2;
+    } else {
+      p.spin += dt * 7.5;
+      this.spin.setFromAxisAngle(this.dir.set(0.85, 0.2, 0.48).normalize(), p.spin);
+    }
+    this.put(this.layers[kind === 'plain' ? 'satchel' : kind], pos, this.spin, W.size, W.size, W.size);
+    this.put(this.layers.satchelLed, led.multiplyScalar(W.size).applyQuaternion(this.spin).add(pos), this.spin, glow, glow, glow);
+  }
+
+  private readonly led = new THREE.Vector3();
+  private readonly face = new THREE.Vector3();
+  private readonly up = new THREE.Vector3();
+  private readonly side = new THREE.Vector3();
+  private readonly back = new THREE.Vector3();
+  private readonly basis = new THREE.Matrix4();
+
   private place(p: Projectile, dt: number): void {
     const L = this.layers;
     const pos = this.pos.copy(p.position);
@@ -613,18 +652,7 @@ export class ProjectileVisuals {
       }
       case 'shell':
         if (p.sticky && p.source === 'satchel') {
-          if (p.resting) {
-            this.put(L.satchel, pos, this.quat, 1, 1, 1);
-            // Bright pulsing red armed beacon on top of the detonator puck so planted satchels stand out clearly.
-            const ledScale = p.blink > 0 ? 1.45 : 0.55;
-            this.put(L.satchelLed, pos.addScaledVector(this.dir, 0.145), this.quat, ledScale, ledScale, ledScale);
-          } else {
-            p.spin += dt * 7.5;
-            this.spin.setFromAxisAngle(this.dir.set(0.85, 0.2, 0.48).normalize(), p.spin);
-            this.put(L.satchel, pos, this.spin, 1, 1, 1);
-            this.dir.set(0, 0.145, 0).applyQuaternion(this.spin);
-            this.put(L.satchelLed, pos.add(this.dir), this.spin, 0.9, 0.9, 0.9);
-          }
+          this.placeCharge(p, p.charge ?? 'plain', pos, dt);
           break;
         }
         if (p.sticky) {

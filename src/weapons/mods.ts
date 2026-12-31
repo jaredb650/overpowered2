@@ -5,12 +5,13 @@
  * gun (a part, a sight, a muzzle) is the gun's ViewDef's `mods` entry (src/weapons/viewmodels).
  */
 import type { AmmoLoad } from '../core/contracts';
-import type { ModId, WeaponId } from '../core/gameplay';
+import type { ChargeKind, ModId, WeaponId } from '../core/gameplay';
 import { ADS_ZOOM } from './adsZoom';
 import { AMMO, TUNING, WEAPONS, breakLoad, quiverFoley, type SoundLayer, type WeaponDef } from './data';
 import { KILN_MODS, type KilnFit } from './kilnMods';
 import { QUIVER_MODS, quiverResolved, type QuiverFit } from './quiverMods';
 import { LANCE_MODS, type LanceFit } from './lanceMods';
+import { CHARGES } from './chargeData';
 import { SLUG, pumpCues } from './mattock';
 import { AUGER_BRACE, AUGER_SCAB_SPALL, AUGER_TUNGSTEN_SPALL } from './auger';
 import { SPRIG } from './sprig';
@@ -282,6 +283,12 @@ function lanceMod(id: ModId, name: string, slot: NonNullable<ModDef['slot']>, pa
   return { id, weapon: 'lance', name, slot, patch, adjust: d => ({ lance: { ...d.lance, ...part } }) };
 }
 const QM = QUIVER_MODS;
+/** A satchel charge with a small blast of its own: the rest of what it does is in weapons/charges.ts. */
+function charge(id: ModId, name: string, kind: Exclude<ChargeKind, 'demo' | 'ied'>): ModDef {
+  const { radius, blast } = CHARGES[kind];
+  return { id, weapon: 'satchel', name, slot: 'ammo', patch: { charge: kind, grenade: { ...WEAPONS.satchel.grenade!, radius, blast } } };
+}
+
 export const MODS: Readonly<Record<ModId, ModDef>> = {
   awlAcog: { id: 'awlAcog', weapon: 'awl', name: 'ACOG', slot: 'sight', patch: { scope: false, ads: ACOG } },
   awlAp: rounds('awl', 'ap'), awlHp: rounds('awl', 'hp'),
@@ -880,6 +887,23 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     id: 'rocketTripwire', weapon: 'rocket', name: 'Tripwire rockets', slot: 'ammo',
     patch: { tripwire: true },
   },
+  // The satchel's charges (weapons/charges.ts), one at a time: what the pack is. The plain one is a big blast that is little to a wall.
+  satchelDemo: {
+    id: 'satchelDemo', weapon: 'satchel', name: 'Demolition charge', slot: 'ammo',
+    patch: { charge: 'demo' },
+  },
+  satchelMine: charge('satchelMine', 'Anti-personnel mine', 'mine'),
+  satchelClaymore: charge('satchelClaymore', 'Claymore mine', 'claymore'),
+  satchelShaped: charge('satchelShaped', 'Shaped charge', 'shaped'),
+  satchelTankMine: charge('satchelTankMine', 'Anti-tank mine', 'tankmine'),
+  // Two at most, planted by hand and rung (Weapons `updateIed`). One is made of four satchels, as the bag counts it.
+  satchelIed: {
+    id: 'satchelIed', weapon: 'satchel', name: 'IED', slot: 'ammo',
+    patch: {
+      charge: 'ied', ammoUnit: CHARGES.ied.unit, magSize: 2, reserve: 1, maxReserve: 4, slow: CHARGES.ied.slow,
+      grenade: { ...WEAPONS.satchel.grenade!, radius: CHARGES.ied.radius, blast: CHARGES.ied.blast },
+    },
+  },
   mglLong: {
     id: 'mglLong', weapon: 'mgl', name: 'Long barrel', slot: 'barrel',
     patch: { damage: 105, grenade: { ...WEAPONS.mgl.grenade!, speed: 70 } },
@@ -1284,7 +1308,8 @@ export const MOD_ORDER: readonly ModId[] = [
   'mattockGrease', 'mattockWalnut', 'mattockRibbed', 'mattockSlick',
   'augerScope', 'augerBipod', 'augerTungsten', 'augerScab', 'augerCrank',
   'judgeHammer', 'judgeGrip', 'judgeLong', 'judgeComp',
-  'rocketTube', 'rocketWp', 'rocketThermo', 'rocketTandem', 'rocketAirburst', 'rocketTwin', 'rocketBunker', 'rocketBooster', 'rocketTripwire', 'rocketSiege', 'mglLong', 'mglTrigger', 'howitzerCluster',
+  'rocketTube', 'rocketWp', 'rocketThermo', 'rocketTandem', 'rocketAirburst', 'rocketTwin', 'rocketBunker', 'rocketBooster', 'rocketTripwire', 'rocketSiege',
+  'satchelDemo', 'satchelMine', 'satchelClaymore', 'satchelShaped', 'satchelTankMine', 'satchelIed', 'mglLong', 'mglTrigger', 'howitzerCluster',
   'flailDot', 'flailHolo', 'flailAcog', 'flailBox', 'flailAp', 'flailHp', 'flailPlusP', 'flailHeavy', 'flailBolt', 'flailStock',
   'metalstorm40mm', 'mglSticky',
   'kilnNozzle', 'kilnGel', 'kilnThermite', 'kilnTank',

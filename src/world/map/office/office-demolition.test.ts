@@ -10,6 +10,7 @@ import { MORTAR_TUNING } from '../../../frame/shoulders/mortar';
 import { MEGA_BLAST } from '../../../fx/recipes/megaBlast';
 import { AC130 } from '../../../progression/callins/ac130Data';
 import { AIRSTRIKE, WARTHOG } from '../../../progression/data';
+import { CHARGES } from '../../../weapons/chargeData';
 import { TUNING } from '../../../weapons/data';
 import type { Range } from '../../../weapons/testkit';
 import type { StructuralNode } from '../../destruction';
@@ -73,6 +74,8 @@ function plant(n: StructuralNode): void {
   r.player.eye.copy(eye);
   r.player.position.copy(eye).y = 0;
   r.player.forward.subVectors(at, eye).normalize();
+  // However many it takes: what one of them does is what is tested here.
+  r.weapons.ammo('satchel').mag = 4;
   r.tap('fire');
   // It has landed, and the arm is ready for the next one.
   r.run(0.95);
@@ -113,6 +116,8 @@ beforeEach(() => {
   fresh();
   r.reset();
   r.weapons.give('satchel');
+  r.weapons.grantMod('satchelDemo');
+  r.weapons.fitMod('satchelDemo', true);
   r.weapons.switchTo('satchel');
   r.run(0.5);
 });
@@ -184,6 +189,24 @@ describe('demolition with satchels', () => {
     run(6);
     expect(planted()).toBe(1);
     expect(charge.position.y).toBeLessThan(y - 0.4);
+  });
+
+  it('needs the demolition charge for that: plain satchels on the same columns only chip them, and an IED opens a big hole', () => {
+    r.weapons.fitMod('satchelDemo', false);
+    const plain = blow(() => columns().slice(0, 7));
+    expect(plain.park).toBeLessThan(12);
+    fresh();
+    const holes: number[] = [];
+    for (const source of ['satchel_light', 'satchel_ied']) {
+      fresh();
+      boom(V(-14, 1.2, 17.6), source === 'satchel_ied' ? CHARGES.ied.radius : TUNING.satchel.radius, 420, source);
+      run(12);
+      holes.push(lost('office'));
+      expect(towerStands()).toBe(true);
+    }
+    expect(holes[0]).toBeLessThan(1);
+    expect(holes[1]).toBeGreaterThan(holes[0]! * 3);
+    expect(holes[1]).toBeLessThan(15);
   });
 
   it('drops a wing and the tower with a well placed set, and little with as many thrown about', () => {

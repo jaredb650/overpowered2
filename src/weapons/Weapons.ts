@@ -13,7 +13,7 @@ import { ACTIVE } from '../contracts/select';
 import { survivalLoadout } from '../contracts/loadouts';
 import { CG, type CharacterInstance, type Ctx, type ExplosionKind, type LoopHandle, type RayHit, type SurfaceKind } from '../core/contracts';
 import type {
-  AmmoState, EnemyInstance, FireKind, FireNote, InstinctExec, KataResult, KatanaSlashIndicator, LoadoutOptions, MissileTarget, ModId, OicwView, PaintView, ProjectileSpec, ProjectileTrail, RocketAirburstView, ShotResult, ShotSpec, SmartAimView,
+  AmmoState, ChargeKind, EnemyInstance, FireKind, FireNote, InstinctExec, KataResult, KatanaSlashIndicator, LoadoutOptions, MissileTarget, ModId, OicwView, PaintView, ProjectileSpec, ProjectileTrail, RocketAirburstView, ShotResult, ShotSpec, SmartAimView,
   WeaponId, WeaponModifiers, WeaponSystem,
 } from '../core/gameplay';
 import type { MeleeHold } from '../core/gameplay';
@@ -34,6 +34,7 @@ import { WallReader, dartWake, type ReaderView } from './sabotFire';
 import { backblast, fillShot } from './shot';
 import { extraDamage, severPower } from '../progression/implants';
 import { Raufoss } from './raufoss';
+import { CHARGES, CHARGE_LABEL } from './chargeData';
 import { FLAK } from './flak';
 import { Painter, angleOff, type PaintCandidate } from './swarm';
 import { isMelee } from './melee/data';
@@ -660,6 +661,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.current === 'rocket' && this.rocketAirburstHolding && this.rocketAirburstHoldT >= TUNING.rocketAirburst.holdDelay) {
       return invLerp(TUNING.rocketAirburst.minRange, TUNING.rocketAirburst.maxRange, this.rocketAirburstRange);
     }
+    if (this.iedPlant > 0) return this.iedPlant;
     const mode = def.mode;
     return mode === 'spin' ? this.spin : mode === 'charge' && LANCE_ON ? this.lance.level : this.chargeLevel;
   }
@@ -894,7 +896,8 @@ export class Weapons implements WeaponSystem, Guard {
     }
     if (this.current === 'satchel') {
       const planted = this.combat.projectiles.stickyCount('satchel');
-      return planted > 0 ? `RMB DETONATE · ${planted}` : 'TOSS';
+      if (def.charge === 'ied' && planted > 0 && this.iedPlant <= 0) return this.iedPhone > 2 ? 'RINGING' : this.iedPhone >= 2 ? `RMB RING IT · ${planted}` : `RMB ANTENNA · ${planted}`;
+      return planted > 0 && def.charge !== 'ied' ? `RMB DETONATE · ${planted}` : def.charge ? CHARGE_LABEL[def.charge] : 'TOSS';
     }
     if (this.current === 'gaff') {
       const aim = this.ctx.input.labelFor?.('aim') || 'RMB';
@@ -1579,7 +1582,7 @@ export class Weapons implements WeaponSystem, Guard {
     }
     // RMB while holding MGL or Satchel Charge with planted charges immediately detonates all of them and suppresses ADS on that click.
     if (c.player.alive !== false && !this.holstered && this.occupied <= 0 && !this.inputLocked()
-      && (this.current === 'mgl' || this.current === 'satchel')
+      && (this.current === 'mgl' || (this.current === 'satchel' && this.held.def.charge !== 'ied'))
       && c.input.pressed('aim') && this.combat.projectiles.stickyCount(this.current) > 0) {
       this.detonateStickies(this.current);
       if (this.current === 'satchel') {
@@ -1594,6 +1597,7 @@ export class Weapons implements WeaponSystem, Guard {
     } else if (!c.input.isDown('aim')) {
       this.aimSuppress = false;
     }
+    this.updatePhone(dt);
     if (this.current === 'satchel') {
       c.viewmodel.setCharge(this.combat.projectiles.stickyCount('satchel') > 0 ? 1 : 0);
     }
@@ -2348,8 +2352,8 @@ export class Weapons implements WeaponSystem, Guard {
 
   private canShoot(s: Slot): boolean {
     if (s.def.packFed) return s.ammo.reserve > 0 || s.ammo.mag > 0 || this.modifiers.bottomlessMag;
-    // The satchel pack never empties: what stops a toss is how many charges are out at once.
-    if (s.def.id === 'satchel') return this.combat.projectiles.chargesOut('satchel') < TUNING.satchel.maxOut;
+    // However many are left in the bag, only so many satchels lie about at once.
+    if (s.def.id === 'satchel' && this.combat.projectiles.chargesOut('satchel') >= (s.def.charge === 'ied' ? CHARGES.ied.most : TUNING.satchel.maxOut)) return false;
     return s.ammo.mag > 0 || s.def.magSize === 0 || this.modifiers.bottomlessMag || s.def.bottomless === true;
   }
 
@@ -2359,10 +2363,13 @@ export class Weapons implements WeaponSystem, Guard {
     if (!input.pressed('fire')) return;
     if (this.startReload()) return;
     if (this.current === 'satchel') {
-      // Every charge the pack allows is out: nothing is thrown until some are set off.
-      this.ctx.audio.play('weapon_dry');
-      this.ctx.hud.callout?.(`${TUNING.satchel.maxOut} CHARGES OUT · RMB DETONATE`);
-      return;
+      const out = this.combat.projectiles.chargesOut('satchel');
+      if (out > 0) {
+        // The last one is thrown, or as many as may lie about do: the clacker stays in hand for them.
+        this.ctx.audio.play('weapon_dry');
+        this.ctx.hud.callout?.(this.held.def.charge === 'ied' ? `${out} PLANTED · RING ${out > 1 ? 'THEM' : 'IT'}` : out >= TUNING.satchel.maxOut ? `${out} CHARGES OUT · RMB DETONATE` : 'NO CHARGES LEFT · RMB DETONATE');
+        return;
+      }
     }
     this.wentDry();
   }
@@ -2376,7 +2383,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private consume(s: Slot, rounds = 1, holdReload = false): void {
-    // A gun with no magazine to count (`bottomless`: the satchel pack) spends nothing, so it never reloads and never runs dry.
+    // A gun with no magazine to count (`bottomless`) spends nothing, so it never reloads and never runs dry.
     if (this.modifiers.bottomlessMag || s.def.bottomless) return;
     // Fed from the pack (backpack tank / ammo backpack): depletes reserve directly with no reloading; runs dry at 0.
     if (s.def.packFed) {
@@ -2579,7 +2586,108 @@ export class Weapons implements WeaponSystem, Guard {
     if (!this.canShoot(s)) this.burstLeft = 0;
   }
 
+  /** 0 to 1 while an IED is being pressed into place, and the spot it is going on. */
+  iedPlant = 0;
+  private readonly iedAt = new THREE.Vector3();
+  private readonly iedNormal = new THREE.Vector3();
+  /** The phone: 0 shut, to 1 open, to 2 with its antenna out, to 3 when the call goes through. `iedCall`: how far it has been told to go. */
+  iedPhone = 0;
+  private iedCall = 0;
+
+  /** The IED is not thrown: the trigger held presses it down on the floor or wall in reach, and let go before it is seated it comes back up. */
+  private updateIed(s: Slot, dt: number, held: boolean): void {
+    const c = this.ctx;
+    const I = CHARGES.ied;
+    const { player } = c;
+    if (!held || s.cooldown > 0) {
+      this.iedPlant = 0;
+      this.pressBuffer = 0;
+      return;
+    }
+    if (this.iedPlant <= 0) {
+      if (this.pressBuffer <= 0) return;
+      this.pressBuffer = 0;
+      if (!this.canShoot(s)) return this.dryFire();
+      // What it is pointed at, or the floor at the feet if that is too far off.
+      const hit = c.physics.raycast(player.eye, player.forward, I.reach, CG.World)
+        ?? c.physics.raycast(this.v.copy(player.eye).addScaledVector(this.w.copy(player.forward).setY(0).normalize(), 0.9), this.dir.set(0, -1, 0), I.reach, CG.World);
+      if (!hit) {
+        c.audio.play('weapon_dry');
+        c.hud.callout?.('NOTHING TO PLANT IT ON');
+        return;
+      }
+      this.iedAt.copy(hit.point);
+      this.iedNormal.copy(hit.normal);
+      c.audio.play('ragdoll_rustle', { volume: 0.8 });
+    }
+    if (player.eye.distanceTo(this.iedAt) > I.reach + 0.5) {
+      this.iedPlant = 0;
+      return;
+    }
+    this.handling.shot();
+    const was = this.iedPlant;
+    this.iedPlant = Math.min(1, was + dt / I.plant);
+    if (was < 0.45 && this.iedPlant >= 0.45) c.audio.play('mgl_stick', { volume: 0.6, pitch: 0.7 });
+    if (was < 0.8 && this.iedPlant >= 0.8) c.audio.play('fire_select', { volume: 0.8, pitch: 0.8 });
+    if (this.iedPlant < 1) return;
+    this.iedPlant = 0;
+    // Set down, a hand's breadth from where it goes: from here on it is a charge like any other (Projectiles.stickCharge).
+    const def = s.def;
+    const p = this.fillProjectile('shell', def, 1, 15 * this.modifiers.damage, 'none');
+    p.origin.copy(this.iedAt).addScaledVector(this.iedNormal, 0.2);
+    p.velocity.copy(this.iedNormal).multiplyScalar(-9);
+    p.visualFrom = undefined;
+    p.gravity = 0;
+    p.lifetime = def.grenade!.life;
+    p.sticky = true;
+    p.charge = 'ied';
+    p.explosion = this.fillCharge('ied', def.grenade!.radius * this.modifiers.blastRadius, def.grenade!.blast * this.modifiers.damage);
+    this.combat.spawnProjectile(p);
+    s.cooldown = this.interval(def);
+    c.viewmodel.fire(1, false);
+    this.consume(s);
+  }
+
+  /** The IED's phone, in the other hand: it opens by itself once one is planted. Right click pulls the antenna, right click again makes the call. */
+  private updatePhone(dt: number): void {
+    const c = this.ctx;
+    const I = CHARGES.ied;
+    const planted = this.current === 'satchel' && this.held.def.charge === 'ied' && !this.holstered && this.combat.projectiles.stickyCount('satchel') > 0;
+    const was = this.iedPhone;
+    if (!planted) {
+      this.iedCall = 0;
+      if (was > 0) this.iedPhone = this.current === 'satchel' ? Math.max(0, Math.min(1, was) - dt / I.open) : 0;
+      return;
+    }
+    if (this.iedCall < 1) {
+      this.iedCall = 1;
+      c.audio.play('phone_flip');
+    }
+    if (c.player.alive !== false && this.occupied <= 0 && !this.inputLocked() && this.iedPlant <= 0 && c.input.pressed('aim') && this.iedCall < 3) {
+      // One press a step: the second waits for the antenna if it comes early.
+      this.iedCall++;
+      if (this.iedCall === 2) c.audio.play('phone_antenna', { delay: 0.18 });
+    }
+    const step = Math.floor(was + 1e-6);
+    if (step >= this.iedCall) return;
+    const seconds = step === 0 ? I.open : step === 1 ? I.antenna : I.call;
+    this.iedPhone = was + dt / seconds > step + 1 - 1e-6 ? step + 1 : was + dt / seconds;
+    if (step !== 2) return;
+    const before = (was - 2) * I.call, now = (this.iedPhone - 2) * I.call;
+    for (let i = 0; i < I.keys.length; i++) if (before <= I.keys[i]! && now > I.keys[i]!) c.audio.play('phone_key', { pitch: [1, 1.19, 0.84][i]! });
+    if (before <= I.rings && now > I.rings) this.combat.projectiles.ring();
+    if (this.iedPhone < 3) return;
+    this.iedCall = 1;
+    this.iedPhone = 1;
+    this.detonateStickies('satchel');
+    if (this.held.ammo.mag === 0 && this.held.ammo.reserve === 0 && !this.modifiers.bottomlessMag) this.drySwap = TUNING.ammo.swapDelay;
+  }
+
   private updateSemi(s: Slot, held: boolean): void {
+    if (s.def.charge === 'ied') {
+      this.updateIed(s, this.ctx.time.playerDt, held);
+      return;
+    }
     if (s.def.airburstFuze) {
       this.updateRocketAirburst(s, this.ctx.time.playerDt, held);
       return;
@@ -3246,7 +3354,22 @@ export class Weapons implements WeaponSystem, Guard {
     b.playerPush = playerPush;
     b.scale = scale;
     b.shake = shake;
+    b.wreck = undefined;
     return b;
+  }
+
+  /** A satchel's blast: the plain one is little to a wall, the demolition charge everything, and the mines have small ones (charges.ts). */
+  private fillCharge(kind: ChargeKind | undefined, radius: number, damage: number): NonNullable<ProjectileSpec['explosion']> {
+    const t = TUNING.satchel;
+    if (!kind || kind === 'demo') {
+      const b = this.fillBlast(radius, damage, 'barrel', undefined, t.selfDamage, t.playerPush, t.scale, t.shake);
+      if (!kind) b.wreck = t.wreck;
+      return b;
+    }
+    if (kind === 'ied') return this.fillBlast(radius, damage, 'siege', undefined, undefined, 38, 1.1, 0.7);
+    if (kind === 'tankmine') return this.fillBlast(radius, damage, 'barrel', undefined, t.selfDamage, t.playerPush, 1.05, 0.12);
+    if (kind === 'mine') return this.fillBlast(radius, damage, 'grenade', undefined, t.selfDamage, 14, 0.85, 0.08);
+    return this.fillBlast(radius, damage, 'shell', undefined, 0.2, 6, kind === 'claymore' ? 0.9 : 0.55, 0.09);
   }
 
   private eject(def: WeaponDef): void {
@@ -3688,16 +3811,14 @@ export class Weapons implements WeaponSystem, Guard {
     p.gravity = t.gravity;
     p.lifetime = t.life;
     p.sticky = sticky;
+    p.charge = isSatchel ? def.charge : undefined;
     if (def.id === 'bodkin' && this.oicwLocked !== null) {
       p.airburstDist = this.oicwLocked;
     }
     p.gib = true;
     p.killStop = HIT_STOP.heavyKill;
     p.explosion = isSatchel
-      ? this.fillBlast(
-          t.radius * m.blastRadius, t.blast * m.damage, 'barrel',
-          undefined, TUNING.satchel.selfDamage, TUNING.satchel.playerPush, TUNING.satchel.scale, TUNING.satchel.shake,
-        )
+      ? this.fillCharge(def.charge, t.radius * m.blastRadius, t.blast * m.damage)
       : this.fillBlast(t.radius * m.blastRadius, t.blast * m.damage, 'grenade');
     this.combat.spawnProjectile(p);
   }
@@ -4920,6 +5041,7 @@ function clearProjectileSpec(p: ProjectileSpec): void {
   p.fuse = undefined;
   p.wired = undefined;
   p.sticky = undefined;
+  p.charge = undefined;
   p.lanceMod = undefined;
   p.noCombo = undefined;
   p.wp = undefined;

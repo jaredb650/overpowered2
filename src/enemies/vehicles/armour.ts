@@ -41,6 +41,13 @@ export function bulletDamage(def: VehicleDef, part: PartDef, amount: number, sou
 export const TANDEM_ARMOUR_GAIN = 1.5;
 export const TANDEM_ARMOUR_MOST = 1600;
 
+/**
+ * The satchel's anti-armour charges (weapons/charges.ts): the shaped charge's copper jet and the anti-tank mine under the belly
+ * are made for plate, so the caps on ordinary blasts do not apply to them. One kills a tank. Never more than this.
+ */
+const MINE_ON_ARMOUR: ReadonlySet<string> = new Set(['satchel_shaped', 'satchel_tankmine', 'satchel_ied']);
+export const CHARGE_ARMOUR_MOST = 2600;
+
 // The gunship is armoured against bullets, but its skin still takes airburst damage.
 function blastScale(def: VehicleDef, source: string): number {
   if (def.kind === 'chopper' && (source === 'frame_flak' || source === 'frame_rotary_airburst')) return 1;
@@ -54,6 +61,7 @@ export function directDamage(def: VehicleDef, part: PartDef, amount: number, kin
     // Precursor clears reactive armour so the shaped-charge jet delivers its calibrated punch through any part (tracks included).
     return Math.min(amount * TANDEM_ARMOUR_GAIN, TANDEM_ARMOUR_MOST) * Math.max(1, part.scale);
   }
+  if (MINE_ON_ARMOUR.has(source)) return Math.min(amount, CHARGE_ARMOUR_MOST) * Math.max(1, part.scale);
   const charge = SHAPED_CHARGE[kind];
   const hit = charge ? Math.min(amount, charge.most) * charge.direct : Math.min(amount, ARMOUR_BLAST_MOST) * ARMOUR_BLAST_SHARE;
   const perfect = part.id === 'cockpit' && kind === 'shell' ? COCKPIT_SHELL_SCALE : 1;
@@ -68,6 +76,8 @@ export function directDamage(def: VehicleDef, part: PartDef, amount: number, kin
 /** A blast nearby, already scaled by how far it was. `instakill` weapons have a number here: nothing one-shots armour by accident. */
 export function splashDamage(def: VehicleDef, amount: number, kind: ExplosionKind, source: string): number {
   if (source === 'kiln_thermite') return amount;
+  // The blast in the belly, not the ordinary blast that comes with it (weapons/charges.ts `tankmineOff`): that one is under the cap.
+  if (def.armoured && (source === 'satchel_tankmine' || source === 'satchel_ied') && amount > ARMOUR_BLAST_MOST) return Math.min(amount, CHARGE_ARMOUR_MOST);
   if (!def.armoured) return amount * SOFT_BLAST_SCALE * (SOFT_SOURCE_SCALE[source] ?? 1);
   const charge = SHAPED_CHARGE[kind];
   const hit = charge ? Math.min(amount, charge.most) * charge.splash : Math.min(amount, ARMOUR_BLAST_MOST) * ARMOUR_BLAST_SHARE;

@@ -107,6 +107,7 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   // Shotguns wishlist: pump sawed-off & greased bolt, Thresher & Billhook dragon's breath, Deuce long barrel, shotgun reflex sights.
   | 'shotgunSawedOff' | 'shotgunBolt' | 'shotgunCan' | 'shotgunDot' | 'thresherDragon' | 'thresherDot' | 'billhookDragon' | 'deuceLong' | 'deuceDot'
   // Launchers & key 4 wishlist: Rocket tube, WP, thermobaric, tandem, airburst, twin-tube, bunker buster, booster, tripwire; MGL long barrel & trigger; Howitzer cluster; Autocannon barrel.
+  | 'satchelDemo' | 'satchelMine' | 'satchelClaymore' | 'satchelShaped' | 'satchelTankMine' | 'satchelIed'
   | 'rocketTube' | 'rocketWp' | 'rocketThermo' | 'rocketTandem' | 'rocketAirburst' | 'rocketTwin' | 'rocketBunker' | 'rocketBooster' | 'rocketTripwire' | 'rocketSiege'
   | 'mglLong' | 'mglTrigger' | 'howitzerCluster' | 'autocannonBarrel'
   // Pistols wishlist: Judge extended barrel & compensator; Rivet comp, suppressor, reflex, laser; Riot shield (SHIELD_GUNS).
@@ -449,6 +450,9 @@ export interface WeaponSystem extends GameSystem {
    */
   readonly searCone?: number;
   readonly searLevel?: number;
+  /** The satchel's IED: how far down one is being planted (0 to 1), and its phone: 0 shut, 1 open, 2 antenna out, 3 it has rung. */
+  readonly iedPlant?: number;
+  readonly iedPhone?: number;
   /** The Bodkin's 20mm OICW smart airburst launcher rangefinder & locked distance, for the HUD. */
   readonly oicw?: OicwView;
   /** The Rocket Launcher's airburst fuze (rocketAirburst) hold-to-dial range state, for the HUD and optic. */
@@ -845,6 +849,8 @@ export interface ExplosionSpec {
   damage: number;
   kind: ExplosionKind;
   source: string;
+  /** What walls and buildings take it for, when not `source` (world/destructionMaterials.ts): the plain satchel is far less to a wall than to a man. */
+  wreck?: string;
   team: Team;
   /** Everything in the radius dies. */
   instakill?: boolean;
@@ -910,6 +916,9 @@ export interface Bore {
   /** Things it can go through before it goes off on the next. */
   readonly most: number;
 }
+
+/** What the satchel pack is while a charge mod is fitted (weapons/charges.ts). Unset: the plain satchel. */
+export type ChargeKind = 'demo' | 'mine' | 'claymore' | 'shaped' | 'tankmine' | 'ied';
 
 export interface ProjectileSpec {
   origin: THREE.Vector3;
@@ -1004,6 +1013,8 @@ export interface ProjectileSpec {
   tag?: number;
   /** Milkor MGL sticky bomb: adheres to world geometry or struck enemies and awaits manual/swap detonation. */
   sticky?: boolean;
+  /** The satchel's: which charge it is (weapons/charges.ts). */
+  charge?: ChargeKind;
   /** Lance plasma ball mod: 'arc' zaps nearby enemies in flight; 'implosion' opens a gravity vortex on impact. */
   lanceMod?: 'arc' | 'implosion';
   /** Internal: Sticky combo scatter sub-charges do not recursively re-trigger Beam × Ball combos. */

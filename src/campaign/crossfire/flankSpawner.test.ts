@@ -231,7 +231,7 @@ describe('Mission 1 Contractor A custom RAID_LOADOUT', () => {
     expect(validateMission(CROSSFIRE_AIRBASE)).toEqual([]);
   });
 
-  it('equips Gimlet, Sawed-Off Flechette Shotgun, Satchel, Rivet, Katana, 4 grenades, and all 15 exact mods (no ACOG, no Shotgun LAM)', async () => {
+  it('equips Gimlet, Sawed-Off Flechette Shotgun, Satchel, Rivet, Katana, 4 grenades, and all 16 exact mods (no ACOG, no Shotgun LAM)', async () => {
     const r = await makeRange();
     r.reset();
 
@@ -246,6 +246,7 @@ describe('Mission 1 Contractor A custom RAID_LOADOUT', () => {
     });
 
     const expectedMods: readonly ModId[] = [
+      'satchelDemo',
       'gimletShort', 'gimletCan', 'gimletMagwell', 'gimletLam', 'gimletDot',
       'shotgunSawedOff', 'shotgunFlechette', 'shotgunDot', 'shotgunLight',
       'rivetCan', 'rivetDot', 'rivetAp', 'rivetMag', 'rivetMagwell', 'rivetLam',

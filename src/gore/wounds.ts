@@ -80,6 +80,8 @@ const BITES: Record<string, Bite> = {
   auger: { entry: 0.03, exit: 0.13, limbExit: 0.1, depth: 0.16, ragged: 1, breaks: 3.2 },
   howitzer: { entry: 0.065, exit: 0.15, limbExit: 0.12, depth: 0.16, ragged: 1, breaks: 4 },
   mgl: { entry: 0.036, exit: 0, limbExit: 0.045, depth: 0.1, ragged: 0.9, breaks: 2.2 },
+  // The shaped charge's jet: molten copper as thick as a wrist, in one side and a ragged ruin out of the other.
+  satchel_shaped: { entry: 0.055, exit: 0.14, limbExit: 0.11, depth: 0.16, ragged: 1, breaks: 4 },
   satchel: { entry: 0.04, exit: 0, limbExit: 0.05, depth: 0.1, ragged: 0.85, breaks: 2.4 },
   // Key 8's second gun: a heavy machine gun round goes in bigger than the Judge's and comes out bigger still.
   piledriver: { ...REVOLVER, entry: 0.018, exit: 0.075, limbExit: 0.065, breaks: 2.2 },

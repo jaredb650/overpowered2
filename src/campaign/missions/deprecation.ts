@@ -19,16 +19,19 @@ import { CUTSCENES, DOORS, MARKS, ROUTES, ZONES } from './deprecation.places';
 
 const KIT_SKYLINE: Loadout = {
   weapons: ['smg', 'gaff', 'satchel', 'knife'],
+  mods: ['satchelDemo'],
   grenades: 3,
 };
 
 const KIT_OFFICE: Loadout = {
   weapons: ['smg', 'thresher', 'gaff', 'satchel', 'knife'],
+  mods: ['satchelDemo'],
   grenades: 4,
 };
 
 const KIT_VAULT: Loadout = {
   weapons: ['smg', 'thresher', 'autocannon', 'gaff', 'satchel', 'knife'],
+  mods: ['satchelDemo'],
   grenades: 5,
 };
 

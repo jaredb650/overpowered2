@@ -97,13 +97,16 @@ const SPARED = 6;
 /** Metres a server rack, copier, vending machine or cooler bursts (breakables.ts). A gas line's 7 and a generator's 9 are explosions. */
 const POP = 5;
 
+/** The satchel's own charges but the demolition one (`planted`): the plain pack holes a wall, the mines are grenades to a building. */
+const SATCHELS: Readonly<Record<string, number>> = { satchel_light: 45, satchel_mine: 0, satchel_claymore: 0, satchel_shaped: 0, satchel_tankmine: 30, satchel_ied: 150 };
+
 /**
  * Strength of a burst at its centre, in hundredths of a rocket. Grenades and small bullets' bursts do nothing (owner's rules), nor
  * does an appliance: a magazine into the server room set off 24 racks, and took the walls down with them.
  */
 export function blastPower(source: string, radius: number): number {
   if (source === PRESSURE_WAVE || FRAME_SMALL.test(source) || /grenade|frag|flash|^mgl|^drone$/.test(source) || isSmallBoreSource(source) || (source === 'barrel' && radius <= POP)) return 0;
-  const base = planted(source) ? 170 : source.startsWith('quiver') ? 60 : spares(source) ? 35 : POWER[classifyDamageSource(source)] ?? 35;
+  const base = SATCHELS[source] ?? (planted(source) ? 170 : source.startsWith('quiver') ? 60 : spares(source) ? 35 : POWER[classifyDamageSource(source)] ?? 35);
   return radius > BOMB ? Math.max(base, BOMB_POWER) * (radius / 8) : base * clamp(radius / 8, 0.3, 2.2);
 }
 

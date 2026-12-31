@@ -22,10 +22,11 @@
  * Nothing drawn from these hurts anything. Gun Kata's notice is here too: it opens the host's fire-rate check for the burst.
  */
 import * as THREE from 'three';
-import type { ExplosionSpec, FireKind, FireNote, MeleeFx, ProjectileSpec, ProjectileTrail, WeaponId } from '../../core/gameplay';
+import type { ChargeKind, ExplosionSpec, FireKind, FireNote, MeleeFx, ProjectileSpec, ProjectileTrail, WeaponId } from '../../core/gameplay';
 import type { TracerKind } from '../../core/contracts';
 import { SeededRandom, randomInCone, randomInConeExact } from '../../core/math';
 import { TUNING, WEAPONS } from '../../weapons/data';
+import { CHARGES, CHARGE_KINDS, special } from '../../weapons/chargeData';
 import { THROWBACK } from '../../weapons/throwback';
 import { LANCE_LOOK } from '../../weapons/lance';
 import { LANCE_BALL_WIRE } from '../../weapons/lanceMods';
@@ -80,7 +81,7 @@ export type MeleeFxEvent = { t: 'mfx'; k: MeleeFx['kind']; a: Vec; b?: Vec; c?: 
  * sender's Quiver Spotter painted enemy `e`, or with `vk` the vehicle (anything `vehicles.paintable` lists) of that uid.
  */
 export type LoopEvent = {
-  t: 'loop'; k: 'beam' | 'giant' | 'hose' | 'spin' | 'whine' | 'proj' | 'stick' | 'spot' | 'pop'; slot?: number; at?: Vec; n?: Vec; i?: number; on?: 1;
+  t: 'loop'; k: 'beam' | 'giant' | 'hose' | 'spin' | 'whine' | 'proj' | 'stick' | 'spot' | 'pop' | 'ring'; slot?: number; at?: Vec; n?: Vec; i?: number; on?: 1;
   e?: number; b?: number; v?: number; vk?: 1;
 };
 /**
@@ -96,6 +97,8 @@ export type ProjEvent = {
   t: 'round'; slot?: number; k: string; src: string; o: Vec; v: Vec; i?: number;
   g?: number; l?: number; fu?: number; tr?: string; sz?: number; tc?: string; x?: 1; w?: 1; fk?: 1; st?: 1; wp?: 1; tb?: 1; cl?: 1; lm?: 1 | 2;
   td?: 1; bk?: 1; tw?: 1; sg?: 1;
+  /** Which of the satchel's charges it is: 1 + its place in `CHARGE_KINDS` (weapons/chargeData.ts). Unset: the plain one. */
+  ch?: number;
   ab?: number; tg?: number; tk?: 1; q?: number[]; hx?: number[]; qv?: number[];
 };
 /** The gun a player holds and the mods fitted to it. */
@@ -337,6 +340,7 @@ export class RemoteFire implements WorldModule {
     if (spec.wired) event.w = 1;
     if (spec.flak) event.fk = 1;
     if (spec.sticky) event.st = 1;
+    if (spec.charge) event.ch = CHARGE_KINDS.indexOf(spec.charge) + 1;
     if (spec.wp) event.wp = 1;
     if (spec.thermo) event.tb = 1;
     if (spec.cluster) event.cl = 1;
@@ -383,6 +387,8 @@ export class RemoteFire implements WorldModule {
   }
 
   requestVehiclePop(tag: number): void { this.send({ t: 'loop', k: 'pop', i: tag }); }
+  /** The local player has called their own planted IED `tag`: its copies ring too. */
+  rang(tag: number): void { this.send({ t: 'loop', k: 'ring', i: tag }); }
 
   /** Quiver Spotter paint: tells teammates to outline `uid` (a vehicle's when `vehicle`) and apply the +25% damage bonus. */
   spotted(uid: number, vehicle = false): void {
@@ -522,9 +528,11 @@ export class RemoteFire implements WorldModule {
       const satchel = shot.source === 'satchel';
       const tuning = satchel ? TUNING.satchel : WEAPONS.mgl.grenade!;
       const blast = this.vehicleBlast;
-      blast.kind = satchel ? 'barrel' : 'grenade';
-      blast.radius = tuning.radius;
-      blast.damage = tuning.blast;
+      const own = special(shot.charge) ? CHARGES[shot.charge as Exclude<ChargeKind, 'demo'>] : null;
+      blast.kind = own ? (shot.charge === 'ied' ? 'siege' : shot.charge === 'tankmine' ? 'barrel' : 'shell') : satchel ? 'barrel' : 'grenade';
+      blast.radius = (own ?? tuning).radius;
+      blast.damage = (own ?? tuning).blast;
+      blast.wreck = satchel && !shot.charge ? TUNING.satchel.wreck : undefined;
       blast.source = shot.source;
       blast.remoteSelf = from;
       blast.selfDamage = satchel ? TUNING.satchel.selfDamage : undefined;
@@ -627,7 +635,7 @@ export class RemoteFire implements WorldModule {
       (this.w.ctx.combat as Combat).projectiles.endVehicleSticky(tag, local);
       return;
     }
-    if (event.k !== 'beam' && event.k !== 'giant' && event.k !== 'hose' && event.k !== 'spin' && event.k !== 'whine' && event.k !== 'proj' && event.k !== 'stick' && event.k !== 'spot') return;
+    if (event.k !== 'beam' && event.k !== 'giant' && event.k !== 'hose' && event.k !== 'spin' && event.k !== 'whine' && event.k !== 'proj' && event.k !== 'stick' && event.k !== 'spot' && event.k !== 'ring') return;
     const remote = this.remote(event.slot);
     if (!remote) return;
     this.drawn.loop++;
@@ -635,6 +643,10 @@ export class RemoteFire implements WorldModule {
       if (finite(event.e, 1, 0xffffffff)) {
         spotterMarkUid(this.w.ctx, Math.floor(event.e), this.w.ctx.time.elapsed, event.vk === 1 ? SPOT_VEHICLE : SPOT_ENEMY);
       }
+      return;
+    }
+    if (event.k === 'ring') {
+      if (finite(event.i, 1, 0xffff)) remote.watcher.rang(event.i);
       return;
     }
     const at = validVec(event.at) ? this.at.set(event.at[0], event.at[1], event.at[2]) : null;
@@ -685,6 +697,7 @@ export class RemoteFire implements WorldModule {
     spec.wired = event.w === 1;
     spec.flak = event.fk === 1;
     spec.sticky = event.st === 1;
+    spec.charge = event.src === 'satchel' && finite(event.ch, 1, CHARGE_KINDS.length) ? CHARGE_KINDS[Math.floor(event.ch) - 1] : undefined;
     spec.wp = event.wp === 1;
     spec.thermo = event.tb === 1;
     spec.cluster = event.cl === 1;

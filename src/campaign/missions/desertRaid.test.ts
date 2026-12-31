@@ -217,12 +217,12 @@ describe('Desert Raid (Mission 5 — 8-Section Campaign)', () => {
     expect(validateMission(withModdedFlail)).toEqual([]);
     expect(withModdedFlail.loadout.weapons[0]).toBe('flail');
     expect(withModdedFlail.loadout.exclusiveMods).toBe(true);
-    expect(withModdedFlail.loadout.mods).toEqual(['flailHolo', 'flailBox', 'flailAp', 'flailHeavy', 'flailBolt', 'flailLam']);
+    expect(withModdedFlail.loadout.mods).toEqual(['satchelDemo', 'flailHolo', 'flailBox', 'flailAp', 'flailHeavy', 'flailBolt', 'flailLam']);
     expect(withModdedFlail.loadout.chip).toBe('thermal');
     for (const beat of withModdedFlail.beats) {
       expect(beat.checkpoint!.loadout.weapons[0]).toBe('flail');
       expect(beat.checkpoint!.loadout.exclusiveMods).toBe(true);
-      expect(beat.checkpoint!.loadout.mods).toEqual(['flailHolo', 'flailBox', 'flailAp', 'flailHeavy', 'flailBolt', 'flailLam']);
+      expect(beat.checkpoint!.loadout.mods).toEqual(['satchelDemo', 'flailHolo', 'flailBox', 'flailAp', 'flailHeavy', 'flailBolt', 'flailLam']);
       expect(beat.checkpoint!.loadout.chip).toBe('thermal');
     }
   });

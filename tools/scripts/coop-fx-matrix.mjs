@@ -562,6 +562,20 @@ const CASES = [
       alike(s, w, ok, { same: ['muzzleFlash'], sounds: [...info.sounds, 'mgl_stick', 'stake_beep'] });
       ok(n(w.log.fx, 'beam') >= 3, `armed tripwire laser beam is drawn on the watcher (${n(s.log.fx, 'beam')} and ${n(w.log.fx, 'beam')})`, w.log.fx);
     } },
+  // The satchel's charges: thrown at the wall or the floor, then set off by right click (`then`). What stands on its own is the copy's own light and beam.
+  ...[['satchel-demo', 'satchelDemo', {}], ['satchel-mine', 'satchelMine', {}], ['satchel-claymore', 'satchelClaymore', { tracer: 20 }], ['satchel-shaped', 'satchelShaped', { beam: 3 }], ['satchel-tankmine', 'satchelTankMine', { beam: 1 }]].map(([id, mod, least]) => (
+    { id, weapon: 'satchel', mods: [mod], fire: { tap: 80 }, then: { at: 2600, action: 'aim' }, settle: 1600, shotAt: 1800, expect(s, w, ok) {
+      ok(s.sent.round >= 1 && w.drawn.round === s.sent.round, `the charge arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.projectiles === 0, 'no copy is left lying there', w.projectiles);
+      ok(n(w.log.fx, 'explosion') >= 1 && n(w.log.fx, 'explosion') === n(s.log.fx, 'explosion'), `it went off on both (${n(s.log.fx, 'explosion')} and ${n(w.log.fx, 'explosion')})`, w.log.fx);
+      for (const [k, v] of Object.entries(least)) ok(n(w.log.fx, k) >= v && n(s.log.fx, k) >= v, `${k} is drawn on both (${n(s.log.fx, k)} and ${n(w.log.fx, k)})`, w.log.fx);
+    } })),
+  { id: 'satchel-ied', weapon: 'satchel', mods: ['satchelIed'], fire: { hold: 1800 }, then: [{ at: 2600, action: 'aim' }, { at: 3500, action: 'aim' }], settle: 3500, shotAt: 1700, expect(s, w, ok) {
+    ok(s.sent.round >= 1 && w.drawn.round === s.sent.round, `the IED arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
+    ok(n(w.log.sounds, 'phone_ring') === 1 && n(s.log.sounds, 'phone_ring') === 1, 'it rings on both screens', w.log.sounds);
+    ok(n(w.log.fx, 'explosion') >= 1, 'it went off on the watcher', w.log.fx);
+    ok(w.projectiles === 0, 'no copy is left lying there', w.projectiles);
+  } },
   { id: 'quiver-salvo', weapon: 'quiver', action: 'aim', fire: { tap: 80 }, settle: 3200, shotAt: 700, expect: launcher({ tol: 3 }) },
   { id: 'quiver-cluster', weapon: 'quiver', mods: ['quiverCluster'], dummies: 2, tough: true, fire: { hold: 600 }, settle: 3400, shotAt: 950,
     expect(s, w, ok) {
@@ -1376,6 +1390,13 @@ export default async function (host, { sleep, outDir }) {
           await shooter.evaluate(hold, [action, false]);
           await shotAt();
           await pair();
+        }
+        // `then`: more presses, each `at` ms after the first (a planted charge's right click).
+        for (const next of [c.then ?? []].flat()) {
+          await sleep(Math.max(0, next.at - (Date.now() - started)));
+          await shooter.evaluate(hold, [next.action, true]);
+          await sleep(80);
+          await shooter.evaluate(hold, [next.action, false]);
         }
         await sleep(c.settle + (NET ? 500 : 0));
         if (c.prep === 'smart') await shooter.evaluate(() => { window.__op2.ctx.weapons.smartOn = false; });

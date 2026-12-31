@@ -191,6 +191,12 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   rocketSiege: { look: 'shell', sees: 'one oversize rocket flying slowly with a motor roar, steering for their dot, then its huge blast; the backblast at their shoulder' },
   rocketBunker: { look: 'shell', sees: 'the hardened bunker-buster rocket punching through a wall with entry and exit breaches before detonating on the far side' },
   rocketBooster: { look: 'report', sees: 'the heavy flared recoilless venturi backblast throwing sparks, flash and smoke behind the shoulder as it cancels launch knockback' },
+  satchelDemo: { look: 'shell', sees: 'the banded demolition pack in place of the plain one' },
+  satchelMine: { look: 'shell', sees: 'the round mine lying where it fell, its slow light, and the blast when someone steps on it' },
+  satchelClaymore: { look: 'shell', sees: 'the claymore standing with its two short beams, then the fan of tracers out of its face' },
+  satchelShaped: { look: 'shell', sees: 'the copper dish on the wall with its trip beam, then the bright jet down it' },
+  satchelIed: { look: 'shell', sees: 'the taped shells lying where they were planted, the ring from them, and the dome when it goes' },
+  satchelTankMine: { look: 'shell', sees: 'the wide steel mine on the ground, and the jet up out of it under a hull' },
   rocketTripwire: { look: 'shell', sees: 'the tripwire rocket sticking to the surface and projecting a glowing thin trip-beam until an enemy crosses it' },
   mglLong: { look: 'shell', sees: 'the flatter, faster 40 mm grenade arc' },
   howitzerCluster: { look: 'shell', sees: 'the standoff burst throwing a carpet of bomblets across the target zone' },
@@ -1224,6 +1230,11 @@ export class Watcher {
    */
   stuck(id: number, at: THREE.Vector3, axis: THREE.Vector3, uid: number, bone: number): void {
     this.combat.projectiles.hold((this.shooter.seat << 16) | id, at, axis, uid, bone);
+  }
+
+  /** They have called their own IED `id`: this screen's copy rings. */
+  rang(id: number): void {
+    this.combat.projectiles.ring((this.shooter.seat << 16) | id);
   }
 
   /** Something of theirs that lasts ended: the beam, the giant ball (where it went off), the Kiln's stream. */

@@ -595,11 +595,45 @@ cutting up doors, walls and furniture for sixteen at once froze the Office for a
 second frame (`Projectile.goesIn`). Measure: `tools/scripts/satchel-salvo.mjs`. Planted charges stay armed through a weapon switch; they go off when the player
 dies or parts with the gun, and are cleared silently on a reset.
 
-**The pack is bottomless** (owner, 2026-12-02): `WeaponDef.bottomless`. A toss spends nothing, so there is no reload, no reload
-key, no "dry", and the HUD shows the infinity sign the bottomless-magazine perk shows (`HudState.bottomless`). What limits it
-is **16 charges out at once** (`TUNING.satchel.maxOut`, flying or planted: `Projectiles.chargesOut`): the seventeenth toss clicks
-and calls out "16 CHARGES OUT · RMB DETONATE" until some are set off. Before, the only limit was ammunition (4 in the pack and
-12 spare, so 16 was also the most there could be).
+**It is counted** (owner, 2026-12-31: "it's annoying how it has infinite ammo"; it was bottomless from 2026-12-02): four in the pack,
+8 spare, 16 at most, with a reload. At most **16 charges are out at once** (`TUNING.satchel.maxOut`, flying or planted:
+`Projectiles.chargesOut`). With the last one thrown the clacker stays in hand until what is planted has gone off.
+
+**To a wall it is a light charge** (owner, 2026-12-31). People take the same 420 in 10.5 m; walls are told `satchel_light`
+(`ExplosionSpec.wreck`, `TUNING.satchel.wreck`), a quarter of what they were told before. On the Office one plain satchel takes 0.1 % and
+seven on the car park's columns take nothing down, where seven demolition charges take half of it. Everyone else's charges (sappers,
+missions) still say `satchel`. **The missions that hand out satchels hand them out with the demolition charge fitted**, since their levels
+were built on it: Bank Run, Desert Raid, Crossfire, Deprecation, Foreclosure, Quiet Title.
+
+### The satchel's charges
+
+Six mods, one `ammo` slot (the shop calls it Charge), `WeaponDef.charge`. Numbers: `CHARGES` in `src/weapons/chargeData.ts`. What sets each off and
+what comes out: `src/weapons/charges.ts`. The kill's source is `satchel_<kind>`.
+
+| Mod | Price, wave (Endless Humans) | What it is |
+|---|---|---|
+| `satchelDemo` Demolition charge | 1,000, 6 (3) | The satchel as it was to buildings: it breaks what it is stuck to outright |
+| `satchelMine` Anti-personnel mine | 800, 4 (2) | Falls to the floor off a wall or a man, arms in 0.75 s, goes off under the first man within 0.85 m. 170 to each leg first, then 260 in 4.5 m |
+| `satchelClaymore` Claymore mine | 1,000, 5 (3) | Stands on its legs facing the way it was thrown, or out of a wall. 110 steel balls in a fan 60 degrees across and 16 high to 48 m, 46 each, and more at each man in it the nearer he is. Goes off by itself on a man within 5.5 m in front, never through a wall. Thrown over 6 frames |
+| `satchelShaped` Shaped charge | 1,300, 7 (4) | Sticks anywhere, trip beam to 16 m. A copper jet 45 m long: 900 to everyone on it (1,100 a boss), through one thin wall. On a man or a hull it fires inward: 1,100 past the armour caps, a tank in one |
+| `satchelTankMine` Anti-tank mine | 1,100, 7 (4) | Men walk over it. Goes off under a hull (looked for beside it and 0.6 m over it), a Juggernaut or a Titan: 1,300, or 1,500 to the machine. Thrown at a hull it clamps on and goes off half a second later |
+| `satchelIed` IED | 1,600, 9 (5) | Below |
+
+Right click sets off any of them by hand. Prisoners, the story's people and the player's own side never do. None but the demolition charge
+and the IED hurts a building (`SATCHELS` in `world/framedBuilding.ts`, `destructionMaterials.ts`).
+
+**The IED** (`Weapons.updateIed`, `updatePhone`). It cannot be thrown: hold fire 1.5 s on the floor or a wall within 2.7 m (looking at the sky, it goes at
+the feet), and letting go early keeps it in the hand. Two at most lie about, and one is counted as four satchels (`ammoUnit`): 2 and 1 spare, 4 at most. Once one is
+down the flip phone opens in the left hand; right click pulls its antenna out with the right, right click again dials, the thing rings on the
+ground (`phone_ring`, on every screen: the `ring` word, `net/world/remoteFire.ts`) and both go at 1.75 s. Certain death within 10 m, 1,400 to 16 m,
+a boss takes what `bossHit` allows, vehicles within 10 m are gone. 3.6 % of the Office. `iedPhone` is 0 shut, 1 open, 2 antenna out, 3 rung, and the clip
+in `models/satchel.ts` (`ied`) is a function of it.
+
+**One model, twice.** `viewmodels/models/charges.ts` builds each charge once: for the hand and the shop, and as one mesh with its colours on its vertices for
+the thing lying in the world (`chargeGeometry`, drawn about twice life size as the satchel always was). The plain satchel is there too.
+
+Tests: `src/weapons/charges.test.ts`. Pictures: `tools/scripts/satchel-shots.mjs` (hand, phone, studio), `satchel-ground.mjs` (all of them on the floor).
+Clips with sound, and the numbers: `satchel-charges.mjs`. Co-op: the `satchel-*` rows of `coop-fx-matrix.mjs` (`coop-all.mjs --only fx-satchel`).
 
 **A planted charge goes with what it is on** (`src/weapons/hold.ts`, used by `Projectiles.stickCharge`; the MGL's sticky bombs
 get the same). Each charge has a `Hold`:
@@ -640,7 +674,7 @@ thrower's, at the thrower's charge. Not done: a vehicle a teammate is driving is
 screens, and a vehicle nobody is on does not roll on the other screens (it is parked where its driver left it), so a charge
 on a friend's rolling bike is seen on the parked one until it goes off, which is where the thrower's is.
 
-Proofs: `src/weapons/satchel.test.ts` (17 tests), `src/net/world/remoteFire.test.ts` (the `stick` word),
+Proofs: `src/weapons/satchel.test.ts`, `src/net/world/remoteFire.test.ts` (the `stick` word),
 `tools/scripts/satchel-ride.mjs` (two motion sheets on the Test Range: a charge on a walking soldier, then on his ragdoll;
 three charges tossed on a parked motorcycle, ridden, left, rolling 30 m into a group and set off there) and the co-op
 proof `tools/scripts/coop-satchel.mjs` (`coop-all.mjs --only satchel`: 35 checks on a clean and on a bad network).

@@ -23,6 +23,8 @@ const say = (key: string, opts: { wait?: boolean; now?: boolean; again?: boolean
 
 const HEIST_LOADOUT: Loadout = {
   weapons: ['smg', 'ultramag', 'satchel', 'knife'],
+  // The levels were built round satchels that bring walls down.
+  mods: ['satchelDemo'],
   grenades: 4,
 };
 

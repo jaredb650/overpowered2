@@ -295,6 +295,9 @@ export class Anim {
   altMag = -1;
   /** The SPRIG's Auto Sear: 0 to 1 as full auto's cone opens (weapons.searLevel), for the full-auto spasm. 0 on every other gun. */
   frenzy = 0;
+  /** The satchel's IED: 0 to 1 as one is pressed into place, and its phone, 0 shut, 1 open, 2 antenna out, 3 rung (weapons.iedPhone). */
+  plant = 0;
+  phone = 0;
   /** 0 to 1 as the sights come up to the eye, so a clip can hold still what would spoil the sight picture. */
   aim = 0;
   /**

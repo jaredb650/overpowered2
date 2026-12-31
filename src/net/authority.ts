@@ -59,7 +59,7 @@ const CALLIN_SOURCE = /^(airstrike|warthog|chopper|door_gun|gunship|orbital|ac13
 const PERK_SOURCE = /^(chain|skyfall|frost|rigged|deadman|vampire|overdrive)/;
 const MOUNTED_SOURCE = /^(emplacement|mounted|turret)/;
 const BODY_SOURCE = /^(slam|sword_deflect|sword_ricochet|sword_parry|gib|kick|stomp)/;
-const WORLD_SOURCE = /^(mortar|mine|tripwire|claymore|barrel|hazard_|vehicle_blast|wreck)/;
+const WORLD_SOURCE = /^(satchel_|mortar|mine|tripwire|claymore|barrel|hazard_|vehicle_blast|wreck)/;
 
 export function claimClass(source: string, type: string): ClaimClass {
   if (CALLIN_SOURCE.test(source)) return 'callin';

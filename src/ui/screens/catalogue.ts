@@ -105,6 +105,7 @@ export function slotTitle(slot: string | undefined, mods?: readonly ModId[]): st
     const own = QUIVER_TITLES[slot];
     if (own) return own;
   }
+  if (slot === 'ammo' && mods && mods.length > 0 && mods.every(id => MODS[id]?.weapon === 'satchel')) return 'Charge';
   if (slot === 'sight' && mods && mods.length > 0) {
     const offhandOnly = mods.every(id => {
       const p = MODS[id]?.patch;
@@ -535,6 +536,12 @@ const SPECIAL_EFFECT: Readonly<Record<string, string>> = {
   kilnGel: 'Thickened gel sticks to floors, walls and targets, burning longer.',
   kilnThermite: 'Superheated thermite burns through armour plates, tanks, and vehicles at higher damage.',
   kilnTank: 'Draws fuel directly from one combined reserve pool (up to 750) with no reloading.',
+  satchelDemo: 'For buildings: brings down walls, columns and whatever they hold up. A plain satchel only makes a hole.',
+  satchelMine: 'Lies where it lands and goes off under the first man who steps on it. Takes the legs.',
+  satchelClaymore: 'Stands facing the way you threw it and fires a fan of steel balls at anyone in front. Right click fires it too.',
+  satchelShaped: 'Sticks anywhere with a trip beam, then sends a jet of copper down it. Kills a line of men or a tank. Little blast.',
+  satchelIed: 'Hold fire to plant it, two at most. Right click pulls out the phone\'s antenna, right click again rings it. Massive blast.',
+  satchelTankMine: 'Men walk over it. Vehicles and heavy machines do not: one kills a tank. Clamps on if thrown at a hull.',
   rocketThermo: 'Replaces standard rockets with fuel-air warheads that send out a fast 13 m shockwave.',
   rocketTandem: 'Replaces standard rockets with tandem warheads that strip shields/armour and destroy tanks in one direct hit.',
   rocketBunker: 'Replaces standard rockets with delay-fuzed penetrators that breach through one wall.',
