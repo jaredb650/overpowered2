@@ -25,6 +25,9 @@ export const CASES = {
   pile: { bone: CHEST, dist: 4, immortal: true, hold: 120, shots: [['harrow', CHEST, [0.04, 0.09, 0], 0]], ticks: [12, 30, 60, 100, 140] },
   spray: { bone: CHEST, dist: 4, immortal: true, hold: 70, shots: [['smg', CHEST, [0.0, 0.06, 0], 0]], ticks: [20, 50, 110] },
   magnum: { bone: CHEST, dist: 4, shots: [['ultramag', CHEST, [0.04, 0.09, 0], 0]], ticks: [20, 60, 120] },
+  // Real kills for the before and after films (FILM=film WORLD=1).
+  burst: { bone: CHEST, dist: 4, hold: 28, shots: [['harrow', CHEST, [0.03, 0.08, 0], 0]], ticks: [] },
+  gimlet: { bone: CHEST, dist: 4, hold: 26, shots: [['gimlet', CHEST, [0.03, 0.08, 0], 0]], ticks: [] },
   // A rocket at his feet: the whole body goes.
   boom: { bone: CHEST, dist: 7, shots: [['rocket', 0, [0, -0.35, 0], 0]], ticks: [14, 24, 40, 80] },
   gib: { bone: CHEST, dist: 9, shots: [['rocket', CHEST, [0, 0, 0], 0]], ticks: [20, 30, 40, 60] },
@@ -60,6 +63,7 @@ Object.assign(CASES, {
 /** yaw and pitch round the bone, metres off, and how far up the bone to look. */
 export const VIEWS = {
   front: [0, 0.05, 0.95], left: [1.0, 0.1, 0.95], right: [-1.0, 0.1, 0.95], graze: [1.42, 0.0, 0.9], above: [0.25, 0.75, 0.9], back: [Math.PI, 0.05, 0.95],
+  film: [0.45, 0.42, 1.9], filmWound: [0.28, 0.12, 1.45], filmHead: [0.3, 0.1, 0.85],
   close: [0.25, 0.08, 0.5], limb: [0.55, 0.1, 0.62], limb2: [-0.6, 0.2, 0.62], under: [0.3, -0.5, 0.7], top: [0, 1.2, 3], lie: [1.1, 0.55, 1.5], w3: [0.5, 0.12, 3.2], w5: [0.7, 0.2, 5], ws: [1.45, 0.1, 3.6], s3: [1.25, 0.12, 3.4], m1: [0.35, 0.1, 1], m3: [0.35, 0.1, 3], m6: [0.35, 0.1, 6], m10: [0.35, 0.1, 10],
 };
 
