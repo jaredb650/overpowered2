@@ -2894,6 +2894,7 @@ export class Character implements CharacterInstance {
     this.torsoTrauma.energy = this.torsoTrauma.at = 0;
     this.torsoTrauma.opened = false;
     this.torsoTrauma.hb = -1;
+    this.torsoTrauma.spots = this.torsoTrauma.load = undefined;
     this.torsoTrauma.worse = this.torsoTrauma.we = 0;
     this.torsoTrauma.wf = -1;
     this.fullInside = true;

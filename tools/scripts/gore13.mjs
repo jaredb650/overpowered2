@@ -21,6 +21,10 @@ export const CASES = {
   belly: { bone: 1, dist: 3, immortal: true, shots: [['shotgun', 1, [0, 0.02, 0], 0]], ticks: [4, 40, 100] },
   judge: { bone: CHEST, dist: 4, immortal: true, shots: [['judge', CHEST, [0.06, 0.1, 0], 0], ['judge', CHEST, [-0.03, 0.05, 0], 50]], ticks: [20, 70, 120] },
   pool: { bone: CHEST, dist: 3, shots: [['shotgun', CHEST, [0.05, 0.1, 0], 0]], ticks: [60, 120] },
+  // Rounds piled into one place, and the same rounds spread over him.
+  pile: { bone: CHEST, dist: 4, immortal: true, hold: 120, shots: [['harrow', CHEST, [0.04, 0.09, 0], 0]], ticks: [12, 30, 60, 100, 140] },
+  spray: { bone: CHEST, dist: 4, immortal: true, hold: 70, shots: [['smg', CHEST, [0.0, 0.06, 0], 0]], ticks: [20, 50, 110] },
+  magnum: { bone: CHEST, dist: 4, shots: [['ultramag', CHEST, [0.04, 0.09, 0], 0]], ticks: [20, 60, 120] },
   // A rocket at his feet: the whole body goes.
   boom: { bone: CHEST, dist: 7, shots: [['rocket', 0, [0, -0.35, 0], 0]], ticks: [14, 24, 40, 80] },
   gib: { bone: CHEST, dist: 9, shots: [['rocket', CHEST, [0, 0, 0], 0]], ticks: [20, 30, 40, 60] },

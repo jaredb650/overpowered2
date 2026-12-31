@@ -147,52 +147,49 @@ describe('firearm cuts', () => {
 });
 
 describe('trunk openings', () => {
-  it('opens on an energetic chest hit at range without needing a particular weapon or a kill', () => {
+  it('opens on a cannon-strong chest hit at range without needing a particular weapon or a kill', () => {
     const { manager, gore, spawn } = world();
     const e = spawn('trooper', -18);
-    e.health = e.maxHealth = 120;
-    const d = round('harrow', 'chest', { amount: 80, force: 30 });
+    e.health = e.maxHealth = 400;
+    const d = round('harrow', 'chest', { amount: 250, force: 30 });
     expect(manager.applyDamage(e, d).killed).toBe(false);
-    expect(e.health).toBe(40);
     expect(d.torso).toBe('blowout');
     expect(gore.blowOut).toHaveBeenCalledWith(e.char, d);
-    manager.applyDamage(e, round('harrow', 'chest', { amount: 120 }));
+    manager.applyDamage(e, round('harrow', 'chest', { amount: 250 }));
     expect(gore.blowOut).toHaveBeenCalledTimes(1);
   });
 
-  it('adds pellets in the same shell at range and records the opening on the killing hit', () => {
+  it('adds a shell\'s pellets where they land and records the opening on the killing hit', () => {
     const { manager, gore, spawn } = world();
     const e = spawn('husk', -8);
-    const one = round('shotgun');
-    const two = round('shotgun');
-    expect(manager.applyDamage(e, one).killed).toBe(false);
-    expect(one.torso).toBeUndefined();
-    expect(manager.applyDamage(e, two).killed).toBe(true);
-    expect(two.torso).toBe('blowout');
+    e.health = e.maxHealth = 100;
+    const shell = Array.from({ length: 4 }, () => round('shotgun'));
+    for (const pellet of shell.slice(0, 3)) {
+      expect(manager.applyDamage(e, pellet).killed).toBe(false);
+      expect(pellet.torso).toBeUndefined();
+    }
+    expect(manager.applyDamage(e, shell[3]!).killed).toBe(true);
+    expect(shell[3]!.torso).toBe('blowout');
     expect(gore.blowOut).toHaveBeenCalledTimes(1);
   });
 
-  it('lets closely spaced rifle and SMG hits add up while scattered hits lose their force', () => {
+  it('gives way where the rounds pile up, however slowly, and never from rounds spread over him', () => {
     const { manager, spawn } = world();
     const ai = (manager as unknown as { w: { now: number } }).w;
-    const rifle = spawn('trooper');
-    const close = spawn('trooper');
-    const far = spawn('trooper');
-    for (const e of [rifle, close, far]) e.health = e.maxHealth = 500;
-    manager.applyDamage(rifle, round('harrow'));
-    ai.now = 0.1;
-    manager.applyDamage(rifle, round('harrow'));
-    expect(rifle.char.torsoTrauma!.opened).toBe(true);
-    for (let i = 0; i < 5; i++) {
-      ai.now = 1 + i * 0.075;
-      manager.applyDamage(close, round('smg'));
-      expect(close.char.torsoTrauma!.opened).toBe(i === 4);
+    const same = spawn('trooper'), spread = spawn('trooper'), pistol = spawn('trooper');
+    for (const e of [same, spread, pistol]) e.health = e.maxHealth = 5000;
+    const at = (x: number, y: number) => ({ point: new THREE.Vector3(x, 1.2 + y, -5.8) });
+    for (let i = 0; i < 4; i++) {
+      ai.now = i * 2;
+      manager.applyDamage(same, round('harrow', 'chest', at((i % 2) * 0.02, 0)));
+      expect(same.char.torsoTrauma!.opened).toBe(i === 3);
     }
-    for (let i = 0; i < 5; i++) {
-      ai.now = 2 + i;
-      manager.applyDamage(far, round('smg'));
-      expect(far.char.torsoTrauma!.opened).toBe(false);
-    }
+    // Eight rounds, a hand's width and more apart: eight holes.
+    for (let i = 0; i < 8; i++) manager.applyDamage(spread, round('harrow', 'chest', at((i % 4) * 0.13 - 0.2, i < 4 ? 0 : 0.14)));
+    expect(spread.char.torsoTrauma!.opened).toBe(false);
+    // Four of a pistol's blew him open before.
+    for (let i = 0; i < 6; i++) manager.applyDamage(pistol, round('sprig'));
+    expect(pistol.char.torsoTrauma!.opened).toBe(false);
   });
 });
 

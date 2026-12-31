@@ -182,7 +182,7 @@ describe('a trunk opening on a corpse', () => {
     const direction = v(0, 0, -1);
     const hit = gore.raycastCorpses(origin, direction, 9)!;
     expect(hit.region).toBe('chest');
-    const d: DamageInfo = { amount: 85, type: 'bullet', point: hit.point.clone(), dir: direction, force: 30, source: 'harrow', from: origin };
+    const d: DamageInfo = { amount: 600, type: 'bullet', point: hit.point.clone(), dir: direction, force: 60, source: 'harrow', from: origin };
     gore.damageCorpse(hit, d);
     expect(d.torso).toBe('blowout');
     const made = cuts.mock.calls.map(([wound]) => wound), front = made.filter(w => w.kind === WoundKind.crater && w.radius > 0.09);

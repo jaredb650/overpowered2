@@ -605,6 +605,10 @@ export interface TorsoTrauma {
   hb?: number; hx?: number; hy?: number; hz?: number; ex?: number; ey?: number; ez?: number;
   /** How many heavy hits into that opening made it worse, and the frame being added up and its weight so far. */
   worse?: number; wf?: number; we?: number;
+  /** What each place on the trunk has taken (gore/torsoImpact.ts). */
+  spots?: import('../gore/torsoImpact').TorsoSpot[];
+  /** How far past giving way the place that just opened went, 0..1. Unset: an opening asked for by name, at full size. */
+  load?: number;
 }
 
 /** In head-bone space, measured from the same surface that fits the shared skull. */

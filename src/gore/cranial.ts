@@ -62,12 +62,14 @@ export interface FlapSite {
 export function crownChip(f: FaceFit, point: THREE.Vector3, radius: number): CranialCut | undefined {
   const s = f.scale;
   if (radius < 0.0185 * s || point.y < f.eyeY + (radius > 0.023 * s ? 0.012 : 0.026) * s) return;
-  const centre = new V(0, f.eyeY + 0.016 * s, f.eyeZ - 0.05 * s);
-  const out = point.clone().sub(centre);
+  const vault = new V(0, f.eyeY + 0.016 * s, f.eyeZ - 0.05 * s);
+  const out = point.clone().sub(vault);
   out.z *= 0.62;
   if (out.lengthSq() < (0.045 * s) ** 2) return;
+  const reach = out.length();
   out.normalize();
-  centre.addScaledVector(out, THREE.MathUtils.clamp(0.078 * s - radius, 0.035 * s, 0.058 * s));
+  // Straight under the contact, as deep as before.
+  const centre = point.clone().addScaledVector(out, THREE.MathUtils.clamp(0.078 * s - radius, 0.035 * s, 0.058 * s) - reach);
   const bowl = THREE.MathUtils.clamp(0.083 * s - radius * 0.68, 0.045 * s, 0.07 * s);
   return { centre, roll: cutRoll(out, front), half: out.multiplyScalar(bowl), radius: 0.176 * s, section: true };
 }
@@ -110,39 +112,41 @@ export function cranialCut(f: FaceFit, entry: THREE.Vector3, exit: THREE.Vector3
   return { centre, half, radius: Math.min(0.031 * s, exitR * (repeated ? 0.5 : 0.39)), section: false };
 }
 
-/** The part that gives way on a fatal crossing. Pick a side from the
- * track's closest approach to the vault, so turning the victim or shooting
- * from behind cannot mirror the missing temple. Keep the skull base. */
+/**
+ * How deep under the skin a break's middle lies on a fatal hit, on a head of the usual size. The walls of a break stand about 3 cm over
+ * its middle: deeper than that and it has no far side, and a round in the brow opened him down to the chin.
+ */
+const BREAK_DEPTH: Record<HeadImpact, number> = { rifle: 0.022, heavyRifle: 0.0235, slug: 0.025, buck: 0.026 };
+/** The share of a break's axis that leans back along the round. The rest stands straight out of the skull there. */
+const LEAN = 0.35;
+
+/**
+ * The part that gives way on a fatal hit. Its middle lies under the very spot the round went in at, on a line that stands out of the
+ * skull there and leans a little back along the round, so the opening is where the shot was and faces the way it came from. It used to be
+ * worked out from the middle of the skull and moved some of the way toward the hit: 6 cm off the round's path as a rule and up to 14,
+ * on a head 18 cm wide.
+ */
 export function ballisticSection(f: FaceFit, contact: THREE.Vector3, path: THREE.Vector3, impact: HeadImpact,
   classic = false): CranialCut {
   const s = f.scale;
   const vault = new V(0, f.eyeY + 0.016 * s, f.eyeZ - 0.05 * s);
   const offset = contact.clone().sub(vault).divideScalar(s);
-  const across = offset.clone().projectOnPlane(path);
   const broad = impact === 'buck' || impact === 'slug';
-  // Keep a brow or midface hit centred on the actual feature. A shallow
-  // tilt follows the shot without rotating the rim up through the crown.
+  const out = offset.clone().normalize().multiplyScalar(1 - LEAN).addScaledVector(path, -LEAN);
+  if (out.lengthSq() < 1e-4) out.copy(path).negate();
+  out.normalize();
+  // A brow or a midface hit takes the face where it struck, bounded on every side.
   if (!classic && offset.z > 0.065 && path.z < -0.55 && offset.y < 0.038 && offset.y > -0.081 &&
       Math.abs(offset.x) < 0.046) {
-    const x = offset.x * 0.76 + path.x * 0.016;
-    const y = offset.y * 0.81 + path.y * 0.015;
-    const axis = new V(x * 4.5, y * 3.5, 1).normalize();
     const span = impact === 'buck' ? 0.146 : impact === 'slug' ? 0.135 : impact === 'heavyRifle' ? 0.117 : 0.098;
-    const centre = vault.add(new V(x, y, broad ? 0.038 : 0.056).multiplyScalar(s));
-    return { centre, roll: 0.5 + 0.055 * Math.sin(x * 71 + y * 49 + path.x),
-      half: axis.multiplyScalar(span * s), radius: 0.176 * s, section: true };
+    const deep = (offset.z - (broad ? 0.038 : 0.056)) / Math.max(0.5, out.z);
+    return { centre: contact.clone().addScaledVector(out, -deep * s), roll: 0.5 + 0.055 * Math.sin(offset.x * 71 + offset.y * 49 + path.x),
+      half: out.multiplyScalar(span * s), radius: 0.176 * s, section: true };
   }
-  // A crossing near the middle lifts the roof. A lateral one takes the
-  // temple and cheek on the struck side. Buckshot scoops towards the face.
-  const normal = new V(
-    across.x + 0.36 * offset.x,
-    THREE.MathUtils.clamp(0.031 + across.y * 0.68, 0.022, 0.093),
-    0.65 * across.z + (broad ? 0.36 : 0.14) * offset.z,
-  ).normalize();
-  const inset = impact === 'rifle' ? 0.013 : impact === 'buck' ? 0.006 : 0.001;
-  const depth = inset + Math.min(0.012, Math.max(0, across.length() - 0.052) * 0.35);
-  return { classic, centre: vault.addScaledVector(normal, depth * s), roll: cutRoll(normal, path),
-    half: normal.multiplyScalar((broad ? 0.056 : 0.036) * s), radius: 0.176 * s, section: true };
+  // Square on, a crater closed all round. Along the skull, a furrow that runs with the round.
+  const square = THREE.MathUtils.smoothstep(Math.abs(out.dot(path)), 0.3, 0.75);
+  return { classic, centre: contact.clone().addScaledVector(out, -BREAK_DEPTH[impact] * s), roll: cutRoll(out, path),
+    half: out.multiplyScalar(THREE.MathUtils.lerp(broad ? 0.056 : 0.036, 0.07, square) * s), radius: 0.176 * s, section: true };
 }
 
 /** A second pass down the same opening widens it. Keep the previous axis so
