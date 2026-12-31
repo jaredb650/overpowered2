@@ -27,6 +27,7 @@ import { closestOnSegment, closestSegmentPoints } from './geometry';
 import { canPassBody, damageKept, loadBudget, makeBudget, passBody, passWall, perWall, wallExit, type Budget } from './penetration';
 import { Spall } from './augerFire';
 import { AUGER } from './auger';
+import { finScore, type FinsSpec } from './sabot';
 import { PressureWaves, waveReach, type WaveTally } from './pressure';
 import { Projectiles } from './Projectiles';
 import { spotterReset, spotterUpdate } from './quiverSpotter';
@@ -296,6 +297,10 @@ export class Combat implements CombatSystem {
   private show!: MeleeShow;
   private readonly blastCenter = new THREE.Vector3();
   private readonly playPosition = { position: undefined as THREE.Vector3 | undefined, volume: 1, pitch: 1, pitchJitter: 0 };
+
+  private readonly finAt = new THREE.Vector3();
+  private readonly finWay = new THREE.Vector3();
+  private readonly finHit = new THREE.Vector3();
 
   constructor(ctx: Ctx) {
     this.ctx = ctx;
@@ -579,6 +584,7 @@ export class Combat implements CombatSystem {
       // A dart through a plate flashes white off it; an incendiary round spits fire where it goes in.
       if (isDart(d.load) && armour) c.fx.sparks(point, normal, 2, 0xf2f8ff);
       else if (d.load === 'api') c.fx.sparks(point, normal, 3, 0xff5a1e);
+      else if (d.load === 'pyro') c.fx.sparks(point, normal, 22, 0xffd9a0);
       else if (d.load === 'dragon') {
         c.fx.sparks(point, normal, 6, 0xff9228);
         c.fx.flameLick?.(point, 0.24, 1);
@@ -911,6 +917,11 @@ export class Combat implements CombatSystem {
           c.render.decals.add('blood', wall.point, wall.normal, rand(0.5, 1.1) * (killed ? 1.5 : 1), rand(0, 6.28));
         }
         if (spec.shock && !res.blocked) this.arc(h.point, h.enemy, dealt * SHOCK.damage, spec);
+        if (spec.fins && this.steer(st, h, dealt, spec, spec.fins)) {
+          st.end.copy(h.point);
+          if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
+          return;
+        }
         if (pierce > 0) {
           pierce--;
           if (spec.pierceKeep !== undefined) damage *= spec.pierceKeep;
@@ -971,6 +982,10 @@ export class Combat implements CombatSystem {
       else if (spec.load === 'api') {
         c.fx.sparks(wall.point, wall.normal, 5, 0xff5a1e);
         if (!watching) c.world.objects?.fire?.addHeat(wall.point, 0.9, 0.35, spec.source);
+      } else if (spec.load === 'pyro') {
+        c.fx.sparks(wall.point, wall.normal, 26, 0xffe0b0);
+        c.fx.embers(wall.point, 6, 0.4);
+        if (!watching) c.world.objects?.fire?.addHeat(wall.point, 1.2, 0.5, spec.source);
       } else if (spec.load === 'dragon') {
         c.fx.sparks(wall.point, wall.normal, 8, 0xff9a28);
         c.render.decals.add('scorch', wall.point, wall.normal, rand(0.32, 0.52), rand(0, 6.2832));
@@ -1007,6 +1022,12 @@ export class Combat implements CombatSystem {
         }
         if (material) this.exitWall(st.exit, st.dir, st.exitNormal, material, scale, wall.collider);
         if (spec.spall) this.spall.note(spec.spall, 'wall', st.exit, st.dir, null);
+        if (spec.load === 'pyro') {
+          // What it scraped off going through comes out alight.
+          c.fx.sparks(st.exit, st.dir, 34, 0xffe0b0);
+          c.fx.embers(st.exit, 12, 0.6);
+          if (!watching) c.world.objects?.fire?.addHeat(st.exit, 1.6, 0.7, spec.source);
+        }
         left -= thickness;
         flown += thickness;
         st.from.copy(st.exit);
@@ -1263,6 +1284,65 @@ export class Combat implements CombatSystem {
       this.feel.stop(HIT_STOP.judgeHeadshot, true);
       at.copy(head);
     }
+  }
+
+  /**
+   * The Sabot's steering fins: out of the back of `first` the dart bends for the best man ahead of it that it can see, through him, and for
+   * the next, `fins.turns` of them, each a hit of its own. False when there is nobody to turn for, and it flies on as any dart does.
+   */
+  private steer(st: RayState, first: HitSlot, damage: number, spec: ShotSpec, fins: FinsSpec): boolean {
+    const c = this.ctx;
+    const seen = this.hopHit;
+    seen.length = 0;
+    seen.push(first.enemy);
+    const at = this.finAt.copy(first.point);
+    const way = this.finWay.copy(st.dir);
+    const head = this.vE;
+    let dealt = damage;
+    let turned = false;
+    for (let i = 0; i < fins.turns; i++) {
+      const n = c.enemies.query(at, fins.range, this.hopList) || 0;
+      let target: EnemyInstance | null = null;
+      let best = 0;
+      for (let j = 0; j < n; j++) {
+        const e = this.hopList[j]!;
+        if (!e.alive || e.scriptedNpc || seen.includes(e)) continue;
+        this.headOf(e, head);
+        const dist = at.distanceTo(head);
+        if (dist < 0.3) continue;
+        const dir = this.vB.subVectors(head, at).divideScalar(dist);
+        const score = finScore(fins, dist, dir.dot(way));
+        if (score <= best || this.blockedByWorld(at, dir, dist)) continue;
+        best = score;
+        target = e;
+      }
+      if (!target) break;
+      this.exitBody(at, way, false);
+      turned = true;
+      seen.push(target);
+      dealt *= fins.keep;
+      this.headOf(target, head);
+      const dir = this.vF.subVectors(head, at).normalize();
+      way.copy(dir);
+      if (spec.tracer) c.fx.tracer(at, head, spec.tracer);
+      this.play('bullet_flyby', at, 0.9, 0.06, 1.3);
+      const o = this.strikeOptions(spec.type ?? 'bullet', spec.source);
+      o.force = spec.force ?? 0;
+      o.severMult = spec.severMult ?? 1;
+      o.headshotMult = spec.headshotMult ?? 2;
+      o.killStop = spec.killStop ?? 0;
+      o.pierces = spec.armorPiercing ?? false;
+      o.shieldMode = spec.shieldMode;
+      o.load = spec.load;
+      o.bossDamage = spec.bossDamage;
+      o.throughBody = true;
+      o.trick = 'headHop';
+      const struck = this.finHit.copy(head);
+      const res = this.strike(target, struck, this.vA.copy(dir).negate(), dir, this.boneIndex(target, 'head'), 'head', dealt, o);
+      if (toldKill(res)) { st.result.killed = true; st.result.kills++; }
+      at.copy(struck);
+    }
+    return turned;
   }
 
   private nearestVisible(from: THREE.Vector3, range: number, skip: EnemyInstance[], scratch: THREE.Vector3): EnemyInstance | null {

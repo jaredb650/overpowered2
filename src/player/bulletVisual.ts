@@ -83,11 +83,13 @@ function jacket(length: number, diameter: number, range: number, nose: Nose, met
 function dart(length: number, diameter: number, range: number, span: number, type: 'steel' | 'tungsten' | 'heavy' = 'steel'): Model {
   const heavy = type === 'heavy';
   return { length, range, wake: span / 0.044, spin: false, build(finish) {
-    const cap = finish === 'raufoss' ? red : heavy ? brass : type === 'tungsten' ? blued : steel;
+    const cap = finish === 'raufoss' ? red : heavy ? steel : type === 'tungsten' ? blued : steel;
+    // The Sabot's is black tungsten to its ground steel point, with the bright grooves the petals gripped it by.
+    const rod = heavy ? blued : steel;
     const dart = turned(length, diameter, [
-      [0, 0, blued], [0, 1, blued], [0.04, 1, blued], [0.05, 0.77, steel],
-      [0.25, 0.77, steel], [0.26, 1, brass], [0.29, 1, brass], [0.3, 0.79, steel],
-      [0.65, 0.79, steel], [0.66, 0.9, blued], [0.69, 0.9, blued], [0.7, 1, cap],
+      [0, 0, blued], [0, 1, blued], [0.04, 1, blued], [0.05, 0.77, rod],
+      [0.25, 0.77, rod], [0.26, 1, heavy ? steel : brass], [0.29, 1, heavy ? steel : brass], [0.3, 0.79, rod],
+      [0.65, 0.79, rod], [0.66, 0.9, blued], [0.69, 0.9, blued], [0.7, 1, cap],
       [0.74, 1, cap], [0.98, 0.12, cap], [1, 0, steel],
     ], false, heavy ? 48 : 16);
     // Swept tail vanes. The same four blades are instanced across a whole flechette fan.

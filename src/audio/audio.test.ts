@@ -333,7 +333,9 @@ describe('sample packs', () => {
   });
 
   it('never stand in the way of what must be heard', () => {
-    for (const def of packs) expect(def.critical, def.id).toBe(false);
+    // The Sabot's shot is a pack of three takes and still the player's own gun, so it is one of the things that must be heard.
+    for (const def of packs) if (def.id !== 'sabot_shot') expect(def.critical, def.id).toBe(false);
+    expect(lookup('sabot_shot')!.critical).toBe(true);
     for (const id of ['smg_fire', 'hit_marker', 'hit_marker_head', 'enemy_headshot', 'perk_slowmo', 'perk_overdrive', 'minigun_fire_loop']) {
       expect(lookup(id)!.critical, id).toBe(true);
     }

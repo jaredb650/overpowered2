@@ -11,6 +11,7 @@ import type { HeatSlugKind } from './heatSlug';
 import { frameBlast } from './frameBlast';
 import { augerTracer } from './augerTracer';
 import { wake, wakeMuzzle } from './sabot';
+import { DARTS, dart, isDartKind } from './dart';
 import { PILEDRIVER_BRAKE } from '../../weapons/piledriver';
 import { SUPERSONIC, isSupersonic, supersonic } from './supersonic';
 
@@ -112,6 +113,11 @@ const MUZZLES: Record<MuzzleKind, MuzzleFx> = {
   sabot: {
     color: hot(0xbfe0ff, 2.6), size: 0.5, petals: 2, petalLength: 2.1, life: 0.05,
     light: 0xa8d0ff, lightPower: 12, lightRadius: 15, wisp: 0.22, sparks: 14,
+  },
+  // The Sabot's own: a hard warm burst at the bore, most of the fire going out of the arrowhead's sides (`BRAKES.sabotStd`, `sabotBrake`).
+  dart: {
+    color: hot(0xffc684, 2.7), size: 0.46, petals: 2, petalLength: 1.55, life: 0.055,
+    light: 0xffc48a, lightPower: 24, lightRadius: 19, wisp: 0.14, sparks: 20,
   },
   // The enemy Sniper's: the Sabot's lance in his laser's crimson, so an incoming round reads as his.
   snipe: {
@@ -260,7 +266,8 @@ const BRAKES = {
   brake: { back: [0.018, 0.043], half: 0.022, length: 0.49, width: 0.082, life: 0.046 },
   figure8: { back: [0.018, 0.052], half: 0.025, length: 0.58, width: 0.096, life: 0.047 },
   comp: { back: [0.019], half: 0.016, length: 0.23, width: 0.05, life: 0.044 },
-  sabotBrake: { back: [0.035], half: 0.062, length: 1.14, width: 0.17, life: 0.062 },
+  sabotStd: { back: [0.034, 0.066], half: 0.032, length: 0.8, width: 0.13, life: 0.058 },
+  sabotBrake: { back: [0.034, 0.072, 0.112], half: 0.046, length: 1.42, width: 0.19, life: 0.066 },
   piledriver: { ...PILEDRIVER_BRAKE, length: 0.915, width: 0.128, life: 0.052 },
   awl50: { back: [0.028, 0.074], half: 0.046, length: 1.22, width: 0.178, life: 0.064 },
   hmg: { back: [0.023, 0.056, 0.089], half: 0.047, length: 0.84, width: 0.117, life: 0.05 },
@@ -359,6 +366,11 @@ const _d = new THREE.Vector3();
 export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, view: boolean, opts?: MuzzleOptions): void {
   if (opts?.frame) return frameBlast(core, position, dir, opts.frame);
   const f = MUZZLES[kind];
+  if (opts?.sight) {
+    // Magnified six or twelve times, the flash is a white screen over the shooter's own hit. Only its light is let through.
+    core.ctx.render.lights.flash(position, f.light, f.lightPower * 0.22, f.lightRadius, 0.05);
+    return;
+  }
   const { x, y, z } = position;
   const birth = core.playerNow;
   const r = core.ctx.render;
@@ -599,6 +611,8 @@ export const TRACERS = {
   // 12 km/s: a 240 m shot crosses in 20 ms, a frame or so, so the dart reads as instant and every segment past each wall lands together.
   piledriver: SUPERSONIC.piledriver.bolt,
   piledriverRaufoss: SUPERSONIC.piledriverRaufoss.bolt,
+  // The Sabot's three are drawn by recipes/dart.ts.
+  dart: DARTS.dart.bolt, dartFast: DARTS.dartFast.bolt, dartPyro: DARTS.dartPyro.bolt,
   sabot: { color: hot(0x9fd0ff, 3.4), width: 0.05, speed: 12000, length: 120, core: 9, minPx: 2 },
   // The Awl's and every long barrel's are drawn by recipes/supersonic.ts (a bolt and torn air); these rows are not used.
   scout: { color: hot(0xd6e1eb, 1.5), width: 0.006, speed: 900, length: 24, core: 3, minPx: 0.6 },
@@ -635,7 +649,7 @@ const SPALL_TRAIL = hot(0xff9a4a, 0.5);
 // Conventional rounds in bullet time leave a short, cold wake. Energy weapons,
 // incendiaries and the Auger's authored vortex keep their distinct effects.
 const BALLISTIC = new Set<LineTracerKind>([
-  'bullet', 'heavy', 'enemy', 'carbine', 'pistol', 'scout', 'scoutLong', 'piledriver', 'piledriverRaufoss', 'snipe', 'sabot',
+  'bullet', 'heavy', 'enemy', 'carbine', 'pistol', 'scout', 'scoutLong', 'piledriver', 'piledriverRaufoss', 'snipe', 'sabot', 'dart', 'dartFast',
   'ap', 'hp', 'plusP', 'flechette', 'needle', 'mattockBuck', 'mattockDart', 'mattockSlug',
 ]);
 const MIST = hot(0xd4dcea, 0.9);
@@ -652,6 +666,10 @@ export function tracer(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, kin
   }
   if (kind === 'auger') {
     augerTracer(core, from, to);
+    return;
+  }
+  if (isDartKind(kind)) {
+    dart(core, from, to, kind);
     return;
   }
   if (isSupersonic(kind)) {

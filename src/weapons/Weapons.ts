@@ -30,6 +30,7 @@ import { Handling, holdSpeed, inMove } from './handling';
 import { MattockFire } from './mattockFire';
 import { augerPush, augerWave } from './augerFire';
 import { AUGER, braceStep, standsStill } from './auger';
+import { WallReader, dartWake, type ReaderView } from './sabotFire';
 import { backblast, fillShot } from './shot';
 import { extraDamage, severPower } from '../progression/implants';
 import { Raufoss } from './raufoss';
@@ -243,6 +244,9 @@ export class Weapons implements WeaponSystem, Guard {
   private zoomed = false;
   private zoom = 0;
   private scopeShown = false;
+  /** The Sabot's wall reader (sabotFire.ts), and the dart its two-way trigger owes for letting go: seconds since the pull's, -1 for none. */
+  private readonly wallReader: WallReader;
+  private releaseT = -1;
 
   /** Aim down sights. Settings write the first two: right click toggles it unless `aimHold`, and the mouse share while aimed. */
   aimHold = false;
@@ -447,6 +451,7 @@ export class Weapons implements WeaponSystem, Guard {
       cooking: () => this.cooking,
     });
     this.bellows = new Bellows(ctx);
+    this.wallReader = new WallReader(ctx);
     this.harpoon = new Harpoon(ctx);
     // The Lance's trigger, its beams and its bursts are lance.ts. This is all it needs of the arsenal.
     this.lance = new Lance(ctx, {
@@ -629,6 +634,17 @@ export class Weapons implements WeaponSystem, Guard {
     return this.reloadLeft > 0 ? 1 - this.reloadLeft / this.reloadTotal : 0;
   }
 
+  /** What the wall reader says about the crosshair, while its glass is up. */
+  get reader(): ReaderView {
+    return this.wallReader.view;
+  }
+
+  /** 0 as a shot leaves, 1 when the gun can fire again: a reticle that closes as the bolt goes home. */
+  get readiness(): number {
+    const s = this.held;
+    return this.reloading || s.ammo.mag <= 0 ? 0 : clamp(1 - s.cooldown / Math.max(this.interval(s.def), 1e-3));
+  }
+
   get scoped(): boolean {
     return this.scopeShown;
   }
@@ -796,6 +812,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private resetRocketAirburst(): void {
+    this.releaseT = -1;
     this.rocketAirburstHolding = false;
     this.rocketAirburstHoldT = 0;
     this.rocketAirburstRange = TUNING.rocketAirburst.minRange;
@@ -1637,6 +1654,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (!this.kneeFlurry.active) this.readSwitch();
     if (this._allowedSlot === null && !this.kneeFlurry.active) this.updateGrenade(dt);
     this.updateZoom();
+    this.wallReader.update(this.scopeShown && this.held.def.reader === true, this.held.def, c.time.realDt);
     this.updateLaser();
     this.updateDrySwap(dt);
 
@@ -2583,6 +2601,19 @@ export class Weapons implements WeaponSystem, Guard {
       this.pressBuffer = 0;
       return;
     }
+    // The two-way trigger: let go, and the second dart leaves, whatever the wait after the first still is.
+    if (s.def.release !== undefined && this.releaseT >= 0) {
+      this.releaseT += this.ctx.time.playerDt;
+      if (!held && this.releaseT >= s.def.release) {
+        this.releaseT = -1;
+        if (this.canShoot(s)) {
+          this.pressBuffer = 0;
+          this.shootGun(s, false);
+          s.cooldown = this.interval(s.def);
+        }
+        return;
+      }
+    }
     if ((this.pressBuffer <= 0 && !both && !grapple) || s.cooldown > 0) return;
     if (!this.canShoot(s)) {
       if (both || grapple) {
@@ -2594,6 +2625,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.pressBuffer = 0;
     this.shootGun(s, this.akimboOn && this.leftNext, both, grapple);
     if (this.akimboOn) this.leftNext = !this.leftNext;
+    if (s.def.release !== undefined) this.releaseT = 0;
     s.cooldown = this.boltPending === s.def.id ? 0 : this.interval(s.def) / this.ak;
   }
 
@@ -3111,7 +3143,7 @@ export class Weapons implements WeaponSystem, Guard {
   private flashAtMuzzle(def: WeaponDef, at: THREE.Vector3, left: boolean, barrel: number, kind = def.muzzle): void {
     const { fx, render, viewmodel } = this.ctx;
     const dir = this.flashDir.set(0, 0, -1).applyQuaternion(render.camera.quaternion);
-    fx.muzzleFlash(this.flashPoint(at), dir, kind, { pattern: def.muzzlePattern, source: viewmodel, left, barrel });
+    fx.muzzleFlash(this.flashPoint(at), dir, kind, { pattern: def.muzzlePattern, source: viewmodel, left, barrel, sight: this.scopeShown && def.id === 'sabot' });
   }
 
   /** The shared frame-of-the-shot beats: flash, light, sound, recoil, shake, brass, event. */
@@ -3140,6 +3172,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (sear) this.searSound(def, sear);
     else this.layerSounds(def.sounds);
     if (def.action) this.actionSound(def, def.action);
+    if (def.lastSound && this.held.def === def && this.held.ammo.mag === 0 && !this.modifiers.bottomlessMag) c.audio.play(def.lastSound.id, def.lastSound);
     if (def.cycleFoley) {
       if (this.shouldHoldBolt(def)) {
         // Stay scoped/aimed so the shooter can follow through; rack the bolt once they unscope.
@@ -3357,13 +3390,17 @@ export class Weapons implements WeaponSystem, Guard {
           : fwd;
       c.bulletCam?.ray(dir);
       if (planned > 0) mattock!.aim(i, shot, def, gib);
-      if (def.raufoss || this.altLoaded.has(def.id)) (this.raufossRounds ??= new Raufoss(c, this.combat)).fire(eye, dir, shot);
+      if (def.raufoss || this.altLoaded.has(def.id)) {
+        const end = (this.raufossRounds ??= new Raufoss(c, this.combat)).fire(eye, dir, shot);
+        if (def.wake && (!c.coop?.world || c.coop.hosting)) dartWake(c, eye, end, def.wake, this.augerFound);
+      }
       // The smart aim's lock: the round into his head, as the Judge's fanned shot (cover in the line takes it).
       else if (lock) this.combat.fireAtHead(eye, lock, shot);
       else {
         const res = this.combat.fireRay(eye, dir, shot);
         this.emitWorldImpact(eye, dir, def, res, shot.maxDistance);
         if (planned > 0) mattock!.after(i, res, def);
+        if (def.wake && (!c.coop?.world || c.coop.hosting)) dartWake(c, eye, res.end, def.wake, this.augerFound);
         // The AUGER's crack beside its path is the host's (a guest's round is waved by the host's watcher, watch.ts).
         if (def.spall && (!c.coop?.world || c.coop.hosting)) augerWave(c, eye, res.end, this.augerFound);
       }
@@ -4694,6 +4731,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private clearScope(audible: boolean): void {
+    this.wallReader.clear();
     if (this.zoomed && audible) this.ctx.audio.play('autocannon_zoom');
     this.zoomed = false;
     this.zoom = 0;

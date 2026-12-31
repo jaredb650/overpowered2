@@ -31,7 +31,7 @@ import type { ImpactOptions, Strike } from './contactAcoustics';
 import { severSound } from './severSound';
 
 const CASINGS: Record<GameEvents['fx:casing']['kind'], string> = {
-  pistol: 'casing_drop_pistol', rifle: 'casing_drop_rifle', shotgun: 'casing_drop_shotgun', cannon: 'casing_drop_cannon',
+  pistol: 'casing_drop_pistol', rifle: 'casing_drop_rifle', shotgun: 'casing_drop_shotgun', cannon: 'casing_drop_cannon', petal: 'sabot_petal', necked: 'casing_drop_rifle',
 };
 
 /** An SMG's brass bounces 60 times a second. That much tinkle is rain, so the quiet bounces give way. */

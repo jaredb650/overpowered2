@@ -19,6 +19,7 @@ import type { RumbleSpec } from './rumble';
 import type { SearSpec } from './sprig';
 import { RELOAD, SOUND_PEAK, emptyRackCues, pumpCues } from './mattock';
 import { AUGER, type BraceSpec, type SpallSpec } from './auger';
+import type { DartWake, FinsSpec } from './sabot';
 
 /** `paint` is the Quiver's: hold to mark targets, let go to fire the salvo at them. Its numbers are `TUNING.quiver`. */
 /** Light: stopped, wears the plate a little. Medium: stopped, breaks the plate. Heavy: wears it hard, and half gets through. */
@@ -47,12 +48,14 @@ export const AMMO = {
   api: { ignite: 0.12, burn: 4 },
   // Dragon's breath: incendiary magnesium shotgun shell; nearly every pellet reaching flesh sets the man alight for `burn` s.
   dragon: { ignite: 0.9, burn: 4.5 },
+  // The Sabot's pyrophoric darts: the core burns as it scrapes, so everyone it goes through is alight.
+  pyro: { ignite: 1, burn: 6 },
 } as const;
 
 export type FireMode = 'auto' | 'semi' | 'charge' | 'spin' | 'stream' | 'melee' | 'paint';
 /** What a `select` gun's selector is on (hold R): full auto, bursts, or one round a pull. */
 export type FireSelect = 'auto' | 'burst' | 'semi';
-export type CasingKind = 'pistol' | 'rifle' | 'shotgun' | 'cannon';
+export type CasingKind = 'pistol' | 'rifle' | 'shotgun' | 'cannon' | 'necked';
 
 /** Ids come from docs/notes/audio.md. Levels are balanced there, so `volume` is only for gameplay scaling. */
 export interface SoundLayer {
@@ -334,6 +337,14 @@ export interface WeaponDef {
    * braced it fires at `interval` with its kick, shake and FOV punch scaled and no shove. Moving unbraces it at once.
    */
   brace?: BraceSpec;
+  /** The dart steers for the next man out of the back of the last (the Sabot's `sabotFins`, weapons/sabot.ts). */
+  fins?: FinsSpec;
+  /** Men beside the round's path are thrown down (the Sabot's `sabotCoil`, weapons/sabotFire.ts `dartWake`). */
+  wake?: DartWake;
+  /** A semi gun that fires again when the trigger is let go, this many seconds after the pull's round at the soonest (`sabotBinary`). */
+  release?: number;
+  /** Its scope lights the men a round would reach through cover (`sabotReader`, weapons/sabotFire.ts `WallReader`). */
+  reader?: boolean;
   /** The Mattock's slug rules (weapons/mattock.ts `SLUG`): the pressure wave, the bowling, the push back. */
   slug?: boolean;
   /**
@@ -389,6 +400,8 @@ export interface WeaponDef {
   cycleFoley?: readonly ReloadCue[];
   cycleTime?: number;
   cycleEject?: number;
+  /** Under the shot that empties the magazine, `delay` s after it: the action caught open. */
+  lastSound?: { readonly id: string; readonly delay: number };
   drawSound: string;
   /** Viewmodel recoil strength passed to viewmodel.fire. */
   recoil: number;
@@ -781,14 +794,18 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   // everyone in line.
   sabot: {
     ...BASE, id: 'sabot', name: 'SABOT', slot: 4, mode: 'semi',
-    magSize: 5, reserve: 30, maxReserve: 60, reloadTime: 1.0, drawTime: 0.28,
+    magSize: 5, reserve: 30, maxReserve: 60, reloadTime: 1.45, drawTime: 0.3,
     interval: 0.45, damage: 600, severMult: 6, force: 140, headshotMult: 2,
     penetration: 5, bodyCost: 0.12, armorPiercing: true,
-    muzzle: 'sabot', tracer: 'sabot', casing: 'cannon',
+    muzzle: 'dart', muzzlePattern: 'sabotStd', tracer: 'dart', casing: 'necked',
     sounds: [{ id: 'sabot_shot', pitchJitter: 0.02 }],
-    tacticalReload: { scale: 0.78, foley: [[0.06, 'reload_mag_out'], [0.64, 'reload_mag_in']] },
-    drawSound: 'weapon_draw_heavy', scope: true,
-    recoil: 1.1, kick: 0.034, shake: 0.034, fovPunch: 3.4, killStop: HEAVY_KILL_STOP, impactScale: 2.2,
+    // The gate, the clip out and in, the gate shut, and after a dry one the bolt let fly: the marks are the model's (sabot.ts
+    // `SABOT_EMPTY`, `SABOT_PARTIAL`), each less its sound's own lead.
+    reloadFoley: [[0.084, 'sabot_gate_open'], [0.115, 'sabot_clip_out'], [0.5, 'sabot_clip_in'], [0.671, 'sabot_gate_close'], [0.7, 'sabot_bolt_back'], [0.779, 'sabot_bolt_forward']],
+    lastSound: { id: 'sabot_bolt_lock', delay: 0.045 },
+    tacticalReload: { scale: 0.72, foley: [[0.098, 'sabot_gate_open'], [0.13, 'sabot_clip_out'], [0.638, 'sabot_clip_in'], [0.848, 'sabot_gate_close']] },
+    drawSound: 'weapon_draw_heavy', scope: true, scopeFov: 16.5,
+    recoil: 1.15, kick: 0.044, shake: 0.052, fovPunch: 4.4, killStop: HEAVY_KILL_STOP, impactScale: 2.2,
   },
   awl: {
     ...BASE, id: 'awl', name: 'AWL', slot: 4, base: 'sabot', mode: 'semi',
