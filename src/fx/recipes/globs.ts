@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import type { GlobBurst } from '../../core/contracts';
 import { clamp, lerp, randomInCone } from '../../core/math';
+import { BloodFlow } from '../../core/gore14';
 import type { FxCore } from '../core';
 import type { Landing } from '../layers/blood';
 import { Gout, LOBES, lobe, type GlobLanding, type GlobPlane } from '../layers/globs';
+import { FALL_GRAVITY, type FallTip } from '../layers/falls';
 import { STAIN_SCALE } from '../stains';
 
 /** Rays for walls a frame. Past it a gout only knows the floor. */
@@ -12,6 +14,9 @@ const WALL_RAYS = 40;
 const near = 16, far = 55;
 /** Gouts a frame, whatever asks for them. */
 const PER_FRAME = 90;
+
+/** What 100% on the slider is, of what a burst asks for. The owner found all of it too much; 200% is all of it. */
+const GLOBS_AT_FULL = 0.5;
 
 const gout = new Gout();
 const down: GlobLanding = { time: 0, radius: 0, wall: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
@@ -74,7 +79,10 @@ export function globBurst(core: FxCore, at: THREE.Vector3, dir: THREE.Vector3, o
   const away = render.camera.position.distanceTo(at);
   if (away > far) return;
   const thin = away > near ? 0.55 : 1, cheap = render.qualityLevel === 0 ? 0.6 : 1;
-  const n = Math.max(1, Math.round(o.count * thin * cheap));
+  const flow = BloodFlow.globs;
+  if (!(flow > 0)) return;
+  // A share of one is a chance of one.
+  const n = Math.floor(o.count * thin * cheap * flow * GLOBS_AT_FULL + next());
   const spread = o.spread ?? 0.5, speed = o.speed, up = o.up ?? 0.6, seconds = o.seconds ?? 0.05, wide = o.width ?? 0.03;
   for (let i = 0; i < n && sent < PER_FRAME; i++) {
     const q = next();
@@ -82,7 +90,7 @@ export function globBurst(core: FxCore, at: THREE.Vector3, dir: THREE.Vector3, o
     // The biggest go slowest and land nearest; what flies far is small.
     const big = 1 - q * q;
     const v = speed * lerp(1.2, o.slow ?? 0.4, big) * lerp(0.75, 1.15, next());
-    gout.radius = o.size * lerp(0.55, 1.35, big) * lerp(0.85, 1.15, next()) * (thin < 1 ? 1.3 : 1);
+    gout.radius = o.size * lerp(0.55, 1.35, big) * lerp(0.85, 1.15, next()) * (thin < 1 ? 1.3 : 1) * lerp(0.78, 1, Math.min(1, flow));
     gout.at.copy(at).addScaledVector(way, 0.02);
     gout.at.x += (next() - 0.5) * 2 * wide; gout.at.y += (next() - 0.5) * 2 * wide; gout.at.z += (next() - 0.5) * 2 * wide;
     gout.front.copy(way).multiplyScalar(v);
@@ -114,7 +122,8 @@ export function globBurst(core: FxCore, at: THREE.Vector3, dir: THREE.Vector3, o
 export function globTo(core: FxCore, from: THREE.Vector3, point: THREE.Vector3, normal: THREE.Vector3, size: number): boolean {
   turn(core);
   const next = core.globRandom.next, { render } = core.ctx;
-  if (sent >= PER_FRAME || core.globs.ring.highCount > core.globs.ring.cap * 0.8) return false;
+  const flow = BloodFlow.globs;
+  if (!(flow > 0) || sent >= PER_FRAME || core.globs.ring.highCount > core.globs.ring.cap * 0.8) return false;
   if (render.camera.position.distanceTo(from) > far) return false;
   way.subVectors(point, from);
   const d = way.length();
@@ -122,7 +131,7 @@ export function globTo(core: FxCore, from: THREE.Vector3, point: THREE.Vector3, 
   const t = d / lerp(6.5, 11, next()) + 0.03;
   gout.gravity = 13;
   gout.at.copy(from);
-  gout.radius = clamp(size / STAIN_SCALE * 0.8, 0.011, 0.042);
+  gout.radius = clamp(size / STAIN_SCALE * 0.8, 0.011, 0.042) * lerp(0.6, 1, Math.min(1, flow * 0.5));
   gout.front.copy(way).divideScalar(t);
   gout.front.y += 0.5 * gout.gravity * t;
   gout.back.copy(gout.front).multiplyScalar(lerp(0.72, 0.9, next()));
@@ -174,5 +183,34 @@ export function globSeam(core: FxCore, segments: readonly number[], normal: THRE
     // Out of the edge, off either half.
     rim.normalize().addScaledVector(normal, (next() - 0.5) * 0.9).normalize();
     globBurst(core, point, rim, SEAM);
+  }
+}
+
+/**
+ * Moves the wound end of a stream and lets fall what left it since the last call. Fills in where that lands, and throws the
+ * small drops it knocks up there. `width` 0 stops it: what has left goes on falling.
+ */
+export function bloodFall(core: FxCore, tip: FallTip, at: THREE.Vector3, v: THREE.Vector3, across: THREE.Vector3, width: number, thick: number, tone: number): void {
+  const now = core.bloodNow, next = core.globRandom.next;
+  let floor = core.floorAt(at.x, at.y, at.z);
+  for (let i = 0; i < 2; i++) {
+    const h = Math.max(at.y - floor, 0);
+    tip.time = (v.y + Math.sqrt(v.y * v.y + 2 * FALL_GRAVITY * h)) / FALL_GRAVITY;
+    tip.land.set(at.x + v.x * tip.time, floor, at.z + v.z * tip.time);
+    if (i || tip.time > 1.6) break;
+    // Over a step it lands on the lower floor.
+    const there = core.floorAt(tip.land.x, at.y, tip.land.z);
+    if (there >= floor - 0.02) break;
+    floor = there;
+  }
+  tip.lands = tip.time < 1.6;
+  core.falls.add(tip, at, v, across, width, thick, floor, tone, now);
+  if (!tip.lands || width < 0.004 || now < tip.splashAt) return;
+  tip.splashAt = now + lerp(0.03, 0.075, next()) * (width > 0.02 ? 0.7 : 1);
+  const b = core.blood.begin(now, floor, null, 0.12), hard = Math.min(1, tip.time / 0.45);
+  for (let i = 0; i < (width > 0.02 ? 3 : 2); i++) {
+    const a = next() * Math.PI * 2, out = lerp(0.25, 1.25, next()) * hard, up = lerp(0.6, 1.9, next()) * hard;
+    b.add(tip.land.x + across.x * width * (next() - 0.5), floor + 0.012, tip.land.z + across.z * width * (next() - 0.5), Math.cos(a) * out, up, Math.sin(a) * out,
+      lerp(0.0018, 0.0048, next() ** 2), 0.03, 1, tip.time, 0.6, next());
   }
 }

@@ -861,7 +861,7 @@ export class Gore implements GoreSystem {
     this.ropes = new RopeField(ctx, this.blood, this.chunks.organPieces);
     if (Gore4.viscera) this.tracks.onPlant = (x, y, z) => this.ropes.press(x, y, z);
     this.ropes.ensure();
-    this.spills = new Spills(ctx);
+    this.spills = new Spills(ctx, (at, r) => this.blood.addWetSpot(at.x, at.y, at.z, r));
     this.surfaceBlood = new SurfaceBloodField(ctx, this.blood, this.spurts, null, this.pours);
     this.pours.onWetSpot = (x, y, z, r) => this.blood.addWetSpot(x, y, z, r);
     this.pours.strings.release = (at, velocity) => this.blood.shed(at, velocity, 1.08);

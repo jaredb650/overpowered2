@@ -15,7 +15,8 @@ import type { Rag } from '../gore/rag';
 import type { OrganPress, PressedPiece } from '../gore/organSqueeze';
 import { Gore14 } from '../core/gore14';
 import { FxCore } from './core';
-import { globBurst, globDrop, globSeam, globTo } from './recipes/globs';
+import type { FallTip } from './layers/falls';
+import { bloodFall, globBurst, globDrop, globSeam, globTo } from './recipes/globs';
 import { ContactFlecks } from './recipes/contactFlecks';
 import { EmitterPool } from './emitters';
 import { hot, hotInto, type Rgb } from './layers/shared';
@@ -398,6 +399,10 @@ class Fx implements FxSystem {
 
   globBurst(position: THREE.Vector3, dir: THREE.Vector3, burst: GlobBurst): void {
     if (Gore14.globs) globBurst(this.core, position, dir, burst);
+  }
+
+  bloodFall(tip: FallTip, at: THREE.Vector3, v: THREE.Vector3, across: THREE.Vector3, width: number, thick: number, tone = 0.2): void {
+    bloodFall(this.core, tip, at, v, across, width, thick, tone);
   }
 
   globTo(from: THREE.Vector3, point: THREE.Vector3, normal: THREE.Vector3, size: number): boolean {

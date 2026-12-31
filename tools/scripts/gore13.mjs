@@ -56,15 +56,15 @@ Object.assign(CASES, {
 /** yaw and pitch round the bone, metres off, and how far up the bone to look. */
 export const VIEWS = {
   front: [0, 0.05, 0.95], left: [1.0, 0.1, 0.95], right: [-1.0, 0.1, 0.95], graze: [1.42, 0.0, 0.9], above: [0.25, 0.75, 0.9], back: [Math.PI, 0.05, 0.95],
-  close: [0.25, 0.08, 0.5], limb: [0.55, 0.1, 0.62], limb2: [-0.6, 0.2, 0.62], under: [0.3, -0.5, 0.7], top: [0, 1.2, 3], w3: [0.5, 0.12, 3.2], w5: [0.7, 0.2, 5], ws: [1.45, 0.1, 3.6], s3: [1.25, 0.12, 3.4], m1: [0.35, 0.1, 1], m3: [0.35, 0.1, 3], m6: [0.35, 0.1, 6], m10: [0.35, 0.1, 10],
+  close: [0.25, 0.08, 0.5], limb: [0.55, 0.1, 0.62], limb2: [-0.6, 0.2, 0.62], under: [0.3, -0.5, 0.7], top: [0, 1.2, 3], lie: [1.1, 0.55, 1.5], w3: [0.5, 0.12, 3.2], w5: [0.7, 0.2, 5], ws: [1.45, 0.1, 3.6], s3: [1.25, 0.12, 3.4], m1: [0.35, 0.1, 1], m3: [0.35, 0.1, 3], m6: [0.35, 0.1, 6], m10: [0.35, 0.1, 10],
 };
 
 export async function before(page) {
-  await page.addInitScript(quality => {
+  await page.addInitScript(([quality, bloodGlobs, bloodStreams]) => {
     let seed = 19;
     Math.random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296;
-    localStorage.setItem('op2.settings.v1', JSON.stringify({ quality, autoQuality: false }));
-  }, Number(process.env.DETAIL ?? 3));
+    localStorage.setItem('op2.settings.v1', JSON.stringify({ quality, autoQuality: false, bloodGlobs, bloodStreams }));
+  }, [Number(process.env.DETAIL ?? 3), Number(process.env.GLOBS ?? 1), Number(process.env.STREAMS ?? 1)]);
 }
 
 export default async function run(page, h) {

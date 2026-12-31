@@ -7,6 +7,7 @@ import { BLOOD_PUFF_SCALE } from '../fx/recipes/blood';
 import { DevFlags } from '../core/devflags';
 import { GoreTuning } from '../gore';
 import { CavitationTuning } from '../gore/cavitation';
+import { BloodFlow } from '../core/gore14';
 import { BloodTuning } from '../gore/blood';
 import { ChunkTuning } from '../gore/chunks';
 import { FireTuning } from '../gore/fire';
@@ -76,6 +77,9 @@ export interface Settings {
   bloodPuffBlowout: number;
   /** Full-body gib cloud multiplier: index into BLOOD_PUFF_SCALES. */
   bloodPuffGib: number;
+  /** Heavy globs of blood out of big wounds, and streams pouring out of them: 0 none, 1 as tuned, 2 twice that. */
+  bloodGlobs: number;
+  bloodStreams: number;
   /** Holding jump hops on every landing. */
   holdToHop: boolean;
   /** Aim down sights while the button is held. Off, a click toggles it, which is kinder to a trackpad. */
@@ -128,7 +132,7 @@ export const DEFAULTS: Readonly<Settings> = {
   sensitivity: 1, fov: 90, movementMotion: 1, invertY: false, master: 0.8, sfx: 1, music: 0.7, quality: 2, gore: 1, mess: MESS_DEFAULT,
   bloodPuffScale: BLOOD_PUFF_DEFAULT, bloodPuffBullet: BLOOD_PUFF_DEFAULT, bloodPuffShotgun: BLOOD_PUFF_DEFAULT,
   bloodPuffHeadshot: BLOOD_PUFF_DEFAULT, bloodPuffHeadburst: BLOOD_PUFF_DEFAULT, bloodPuffLimb: BLOOD_PUFF_DEFAULT,
-  bloodPuffBlowout: BLOOD_PUFF_DEFAULT, bloodPuffGib: BLOOD_PUFF_DEFAULT,
+  bloodPuffBlowout: BLOOD_PUFF_DEFAULT, bloodPuffGib: BLOOD_PUFF_DEFAULT, bloodGlobs: 1, bloodStreams: 1,
   holdToHop: false, aimHold: false, aimSensitivity: TUNING.ads.sensitivity, hitText: 0, chatter: CHATTER_BUBBLES, voices: 1,
   suppression: true, reduceFlashes: false, hud: true, hudCrosshair: true, hudVitals: true, hudWeapons: true, hudMinimap: true, hudScore: true, hudFeeds: true, hudMarkers: true,
   vehicleVision: true, bodies: PHYSICAL_BODY_DEFAULT, cavitation: 10,
@@ -145,6 +149,8 @@ export const AIM_SENSITIVITY_RANGE = [0.3, 1.5] as const;
 export const CAVITATION_RANGE = [1, 10] as const;
 /** The Cavitation slider is hidden and the strength locked at 10x for everyone (owner, 2026-12-03). Set false to bring the slider back (and unhide its row in settingsScreen.ts). */
 export const CAVITATION_LOCKED = true;
+
+export const BLOOD_FLOW_RANGE = [0, 2] as const;
 
 const clampPuffIdx = (v: number): number => clamp(Math.round(v), 0, BLOOD_PUFF_SCALES.length - 1);
 
@@ -168,6 +174,8 @@ function sanitize(s: Settings): void {
   s.bloodPuffLimb = clampPuffIdx(s.bloodPuffLimb);
   s.bloodPuffBlowout = clampPuffIdx(s.bloodPuffBlowout);
   s.bloodPuffGib = clampPuffIdx(s.bloodPuffGib);
+  s.bloodGlobs = clamp(s.bloodGlobs, ...BLOOD_FLOW_RANGE);
+  s.bloodStreams = clamp(s.bloodStreams, ...BLOOD_FLOW_RANGE);
   s.hitText = clamp(Math.round(s.hitText), 0, HIT_TEXT_LEVELS.length - 1);
   s.chatter = clamp(Math.round(s.chatter), 0, CHATTER_LEVELS.length - 1);
   s.voices = clamp(s.voices);
@@ -369,6 +377,8 @@ export function applySettings(ctx: Ctx, s: Settings): void {
   BLOOD_PUFF_SCALE.limb = puffScaleFor(s.bloodPuffLimb);
   BLOOD_PUFF_SCALE.blowout = puffScaleFor(s.bloodPuffBlowout);
   BLOOD_PUFF_SCALE.gib = puffScaleFor(s.bloodPuffGib);
+  BloodFlow.globs = s.bloodGlobs;
+  BloodFlow.streams = s.bloodStreams;
   HitText.level = s.hitText;
   SuppressionSetting.enabled = s.suppression;
   if (!s.suppression) ctx.render?.post?.setSuppression?.(0);

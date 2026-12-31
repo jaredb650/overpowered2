@@ -17,7 +17,7 @@ import { Gore4 } from '../core/gore4';
 import { Gore6 } from '../core/gore6';
 import { WetContacts } from './wetContact';
 import { DevFlags } from '../core/devflags';
-import { Gore14 } from '../core/gore14';
+import { BloodFlow, Gore14 } from '../core/gore14';
 import { clamp, lerp, TAU, randomInCone, SeededRandom } from '../core/math';
 import type { BigKind, SplatHow } from '../render/decalSheet';
 import { isSmallArm, shredOf } from './wounds';
@@ -300,7 +300,7 @@ export class BloodField {
 
   /** True when globs are there to be seen flying to a stain, which then waits for them (gore 14). */
   private get seen(): boolean {
-    return Gore14.carried && !!this.ctx.fx.globBurst;
+    return Gore14.carried && BloodFlow.globs > 0 && !!this.ctx.fx.globBurst;
   }
 
   /** A single flying drop that stains what it lands on. Oldest-out when the ring is full. */

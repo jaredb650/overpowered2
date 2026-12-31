@@ -29,6 +29,7 @@ import { ViewFlashes } from './recipes/viewFlashes';
 import { StainQueue } from './stains';
 import { Splashback } from './splashback';
 import { LiquidSheets } from './liquid';
+import { FallLayer } from './layers/falls';
 import { GlobLayer } from './layers/globs';
 import { DevFlags } from '../core/devflags';
 import { Gore4 } from '../core/gore4';
@@ -135,6 +136,7 @@ export class FxCore {
   readonly liquid?: LiquidSheets;
   /** Heavy globs with a shape of their own (gore 14), and their own dice. */
   readonly globs: GlobLayer;
+  readonly falls: FallLayer;
   readonly globRandom = new SeededRandom();
 
   /** Colours the layers use on every shock or ring, kept here so recipes do not build one. */
@@ -188,6 +190,7 @@ export class FxCore {
     this.paper = new PaperLayer(scene, u, ctx.render.materials);
     this.blood = new BloodLayer(scene, { ...u, uTime: u.uTimeBlood }, materials);
     this.globs = new GlobLayer(scene, { ...u, uTime: u.uTimeBlood }, materials);
+    this.falls = new FallLayer(scene, { ...u, uTime: u.uTimeBlood }, materials);
     this.splashback = new Splashback(ctx.render, this.blood);
     this.streaks = new StreakLayer(scene, u);
     this.smoke = new SmokeLayer(scene, u, atlas);
@@ -332,6 +335,7 @@ export class FxCore {
     this.paper.ring.warm();
     this.blood.ring.warm();
     this.globs.ring.warm();
+    this.falls.ring.warm();
     this.streaks.ring.warm();
     this.smoke.ring.warm();
     this.heavySmoke.ring.warm();
@@ -394,6 +398,7 @@ export class FxCore {
     this.liquid?.sync(this.bloodNow);
     this.blood.sync(this.bloodNow);
     this.globs.ring.sync(this.bloodNow);
+    this.falls.ring.sync(this.bloodNow);
     this.streaks.sync(now);
     this.smoke.sync(now);
     this.heavySmoke.sync(now);
@@ -476,6 +481,7 @@ export class FxCore {
     let killed = 0;
     killed += this.blood.ring.killTag(tag);
     killed += this.globs.ring.killTag(tag);
+    killed += this.falls.ring.killTag(tag);
     killed += this.smoke.ring.killTag(tag);
     killed += this.puffs.ring.killTag(tag);
     killed += this.streaks.ring.killTag(tag);
@@ -495,6 +501,7 @@ export class FxCore {
   private setImpactTag(tag: number): void {
     this.blood.ring.setAllocTag(tag);
     this.globs.ring.setAllocTag(tag);
+    this.falls.ring.setAllocTag(tag);
     this.stains.capturing = tag !== 0;
     this.smoke.ring.setAllocTag(tag);
     this.puffs.ring.setAllocTag(tag);
@@ -526,6 +533,7 @@ export class FxCore {
     this.paper.ring.clear();
     this.blood.ring.clear();
     this.globs.ring.clear();
+    this.falls.ring.clear();
     this.globRandom.seed(0x6c0b);
     this.crowns.seed(0);
     this.stains.clear();

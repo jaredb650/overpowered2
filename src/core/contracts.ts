@@ -12,6 +12,7 @@ import type { GameTime } from './time';
 import type { GoreRegion, RigDef } from '../characters/rig';
 import type { CavityHold } from '../gore/cavitation';
 import type { SeizeOptions } from '../gore/seize';
+import type { FallTip } from '../fx/layers/falls';
 
 // ---------------------------------------------------------------------------------------------
 // Shared vocabulary
@@ -1487,6 +1488,8 @@ export interface FxSystem extends GameSystem {
   bloodSpray?(position: THREE.Vector3, dir: THREE.Vector3, weight: number, radial?: boolean, random?: () => number): void;
   /** Heavy liquid globs out of a wound, real shapes that break up in the air and slap where they land (gore 14). */
   globBurst?(position: THREE.Vector3, dir: THREE.Vector3, burst: GlobBurst): void;
+  /** Moves the wound end of a pouring stream (`FallTip`, kept by the caller) and lets fall what left it since. Width 0 stops it. */
+  bloodFall?(tip: FallTip, at: THREE.Vector3, v: THREE.Vector3, across: THREE.Vector3, width: number, thick: number, tone?: number): void;
   /** The glob that flies to a stain already found and lays it on landing. False: nothing flew, lay the stain yourself. */
   globTo?(from: THREE.Vector3, point: THREE.Vector3, normal: THREE.Vector3, size: number): boolean;
   /** Draws a drop whose flight and stain are the caller's. */

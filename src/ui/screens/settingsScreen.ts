@@ -10,7 +10,7 @@ import { KEY_GROUPS } from '../data';
 import { Label, Meter, div, h, span } from '../dom';
 import type { Hud } from '../Hud';
 import {
-  AIM_SENSITIVITY_RANGE, CAVITATION_RANGE, BLOOD_PUFF_LABELS, CHATTER_LEVELS, DEFAULTS, FOV_RANGE, GORE_LEVELS, MESS_NAMES, QUALITY_LEVELS, SENSITIVITY_CURVE, SENSITIVITY_RANGE, applyQuality, applySettings,
+  AIM_SENSITIVITY_RANGE, BLOOD_FLOW_RANGE, CAVITATION_RANGE, BLOOD_PUFF_LABELS, CHATTER_LEVELS, DEFAULTS, FOV_RANGE, GORE_LEVELS, MESS_NAMES, QUALITY_LEVELS, SENSITIVITY_CURVE, SENSITIVITY_RANGE, applyQuality, applySettings,
   saveSettings, sliderToValue, valueToSlider,
   type Settings,
 } from '../settings';
@@ -288,6 +288,8 @@ export class SettingsScreen implements Screen {
     const puffLimb = new Stepper('Limb bursts', BLOOD_PUFF_LABELS, () => s.bloodPuffLimb, v => { s.bloodPuffLimb = v; }, tick);
     const puffBlowout = new Stepper('Torso blowouts', BLOOD_PUFF_LABELS, () => s.bloodPuffBlowout, v => { s.bloodPuffBlowout = v; }, tick);
     const puffGib = new Stepper('Full-body gibs', BLOOD_PUFF_LABELS, () => s.bloodPuffGib, v => { s.bloodPuffGib = v; }, tick);
+    const globs = new Slider('Blood globs', ...BLOOD_FLOW_RANGE, 0.1, () => s.bloodGlobs, v => { s.bloodGlobs = Math.round(v * 10) / 10; }, v => `${pct(v)}%`, tick);
+    const streams = new Slider('Blood streams', ...BLOOD_FLOW_RANGE, 0.1, () => s.bloodStreams, v => { s.bloodStreams = Math.round(v * 10) / 10; }, v => `${pct(v)}%`, tick);
     const suppression = new Stepper('Suppression effects', ['Off', 'On'], () => (s.suppression ? 1 : 0), v => { s.suppression = v === 1; }, tick);
     const reduceFlashes = new Stepper('Reduce screen flashes', ['Off', 'On'], () => (s.reduceFlashes ? 1 : 0), v => { s.reduceFlashes = v === 1; }, tick);
     const hitText = new Stepper('Hit text', HIT_TEXT_LEVELS, () => s.hitText, v => { s.hitText = v; }, tick);
@@ -307,7 +309,7 @@ export class SettingsScreen implements Screen {
     this.cheatRow = new CheatRow(text => this.note.set(text), id => this.ctx.audio.play?.(id));
     const general = [sensitivity, fov, motion, bulletCam, invert, hop, aimMode, aimSens, master, sfx, music, voices, quality, bodies, suppression, reduceFlashes, hitText, chatter];
     // Cavitation slider hidden, locked at 10x (owner, 2026-12-03); re-add `cavitation` here and in the panel to bring it back.
-    const goreRows = [gore, mess, puffAll, puffBullet, puffShotgun, puffHeadshot, puffHeadburst, puffLimb, puffBlowout, puffGib];
+    const goreRows = [gore, mess, globs, streams, puffAll, puffBullet, puffShotgun, puffHeadshot, puffHeadburst, puffLimb, puffBlowout, puffGib];
     const hudRows = [hudAll, hudCrosshair, hudVitals, hudWeapons, hudMinimap, hudScore, hudFeeds, hudMarkers, vehicleVision];
     this.refreshers = [...general, ...goreRows, ...hudRows, reports, ...performanceRows].map(r => () => r.refresh());
     const keys = this.keyRows();
@@ -329,6 +331,7 @@ export class SettingsScreen implements Screen {
       {
         el: div('gd-panel', div('set-list',
           span('gd-h', 'Gore & mess'), gore.el, mess.el, goreWarning,
+          span('gd-h', 'Blood out of big wounds'), globs.el, streams.el,
           span('gd-h', 'Blood puff sizes'), puffAll.el, puffBullet.el, puffShotgun.el, puffHeadshot.el, puffHeadburst.el, puffLimb.el, puffBlowout.el, puffGib.el,
         )),
         rows: goreRows,

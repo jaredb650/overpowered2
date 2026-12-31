@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Ctx, GlobBurst } from '../core/contracts';
 import { Gout, lobe, type GlobLanding } from '../fx/layers/globs';
+import type { FallTip } from '../fx/layers/falls';
+import { BloodFlow } from '../core/gore14';
 import { Spills, SpillTuning } from './spill';
 
 const landing = (): GlobLanding => ({ time: 0, radius: 0, wall: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 });
@@ -96,5 +98,61 @@ describe('an opened body', () => {
     expect(w.spills.live).toBe(0);
     for (let i = 0; i < 60; i++) w.spills.open(w.bone, w.root, new THREE.Vector3(i, 1.3, 0), out, 0.09, 1, 4);
     expect(w.spills.live).toBe(SpillTuning.max);
+  });
+});
+
+describe('the streams of a big hole', () => {
+  function pouring() {
+    const w = world(), widths: number[] = [], tips = new Set<FallTip>(), pools: number[] = [], marks: number[] = [];
+    const ctx = (w.spills as unknown as { ctx: Ctx }).ctx as unknown as Record<string, unknown>;
+    (ctx.fx as Record<string, unknown>).bloodFall = (tip: FallTip, at: THREE.Vector3, v: THREE.Vector3, _a: THREE.Vector3, width: number) => {
+      tips.add(tip); widths.push(width);
+      tip.width = width; tip.born = 1; tip.time = 0.45; tip.lands = true;
+      tip.land.set(at.x + v.x * 0.45, 0, at.z + v.z * 0.45);
+    };
+    Object.assign(ctx.render as object, { decals: {
+      placePool: () => 7, updatePool: (_h: number, d: number) => { pools.push(d); return true; }, splat: (_p: unknown, _n: unknown, size: number) => { marks.push(size); },
+    } });
+    ctx.physics = { raycastInto: () => true };
+    return { ...w, widths, tips, pools, marks };
+  }
+  const open = (w: ReturnType<typeof pouring>, r: number) => w.spills.open(w.bone, w.root, new THREE.Vector3(0, 1.3, 0.1), new THREE.Vector3(0, 0, 1), r, 1, 3);
+
+  it('are a sheet and ropes beside it for a chest, one for a small stump, and feed a pool that only grows', () => {
+    const chest = pouring(), stump = pouring();
+    open(chest, 0.09); open(stump, 0.03);
+    chest.run(3); stump.run(3);
+    expect(chest.tips.size).toBe(4);
+    expect(stump.tips.size).toBe(1);
+    expect(Math.max(...chest.widths)).toBeGreaterThan(Math.max(...stump.widths) * 2);
+    expect(chest.pools.length).toBeGreaterThan(10);
+    for (let i = 1; i < chest.pools.length; i++) expect(chest.pools[i]).toBeGreaterThanOrEqual(chest.pools[i - 1]!);
+    expect(chest.pools.at(-1)!).toBeLessThanOrEqual(SpillTuning.poolMost);
+    expect(chest.marks.length).toBeGreaterThan(3);
+    expect(chest.marks.length).toBeLessThanOrEqual(SpillTuning.marks);
+  });
+
+  it('run over both sides of a man on his back, and stop when they are turned off or a small hole faces the sky', () => {
+    const w = pouring();
+    BloodFlow.streams = 0;
+    try {
+      open(w, 0.09);
+      w.run(1);
+      expect(w.widths.length).toBe(0);
+    } finally {
+      BloodFlow.streams = 1;
+    }
+    // On his back at once: what faced forward faces up.
+    const lying = pouring(), small = pouring();
+    for (const [x, r] of [[lying, 0.09], [small, 0.03]] as const) {
+      open(x, r);
+      x.root.rotation.x = -Math.PI / 2;
+      x.root.position.y = 0.2;
+      x.run(1);
+    }
+    const sides = [...lying.tips].map(tip => Math.sign(tip.land.x));
+    expect(sides).toContain(1);
+    expect(sides).toContain(-1);
+    expect(small.widths.length).toBe(0);
   });
 });

@@ -179,6 +179,13 @@ const FRAG_LIGHT = /* glsl */ `
   float s1 = pow(max(dot(normal, half1), 0.0), 90.0), s2 = pow(max(dot(normal, half2), 0.0), 46.0);
   float scene = clamp(dot(reflectedLight.directSpecular, vec3(0.2126, 0.7152, 0.0722)), 0.0, 0.7);
   float rim = pow(1.0 - facing, 4.0);
+  if (vGlob.y > 1.5) {
+    // Something hanging straight down shines in lines along it, off to a side of its middle.
+    vec2 flat_ = normalize(normal.xz + vec2(1e-4)), to = normalize(eye.xz + vec2(1e-4));
+    vec2 one = normalize(to + vec2(0.62, 0.45)), two = normalize(to + vec2(-0.95, 0.3));
+    s1 = max(s1, pow(max(dot(flat_, one), 0.0), 95.0) * (0.12 + 0.46 * smoothstep(-0.15, 0.3, normal.y)));
+    s2 = max(s2, 0.5 * pow(max(dot(flat_, two), 0.0), 60.0));
+  }
   gShine = min(vec3(1.0, 0.80, 0.80) * ((s1 * 0.70 + s2 * 0.20) * gLit + scene * 0.5 + rim * 0.07 * gLit), vec3(0.62, 0.47, 0.48));
   reflectedLight.directSpecular = vec3(0.0);
   reflectedLight.indirectSpecular = vec3(0.0);
@@ -202,6 +209,34 @@ const FRAG_END = /* glsl */ `
 gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(0.34, 0.055, 0.055)) + gShine;
 #include <tonemapping_fragment>
 `;
+
+/** Thick wet blood on a shape the vertex code makes. `vert` sets `gP`, `gOff`, `gDead`, `objectNormal`, `vGlob` and `vGlobAt`. */
+export function liquid(name: string, uniforms: FxUniforms, pars: string, vert: string): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ name, roughness: 0.18, metalness: 0 });
+  const own = {
+    uLift: { value: 3.0 },
+    uVenous: { value: new THREE.Vector3(BLOOD.venous.r, BLOOD.venous.g, BLOOD.venous.b) },
+    uArterial: { value: new THREE.Vector3(BLOOD.arterial.r, BLOOD.arterial.g, BLOOD.arterial.b) },
+  };
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, uniforms, own);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${pars}`)
+      .replace('#include <beginnormal_vertex>', vert)
+      .replace('#include <begin_vertex>', 'vec3 transformed = gP + gOff;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nif (gDead) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <map_pars_fragment>', `#include <map_pars_fragment>\n${FRAG_PARS}`)
+      .replace('#include <map_fragment>', 'diffuseColor = vec4(1.0);')
+      .replace('#include <normal_fragment_maps>', FRAG_NORMAL)
+      .replace('#include <lights_fragment_end>', FRAG_LIGHT)
+      .replace('#include <tonemapping_fragment>', FRAG_END)
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 2.0;');
+  };
+  // Two shapes share this function, so its text cannot tell their programs apart.
+  material.customProgramCacheKey = () => name;
+  return material;
+}
 
 function tube(): THREE.BufferGeometry {
   const position: number[] = [], index: number[] = [];
@@ -275,27 +310,7 @@ export class GlobLayer {
 
   constructor(scene: THREE.Scene, uniforms: FxUniforms, materials: MaterialLibrary, cap = 224) {
     this.ring = new InstanceRing(tube(), cap, ATTRS, true);
-    const material = new THREE.MeshStandardMaterial({ name: 'fx.globs', roughness: 0.18, metalness: 0 });
-    const own = {
-      uLift: { value: 3.0 },
-      uVenous: { value: new THREE.Vector3(BLOOD.venous.r, BLOOD.venous.g, BLOOD.venous.b) },
-      uArterial: { value: new THREE.Vector3(BLOOD.arterial.r, BLOOD.arterial.g, BLOOD.arterial.b) },
-    };
-    material.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, uniforms, own);
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
-        .replace('#include <beginnormal_vertex>', VERT)
-        .replace('#include <begin_vertex>', 'vec3 transformed = gP + gOff;')
-        .replace('#include <project_vertex>', '#include <project_vertex>\nif (gDead) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <map_pars_fragment>', `#include <map_pars_fragment>\n${FRAG_PARS}`)
-        .replace('#include <map_fragment>', 'diffuseColor = vec4(1.0);')
-        .replace('#include <normal_fragment_maps>', FRAG_NORMAL)
-        .replace('#include <lights_fragment_end>', FRAG_LIGHT)
-        .replace('#include <tonemapping_fragment>', FRAG_END)
-        .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 2.0;');
-    };
+    const material = liquid('fx.globs', uniforms, VERT_PARS, VERT);
     const mesh = new THREE.Mesh(this.ring.geometry, materials.patch(material) ?? material);
     mesh.frustumCulled = false;
     mesh.visible = false;
