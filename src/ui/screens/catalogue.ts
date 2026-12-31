@@ -540,7 +540,7 @@ const SPECIAL_EFFECT: Readonly<Record<string, string>> = {
   satchelMine: 'Lies where it lands and goes off under the first man who steps on it. Takes the legs.',
   satchelClaymore: 'Stands facing the way you threw it and fires a fan of steel balls at anyone in front. Right click fires it too.',
   satchelShaped: 'Sticks anywhere with a trip beam, then sends a jet of copper down it. Kills a line of men or a tank. Little blast.',
-  satchelIed: 'Hold fire to plant it, two at most. Right click pulls out the phone\'s antenna, right click again rings it. Massive blast.',
+  satchelIed: 'Hold fire to plant it, two at most. Right click pulls out the phone\'s antenna, right click again rings it. Be a street away: it kills out to 26 m.',
   satchelTankMine: 'Men walk over it. Vehicles and heavy machines do not: one kills a tank. Clamps on if thrown at a hull.',
   rocketThermo: 'Replaces standard rockets with fuel-air warheads that send out a fast 13 m shockwave.',
   rocketTandem: 'Replaces standard rockets with tandem warheads that strip shields/armour and destroy tanks in one direct hit.',

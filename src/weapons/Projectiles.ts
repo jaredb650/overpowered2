@@ -2472,6 +2472,12 @@ export class Projectiles {
       const p = this.live[i]!;
       if (p.tag !== tag || p.cosmetic === local || !p.vehicleSticky) continue;
       p.live = false;
+      if (special(p.charge)) {
+        // What it throws and burns is drawn by every screen for itself, as when it goes off on the ground (`land`).
+        p.cosmetic = true;
+        this.combat.watching++;
+        try { fireCharge(this.ctx, this.combat, p); } finally { this.combat.watching--; }
+      }
       this.retire(i);
       return;
     }

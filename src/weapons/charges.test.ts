@@ -12,6 +12,7 @@ import { claimClass } from '../net/authority';
 import { CHARGES, CHARGE_KINDS } from './chargeData';
 import { claymoreFired } from './charges';
 import { MODS, MOD_ORDER, moddedDef } from './mods';
+import { TUNING } from './data';
 import { makeRange, type Dummy, type Range } from './testkit';
 import { chargeGeometry, CHARGE_WORLD, strokes } from './viewmodels/models/charges';
 import { REMOTE_MODS } from './watch';
@@ -316,7 +317,7 @@ describe('the satchel\'s charges', () => {
     r.run(1);
     hulls.length = 0;
     expect(blasts).toHaveLength(0);
-    const near = r.enemies.add(3, -7, 5000), far = r.enemies.add(0, -40, 100);
+    const near = r.enemies.add(3, -7, 5000), far = r.enemies.add(0, -95, 100);
     r.tap('aim');
     r.run(0.7);
     expect(r.weapons.iedPhone).toBe(2);
@@ -330,7 +331,9 @@ describe('the satchel\'s charges', () => {
     expect(blasts).toHaveLength(0);
     r.run(CHARGES.ied.call - CHARGES.ied.rings);
     expect(new Set(blasts.map(b => b.source))).toEqual(new Set(['satchel_ied']));
-    expect(Math.max(...blasts.map(b => b.radius))).toBe(CHARGES.ied.radius);
+    // It kills as far as the shop says it does, and no man on foot carries anything that comes near it.
+    expect(blasts.map(b => Math.round(b.radius))).toEqual([CHARGES.ied.radius]);
+    expect(CHARGES.ied.radius).toBeGreaterThan(TUNING.rocketSiege.radius);
     expect([near.alive, far.alive]).toEqual([false, true]);
     expect(splashDamage(VEHICLES.tank, Infinity, 'siege', 'satchel_ied')).toBeGreaterThanOrEqual(VEHICLES.tank.health);
     // Shut again, with nothing to ring.

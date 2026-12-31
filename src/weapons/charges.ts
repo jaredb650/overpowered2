@@ -17,9 +17,9 @@ import * as THREE from 'three';
 import { HumanoidBone as B } from '../characters/rig';
 import { CG, type Ctx } from '../core/contracts';
 import type { EnemyInstance, ExplosionSpec, MissileTarget, ShotSpec, StruckList } from '../core/gameplay';
+import { megaBlast } from '../fx/recipes/megaBlast';
 import type { Combat } from './Combat';
 import { CHARGES } from './chargeData';
-import { jumboBlast } from './quiverEndings';
 import { closestSegmentPoints } from './geometry';
 import { HOLD_BONE, HOLD_CARRIER, HOLD_ENEMY } from './hold';
 import type { Projectile } from './Projectiles';
@@ -222,10 +222,6 @@ function drivenOver(ctx: Ctx, p: Projectile): boolean {
 
 const BLAST: ExplosionSpec = { radius: 0, damage: 0, kind: 'grenade', source: 'satchel_mine', team: 'player' };
 const UNDER: ExplosionSpec = { radius: 0, damage: 0, kind: 'barrel', source: 'satchel_tankmine', team: 'player', sparesWorld: true };
-/** The middle of the IED: certain death, with no look, push or hole in the map of its own. */
-const CORE: ExplosionSpec = {
-  radius: CHARGES.ied.kill, damage: CHARGES.ied.blast, kind: 'siege', source: 'satchel_ied', team: 'player', instakill: true, selfDamage: 0, playerPush: 0, worldObject: true, sparesWorld: true,
-};
 const BALL: ShotSpec = {
   damage: 0, source: 'satchel_claymore', team: 'player', maxDistance: CHARGES.claymore.reach, force: 15, severMult: 2.6, type: 'pellet',
   pierce: CHARGES.claymore.pierce, impactScale: 1.1, falloff: { from: CHARGES.claymore.from, to: CHARGES.claymore.reach, floor: CHARGES.claymore.floor },
@@ -252,7 +248,7 @@ export function fireCharge(ctx: Ctx, combat: Combat, p: Projectile, whole = fals
     case 'claymore': return claymoreOff(ctx, combat, p, whole);
     case 'shaped': return jetOff(ctx, combat, p);
     case 'tankmine': return tankmineOff(ctx, combat, p);
-    case 'ied': return iedOff(ctx, combat, p);
+    case 'ied': return iedOff(ctx, p);
   }
 }
 
@@ -487,18 +483,11 @@ function tankmineOff(ctx: Ctx, combat: Combat, p: Projectile): void {
   ctx.audio.play('tank_cannon', { position: at, volume: 0.8, pitch: 0.7 });
 }
 
-/** Artillery shells in a heap: everything near is gone, and the street with it. */
-function iedOff(ctx: Ctx, combat: Combat, p: Projectile): void {
-  const I = CHARGES.ied;
-  const at = _from.copy(p.position).addScaledVector(axisOf(p, _a), 0.25);
-  if (!p.cosmetic) {
-    // Nobody near it is thrown and gets up again, as the edge of a blast lets a man (enemies/blast.ts): that is for the ring outside.
-    CORE.team = p.team;
-    combat.explode(at, CORE);
-  }
-  combat.explode(at, blastOf(p, 'satchel_ied'));
-  // The wall of dust and the dome, by every screen's own copy.
-  jumboBlast(ctx, at, I.dome);
-  ctx.fx.ring(at, UP, 0xffb060, I.radius * 1.6, 'pressure');
-  ctx.audio.play('explosion_distant', { position: at, volume: 1, pitch: 0.7 });
+/**
+ * Artillery shells in a heap: the biggest thing a man on foot can set off. It is the blast of the Distraint Frame's
+ * Guided Heavy Missile (fx/recipes/megaBlast.ts): the rolling fireball, the burning wreckage, a wall of air that knocks down the street,
+ * and the boom that arrives after the light. It kills, throws and breaks by itself, and a friend's copy only draws.
+ */
+function iedOff(ctx: Ctx, p: Projectile): void {
+  megaBlast(ctx, _from.copy(p.position).addScaledVector(axisOf(p, _a), 0.25), CHARGES.ied.size, { source: 'satchel_ied', wave: 'satchel_ied_wave', heavy: true, cosmetic: p.cosmetic, mirrored: true });
 }

@@ -52,10 +52,9 @@ export const CHARGES = {
   },
   /** Never thrown: held down onto a spot in `reach`, `plant` seconds of it. Two lie about at most, and one is worth `unit` satchels. */
   ied: {
-    radius: 16, blast: 1400, most: 2, unit: 4,
+    /** `size` of the Guided Heavy Missile's blast (fx/recipes/megaBlast.ts): death to 26 m times this, thrown down to 70 times it. */
+    size: 1, radius: 26, blast: 1400, most: 2, unit: 4,
     plant: 1.5, reach: 2.7, slow: 0.35,
-    /** Everyone and everything within `kill` metres in sight of it is dead (a boss is only hurt). The dome is drawn `dome` metres out. */
-    kill: 10, dome: 26,
     /** Seconds the phone takes to come up open, its antenna to be pulled out, and the call: three keys, then it rings `rings` in. */
     open: 0.4, antenna: 0.6, call: 1.75, keys: [0.08, 0.24, 0.4], rings: 0.7,
   },

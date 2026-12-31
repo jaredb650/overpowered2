@@ -570,7 +570,8 @@ const CASES = [
       ok(n(w.log.fx, 'explosion') >= 1 && n(w.log.fx, 'explosion') === n(s.log.fx, 'explosion'), `it went off on both (${n(s.log.fx, 'explosion')} and ${n(w.log.fx, 'explosion')})`, w.log.fx);
       for (const [k, v] of Object.entries(least)) ok(n(w.log.fx, k) >= v && n(s.log.fx, k) >= v, `${k} is drawn on both (${n(s.log.fx, k)} and ${n(w.log.fx, k)})`, w.log.fx);
     } })),
-  { id: 'satchel-ied', weapon: 'satchel', mods: ['satchelIed'], fire: { hold: 1800 }, then: [{ at: 2600, action: 'aim' }, { at: 3500, action: 'aim' }], settle: 3500, shotAt: 1700, expect(s, w, ok) {
+  // `flat`: a mega-blast's booms and rubble are all round whoever hears them, quieter the farther off (fx/recipes/megaBlast.ts).
+  { id: 'satchel-ied', flat: /^(explosion_|vehicle_explode|concrete_crumble)/, weapon: 'satchel', mods: ['satchelIed'], fire: { hold: 1800 }, then: [{ at: 2600, action: 'aim' }, { at: 3500, action: 'aim' }], settle: 3500, shotAt: 1700, expect(s, w, ok) {
     ok(s.sent.round >= 1 && w.drawn.round === s.sent.round, `the IED arrived (${s.sent.round} sent, ${w.drawn.round} drawn)`, { sent: s.sent, drawn: w.drawn });
     ok(n(w.log.sounds, 'phone_ring') === 1 && n(s.log.sounds, 'phone_ring') === 1, 'it rings on both screens', w.log.sounds);
     ok(n(w.log.fx, 'explosion') >= 1, 'it went off on the watcher', w.log.fx);
@@ -1419,7 +1420,7 @@ export default async function (host, { sleep, outDir }) {
           // What holds for every weapon: nothing of a friend's gun plays in the watcher's own head, the watcher sent nothing
           // of its own, and nothing drawn hurt or lit anything on the watcher's copy of the enemies.
           // (Not a weapon's: the team's slow-mo coming and going, which Gun Kata starts, and the watcher's own perk running out.)
-          const flat = w.log.flat.filter(id => !/^(ui_|music|hit_|kill_|headshot|loop:amb|amb_|step|foot|land|wind|heartbeat|loop:wind|loop:music|time_warp_|perk_)/.test(id));
+          const flat = w.log.flat.filter(id => !/^(ui_|music|hit_|kill_|headshot|loop:amb|amb_|step|foot|land|wind|heartbeat|loop:wind|loop:music|time_warp_|perk_)/.test(id) && !c.flat?.test(id));
           ok(flat.length === 0, 'no sound of the friend\'s weapon is unplaced', flat);
           ok(sum(w.sent) - w.sent.bytes - w.sent.held === 0, 'the watcher sent nothing of its own', w.sent);
           result.watchers[name] = { drawn: w.drawn, watched: w.watched, fx: w.log.fx, decals: w.log.decals, sounds: w.log.sounds, soundDelays: w.log.soundDelays, flashes: w.log.flashes, loops: w.log.loops, lights: w.log.lights };

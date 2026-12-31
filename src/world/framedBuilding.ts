@@ -78,7 +78,7 @@ const POWER: Partial<Record<DamageClass, number>> = {
 };
 /** A burst this many metres across is a bomb, whatever dropped it: it goes through a roof and the floor under it. */
 const BOMB = 17, BOMB_POWER = 400;
-/** The Frame's Guided Heavy Missile kills out to 26 m; the building feels an 18 m bomb, as it does from the AC-130's, or two would take a fifth of it. */
+/** The Frame's Guided Heavy Missile, and the satchel's IED, kill out to 26 m and more; the building feels an 18 m bomb, as it does from the AC-130's, or two would take a fifth of it. */
 const MISSILE_MOST = 18;
 /** Grenade-sized rounds of the Frame and the howitzer, by the same rule as grenades: twin launcher, bomblets, and white phosphorus, which burns. */
 const FRAME_SMALL = /^(frame_(twin_(he|napalm)|(mortar_)?cluster|mortar_wp)|howitzer_cluster)$/;
@@ -231,7 +231,7 @@ export class FramedBuilding {
   // ---- hits ----------------------------------------------------------------------------------------------------
 
   blast(at: THREE.Vector3, radius: number, source: string): void {
-    if (source === 'wireBomb') radius = Math.min(radius, MISSILE_MOST);
+    if (source === 'wireBomb' || source === 'satchel_ied') radius = Math.min(radius, MISSILE_MOST);
     const power = blastPower(source, radius);
     if (power > 0 && !this.host.glassLink?.guest) this.strike(at, radius * BLAST_REACH, power, AT_ONCE, planted(source));
   }

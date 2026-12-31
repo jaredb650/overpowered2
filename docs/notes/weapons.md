@@ -625,15 +625,18 @@ and the IED hurts a building (`SATCHELS` in `world/framedBuilding.ts`, `destruct
 **The IED** (`Weapons.updateIed`, `updatePhone`). It cannot be thrown: hold fire 1.5 s on the floor or a wall within 2.7 m (looking at the sky, it goes at
 the feet), and letting go early keeps it in the hand. Two at most lie about, and one is counted as four satchels (`ammoUnit`): 2 and 1 spare, 4 at most. Once one is
 down the flip phone opens in the left hand; right click pulls its antenna out with the right, right click again dials, the thing rings on the
-ground (`phone_ring`, on every screen: the `ring` word, `net/world/remoteFire.ts`) and both go at 1.75 s. Certain death within 10 m, 1,400 to 16 m,
-a boss takes what `bossHit` allows, vehicles within 10 m are gone. 3.6 % of the Office. `iedPhone` is 0 shut, 1 open, 2 antenna out, 3 rung, and the clip
+ground (`phone_ring`, on every screen: the `ring` word, `net/world/remoteFire.ts`) and both go at 1.75 s. The blast is the Distraint Frame's Guided Heavy
+Missile at full size (`megaBlast` with `heavy`; owner, 2026-12-31: "a way bigger explosion than that"; it was a siege rocket's before): death to 26 m
+unless something solid stands between (a boss takes what `bossHit` allows), a wall of air that throws and hurts men to 70 m, a fireball 27 m in radius and some 60 m high.
+The man who rang it takes up to 80 inside those 26 m. Walls are broken inside 26 m only; past that the wind takes glass and props (`MegaBlastOptions.wave`). 6.4 % of the Office,
+where it counts as an 18 m bomb like the missile. Watch it from 50 m or more: nearer, the fire fills the screen for some seconds. `iedPhone` is 0 shut, 1 open, 2 antenna out, 3 rung, and the clip
 in `models/satchel.ts` (`ied`) is a function of it.
 
 **One model, twice.** `viewmodels/models/charges.ts` builds each charge once: for the hand and the shop, and as one mesh with its colours on its vertices for
 the thing lying in the world (`chargeGeometry`, drawn about twice life size as the satchel always was). The plain satchel is there too.
 
 Tests: `src/weapons/charges.test.ts`. Pictures: `tools/scripts/satchel-shots.mjs` (hand, phone, studio), `satchel-ground.mjs` (all of them on the floor).
-Clips with sound, and the numbers: `satchel-charges.mjs`. Co-op: the `satchel-*` rows of `coop-fx-matrix.mjs` (`coop-all.mjs --only fx-satchel`).
+Clips with sound, and the numbers: `satchel-charges.mjs` (the IED from 70 m: `SATCHEL_AT=0,0 SATCHEL_FAR=70` on `/?map=badlands&dev=1`). Co-op: the `satchel-*` rows of `coop-fx-matrix.mjs` (`coop-all.mjs --only fx-satchel`).
 
 **A planted charge goes with what it is on** (`src/weapons/hold.ts`, used by `Projectiles.stickCharge`; the MGL's sticky bombs
 get the same). Each charge has a `Hold`:

@@ -9,6 +9,12 @@ const scene = process.env.SATCHEL_SCENE ?? 'mine';
 const MOD = process.env.SATCHEL_MOD ?? { mine: 'satchelMine', claymore: 'satchelClaymore', trip: 'satchelClaymore', shaped: 'satchelShaped', hull: 'satchelShaped', tank: 'satchelTankMine', ied: 'satchelIed' }[scene];
 
 export default async function setup(page, h) {
+  // The range starts by itself; any other map waits at the menu.
+  if (process.env.SATCHEL_AT) {
+    await page.waitForFunction(() => !!window.__lab && !!window.__op2?.game, null, { timeout: 60000 });
+    await page.evaluate(() => { if (window.__op2.game.state !== 'playing') window.__op2.game.setState('playing'); });
+    await h.sleep(1500);
+  }
   for (let i = 0; i < 100 && !(await page.evaluate(() => !!window.__lab && window.__op2?.game?.state === 'playing')); i++) await h.sleep(100);
   await page.evaluate(mod => {
     const { ctx } = window.__op2;
@@ -83,7 +89,12 @@ export default async function setup(page, h) {
       await look(7, 7, 0, 0.8, -6);
     }
   }
-  if (scene === 'ied') {
+  if (scene === 'ied' && process.env.SATCHEL_AT) {
+    // On another map: where the player starts there, or at x,z.
+    const [x, z] = process.env.SATCHEL_AT.split(',').map(Number);
+    await look(x, z + 2, x, 0, z);
+    await page.evaluate(([x, z]) => { for (let i = 0; i < 10; i++) window.__sat.man(x + ((i * 37) % 11) - 5, z - 4 - ((i * 23) % 9)); }, [x, z]);
+  } else if (scene === 'ied') {
     await look(0, 3, 0, 0, 0.9);
     await page.evaluate(() => { for (let i = 0; i < 10; i++) window.__sat.man(((i * 37) % 11) - 5, -4 - ((i * 23) % 9)); });
   }
@@ -101,7 +112,7 @@ export default async function setup(page, h) {
     }
     return page.evaluate(() => {
       const { ctx } = window.__op2, s = window.__sat;
-      return { cost: { ...s.cost, frames: s.cost.frames.join(' ') }, blasts: s.blasts, before: s.before, beam: ctx.combat.projectiles.active.filter(p => p.charge === 'shaped').map(p => [p.tripLen, p.tripArmed, ...p.velocity.toArray(), ...p.tripEnd.toArray().map(n => +n.toFixed(1))]), kills: s.kills, alive: s.men.map(e => e.alive), health: s.men.map(e => [+e.health.toFixed(0), e.armor, e.mode, e.dying ? 1 : 0, e.downed ? 1 : 0, e.outOfIt ? 1 : 0]), men: s.men.map(e => e.position.toArray().map(n => +n.toFixed(1))), tankAt: ctx.enemies.vehicles.live.map(v => v.position.toArray().map(n => +n.toFixed(1))), vehicles: ctx.enemies.vehicles.live.map(v => [v.def.kind, v.alive, +v.health.toFixed(0)]), left: ctx.combat.projectiles.active.filter(p => p.charge).map(p => [p.charge, p.resting, p.inward, ...p.position.toArray().map(n => +n.toFixed(2))]), mode: ctx.weapons.ammoMode, ammo: { ...ctx.weapons.ammo('satchel') } };
+      return { from: s.from, cost: { ...s.cost, frames: s.cost.frames.join(' ') }, blasts: s.blasts, before: s.before, beam: ctx.combat.projectiles.active.filter(p => p.charge === 'shaped').map(p => [p.tripLen, p.tripArmed, ...p.velocity.toArray(), ...p.tripEnd.toArray().map(n => +n.toFixed(1))]), kills: s.kills, alive: s.men.map(e => e.alive), health: s.men.map(e => [+e.health.toFixed(0), e.armor, e.mode, e.dying ? 1 : 0, e.downed ? 1 : 0, e.outOfIt ? 1 : 0]), men: s.men.map(e => e.position.toArray().map(n => +n.toFixed(1))), tankAt: ctx.enemies.vehicles.live.map(v => v.position.toArray().map(n => +n.toFixed(1))), vehicles: ctx.enemies.vehicles.live.map(v => [v.def.kind, v.alive, +v.health.toFixed(0)]), left: ctx.combat.projectiles.active.filter(p => p.charge).map(p => [p.charge, p.resting, p.inward, ...p.position.toArray().map(n => +n.toFixed(2))]), mode: ctx.weapons.ammoMode, ammo: { ...ctx.weapons.ammo('satchel') } };
     });
   }
 }
@@ -118,7 +129,20 @@ export async function during(page, h) {
     const press = async (a, ms) => { await page.evaluate(v => window.__op2.ctx.input.simulate(v, true), a); await h.sleep(ms); await page.evaluate(v => window.__op2.ctx.input.simulate(v, false), a); };
     await press('fire', 1750);
     // Back off to where it can be watched from.
-    await page.evaluate(() => window.__sat.look(0, 24, 0, 1.4, 0));
+    await page.evaluate(far => {
+      // As far off as the map has open ground, up to `far` (the range has 24 m, which is inside the fireball): SATCHEL_FAR, on a bigger map.
+      const { ctx } = window.__op2, p = ctx.combat.projectiles.active.find(q => q.charge === 'ied').position, o = p.clone(), d = p.clone();
+      let best = { d: 0, x: p.x, z: p.z + 20, y: p.y };
+      for (let a = 0; a < 64; a++) {
+        d.set(Math.cos(a / 64 * Math.PI * 2), 0, Math.sin(a / 64 * Math.PI * 2));
+        const free = Math.min(ctx.physics.raycast(o.copy(p).setY(p.y + 1.6), d, 400, 0xffffffff)?.distance ?? 400, ctx.physics.raycast(o.copy(p).setY(p.y + 5), d, 400, 0xffffffff)?.distance ?? 400);
+        const r = Math.min(far, free - 2), g = ctx.physics.raycast(o.copy(p).addScaledVector(d, r).setY(p.y + 4), d.clone().set(0, -1, 0), 12, 0xffffffff);
+        if (g && r > best.d) best = { d: r, x: p.x + d.x * r, z: p.z + d.z * r, y: g.point.y };
+      }
+      window.__sat.look(best.x, best.z, p.x, 5, p.z);
+      window.__sat.from = best.d;
+      ctx.player.teleport(ctx.player.position.clone().setY(best.y));
+    }, Number(process.env.SATCHEL_FAR ?? 24));
     await h.sleep(900);
     await press('aim', 60);
     await h.sleep(1000);

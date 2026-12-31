@@ -987,7 +987,7 @@ The furniture among these has `PartSpec.blast`, what a blast's damage counts for
 magazine and still goes to one rocket. A unit of steel falls in one piece however thin it is (`fractureGrid` 1 x 1 in `frame.ts`).
 
 **What a blast is worth** (`POWER` in `framedBuilding.ts`, scaled by its radius over 8 m, falling off with distance): rockets 100, light explosives (barrels, enemy rockets,
-mortars, gas lines, generators) 55, satchel and C4 170, armour rounds 160, siege weapons 250, Quiver warheads 60, the nuke everything. (Satchel here is the demolition charge: a plain one is 45, the anti-tank mine 30, the IED 150, the other mines 0. `docs/notes/weapons.md`, "The satchel's charges".) A burst wider than 17 m
+mortars, gas lines, generators) 55, satchel and C4 170, armour rounds 160, siege weapons 250, Quiver warheads 60, the nuke everything. (Satchel here is the demolition charge: a plain one is 45, the anti-tank mine 30, the IED an 18 m bomb like the missile, the other mines 0. `docs/notes/weapons.md`, "The satchel's charges".) A burst wider than 17 m
 is a bomb and counts at least 400 before scaling (the airstrike's last one, the AC-130's 105 mm). **A satchel or C4 also breaks whatever it is stuck to
 outright** (`planted`), whatever that is worth: it is the tool for bringing the building down, and one on each support is the way to do it. Its damage
 to people is the weapon's own and has nothing to do with this table. **Grenades and the grenade
