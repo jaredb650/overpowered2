@@ -38,7 +38,8 @@ a frame to 1,000 to 1,700 draws and 15 to 25 ms as the dead pile up.
 reading small depth pictures back every few frames. A readback waits for all the graphics process has queued, fence or no fence. On the Linux machine
 that was 0.5 to 1 ms; on the owner's Mac his first fight had about 120 frames of 50 ms or more a minute (peaks of 200 to 300 ms), at 960x540 as at 1920, where the older builds
 mostly had 0 to 12. With the graphics process held up on purpose one read stopped the page for 77 ms here. Both checks are gone, and `drawList.test.ts` fails if
-`src/render` asks again. Leaving out hidden bodies is worth having (453 draws for 610 to 640 on a floor of 80 dead), but must be worked out on the processor.
+`src/render` asks again. A queue that made new shaders in the background went too (after fe18eb389): "is it ready?" is the same kind of question, and three.js had to
+put it once for every new wound's material (up to 40 in thirty rounds of a shotgun, for 6 to 9 without). Leaving out hidden bodies is worth having (453 draws for 610 to 640 on a floor of 80 dead), but must be worked out on the processor.
 
 - **Loose pieces** (`placedPieces`, `drawList.ts`) are tested one by one; they were drawn even behind the player. A mesh that opts in must keep each
   instance inside its geometry's ball.
@@ -47,8 +48,6 @@ mostly had 0 to 12. With the graphics process held up on purpose one read stoppe
 - **`shareAcrossMeshes(material)`**: one material on plain, instanced and skinned meshes made three.js look its program up again some forty times a
   frame. Each kind now has a view of the material (its prototype is the material, so every property is live). Use it on a built-in material that is
   on several kinds of mesh, never on one whose `onBeforeCompile` keeps the shader to write to later.
-- **No shader is waited for in play** (`shaderQueue.ts`). A thing whose program is not linked is left out for the few frames that takes in the background. It
-  was a freeze of 40 to 180 ms the first time an eye or a bandage was drawn. Warm what matters at load all the same.
 - **Lamps shot out** (`LightVolume.hire`): three workers keep the world's solid cells from load, so a relight sends only the lamps (20 to 90 ms before).
 
 Measuring: `gpu-waits.mjs` (how long the page waits on the graphics process in a fight; `WAITS_BUSY=4000` holds that process up after hits, as a Mac's new

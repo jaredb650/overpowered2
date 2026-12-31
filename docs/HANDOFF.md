@@ -6,7 +6,10 @@ Update this file when the state below changes.
 ## Live vs local
 
 - **Butter (branch `butter`): LIVE as 34fce9d24 (2026-12-31), and it made the owner's Mac freeze whenever he shot someone** (reading depth back from the graphics card). The
-  fix takes that out and is committed on `butter`, NOT pushed; most of the saving on bodies behind walls went with it (`docs/notes/render.md`, "What is not drawn"). What it was: draws only what can be seen, no shader or light freezes in play, chests that open
+  first fix (fe18eb389, live) took that out: 138 freezes a minute became 21, where the older builds had 0 to 5. The rest was break-up kits prepared between waves for all
+  49 loaded soldier types (2.9 s of work, about 30 freezes, the worst 250 ms) and a background shader queue. Both are out on `butter`, NOT pushed. `docs/notes/render.md`,
+  "What is not drawn". **Still open:** a round that hits costs a frame of 10 to 25 ms on the Linux machine in every build since gore 13, most of it `fitFlesh`
+  (`tools/scripts/hit-cost.mjs`, `COST_PROFILE=1`). What it was: fewer draws of loose pieces, no freeze when a lamp is shot out, chests that open
   only where the damage is, skulls that break where the round went in, room shadows in the Office. `docs/notes/render.md`, "What is not drawn"; `docs/notes/gore.md`,
   "Torso breaks". Not measured on the owner's Mac, co-op not run. **Found and left for the owner:** the special behaviours of seven Sump enemies
   (`src/campaign/sump/enemies/`: spitter, bloater, butcher, hound, howler, lurker, haywire clone) are written and tested but nothing loads them. About 130 old gore

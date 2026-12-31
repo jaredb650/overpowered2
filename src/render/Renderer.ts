@@ -29,7 +29,6 @@ import { Fog, type FogSettings } from './post/Fog';
 import { Combine } from './post/Combine';
 import { Ssr } from './post/Ssr';
 import { LightVolume } from './lightvolume/LightVolume';
-import { ShaderQueue } from './shaderQueue';
 import { anyPiece, FlatPass, isPlacedPieces, materialFor } from './drawList';
 import { FullscreenPass } from './fullscreen';
 import { DynamicResolution } from './DynamicResolution';
@@ -228,7 +227,6 @@ export class Renderer implements RenderSystem {
   private readonly drawn: THREE.Object3D[] = [];
   private readonly shadowed: THREE.Object3D[] = [];
   private readonly flat = new FlatPass();
-  readonly shaders: ShaderQueue;
   private readonly cachedWorldTrans: THREE.Object3D[] = [];
   private readonly cachedViewTrans: THREE.Object3D[] = [];
   private transCapture: THREE.Object3D[] | null = null;
@@ -307,7 +305,6 @@ export class Renderer implements RenderSystem {
     this.ssr.configure(this.quality.ssrSteps);
     this.fogPass.configure(this.quality.fogSteps, this.pool.fogPosition, this.pool.fogColor, this.pool.opActiveLights);
 
-    this.shaders = new ShaderQueue(this.renderer);
     this.shadows = new MoonShadows(this.engine);
     this.shadows.setSizes(this.quality.shadowStatic, this.quality.shadowDynamic);
 
@@ -624,7 +621,7 @@ export class Renderer implements RenderSystem {
           const o = item.object;
           if (o.userData.shadowOnly === true || emptyDraw(o)) continue;
           item.material = materialFor(item.material, o, item.geometry);
-          if (this.shaders.has(item.material, o, scene, camera)) list.opaque[n++] = item;
+          list.opaque[n++] = item;
         }
         list.opaque.length = n;
         break;
@@ -649,7 +646,7 @@ export class Renderer implements RenderSystem {
           const o = item.object;
           if (o === mesh || emptyDraw(o)) continue;
           item.material = materialFor(item.material, o, item.geometry);
-          if (this.shaders.has(item.material, o, scene, camera)) list.transparent[n++] = item;
+          list.transparent[n++] = item;
         }
         list.transparent.length = n;
         break;
@@ -1510,8 +1507,6 @@ export class Renderer implements RenderSystem {
     renderer.info.reset();
     if (camera.parent === null) camera.updateMatrixWorld();
     if (viewCamera.parent === null) viewCamera.updateMatrixWorld();
-    this.shaders.on = this.ctx?.game?.state === 'playing';
-    this.shaders.start(this.sceneTarget);
     this.propBatcher.beginFrame();
     this.updateSceneMatrices(scene, this.visibleWorldLights, this.visibleDynamicShadowCasters);
     // What must sit exactly on something that moved this frame (a charge on a body or a vehicle) is put there now.

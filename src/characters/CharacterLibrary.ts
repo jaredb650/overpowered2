@@ -842,10 +842,6 @@ export class CharacterLibraryImpl implements CharacterLibrary {
     return CAST.map(a => a.id);
   }
 
-  loaded(): string[] {
-    return [...this.entries.keys()];
-  }
-
   has(archetype: string): boolean {
     return this.entries.has(archetype);
   }
