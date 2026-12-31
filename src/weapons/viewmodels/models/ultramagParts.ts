@@ -47,6 +47,9 @@ export const HYPER_RMR_Y = 0.0728;
 export const HYPER_RMR_Z = 0.021;
 /** How far behind the jaw's nose the suppressor's mount point sits: its collar's back face then stands a millimetre off the nose. */
 export const HYPER_CAN_GAP = 0.0045;
+/** The heat shutters in the block's flanks (parts `flapR`, `flapL`): the hinge's height, and the opening front to back. */
+export const FLAP_Y = 0.0404;
+export const FLAP_Z: readonly [number, number] = [-0.1600, -0.1190];
 /** Slide underside and top, and its half width. */
 export const SY0 = 0.024;
 export const SY1 = 0.066;
@@ -113,10 +116,14 @@ export const CAN_TITANIUM: Finish = { color: 0x4c535e, rough: 0.29, metal: 0.92,
 export const RACE_SLIDE: Finish = { color: 0x5d636c, rough: 0.27, metal: 0.94, wear: 0, kind: Kind.satin };
 export const RACE_GOLD: Finish = { color: 0xb08a3c, rough: 0.22, metal: 0.97, wear: 0, kind: Kind.brushed };
 /**
- * Hyper Mag Rebarrel: brushed stainless for the slabs, a bright silver against the stock slide's gunmetal, and a dark gunmetal for what
- * stands on it or shows through it (sights, the barrel), a shade paler for the plates inlaid in it.
+ * Hyper Mag Rebarrel: brushed dark steel for the slabs (`satin`: on faces this big the kit's other metals read as cracked plaster), and a
+ * near-black gunmetal for what stands on it or shows through it (sights, the barrel), a shade paler for the plates inlaid in it.
  */
-export const HYPER_STEEL: Finish = { color: 0x969da6, rough: 0.33, metal: 1, wear: 0, kind: Kind.satin };
+export const HYPER_STEEL: Finish = { color: 0x5b6169, rough: 0.30, metal: 0.97, wear: 0, kind: Kind.satin };
+/** Every chamfer of it, a shade brighter than the faces: brighter still and it reads as a drawn outline. */
+export const HYPER_EDGE: Finish = { color: 0x868c94, rough: 0.24, metal: 1, wear: 0, kind: Kind.satin };
+/** The black core the plates are bolted to. */
+export const HYPER_CORE: Finish = { color: 0x1b1e23, rough: 0.5, metal: 0.7, wear: 0, kind: Kind.satin };
 export const HYPER_DARK: Finish = { color: 0x22262c, rough: 0.42, metal: 0.82, wear: 0 };
 /** The inlaid plates: the same gunmetal a shade paler, so a plate reads as a plate and not as a hole. */
 export const HYPER_PLATE: Finish = { color: 0x39404a, rough: 0.36, metal: 0.88, wear: 0, kind: Kind.satin };

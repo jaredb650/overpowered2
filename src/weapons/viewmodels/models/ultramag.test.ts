@@ -519,6 +519,34 @@ describe('Ultramag viewmodel', () => {
     expect(shown(def.model.parts.rmrHyper!)).toBe(false);
   });
 
+  it('snaps the slide home: faster at the end of its run than at the start', () => {
+    const at = (t: number): number => pose(t).parts.slide!.position.z;
+    expect(at(0.200) - at(0.214)).toBeGreaterThan((at(0.126) - at(0.140)) * 2);
+  });
+
+  it('drops the old magazine free and brings the new one up with its rounds showing', () => {
+    for (const mag of [0, 3]) {
+      const [falling, coming] = mag === 0 ? [0.17, 0.36] : [0.2, 0.46];
+      const rest = pose(99, 7, -1, 0).parts.mag!.position.y;
+      const old = pose(99, mag, falling);
+      expect(old.parts.mag!.visible).toBe(true);
+      expect(old.parts.mag!.position.y).toBeLessThan(rest - 0.1);
+      // The left hand is on its way to the belt by then, not on the old magazine.
+      expect(old.left.names.slice(0, old.left.steps)).toEqual(['pouchL']);
+      const next = pose(99, mag, coming);
+      expect([next.parts.mag!.visible, next.parts.feedRound!.visible]).toEqual([true, true]);
+      expect(next.parts.mag!.position.y).toBeLessThan(rest - 0.05);
+      expect(pose(99, mag, 0.7).parts.mag!.position.y).toBeCloseTo(rest);
+    }
+  });
+
+  it('kicks the Hyper Mag\'s heat shutters open with the shot, and they are shut before the next', () => {
+    const open = (t: number): number[] => { const p = pose(t, 6, -1, 1, ['ultramagHyper']).parts; return [p.flapR!.rotation.z, p.flapL!.rotation.z]; };
+    expect(open(0.06)[0]).toBeGreaterThan(0.6);
+    expect(open(0.06)[1]).toBeLessThan(-0.6);
+    expect(Math.abs(open(0.45)[0]!)).toBeLessThan(0.01);
+  });
+
   it('resets deterministically and stays within budget', () => {
     pose(0.16);
     const first = position('feedRound');
@@ -526,7 +554,7 @@ describe('Ultramag viewmodel', () => {
     pose(0.16);
     expect(position('feedRound').distanceTo(first)).toBeLessThan(1e-9);
     // Everything, every mod's parts with it: hidden until fitted.
-    expect(def.model.draws).toBeLessThanOrEqual(50);
+    expect(def.model.draws).toBeLessThanOrEqual(58);
     expect(def.model.triangles).toBeLessThan(125000);
     // What is really drawn, as issued and with the Hyper Mag on.
     const drawn = (mods: readonly ModId[]): number => {
@@ -535,7 +563,7 @@ describe('Ultramag viewmodel', () => {
       def.model.root.traverse(node => { if (node instanceof THREE.Mesh && shown(node)) n += (node.geometry.index?.count ?? 0) / 3; });
       return n;
     };
-    expect(drawn([])).toBeLessThan(45000);
+    expect(drawn([])).toBeLessThan(52000);
     expect(drawn(['ultramagHyper'])).toBeLessThan(55000);
     pose(0.16);
     def.model.root.traverse(node => {

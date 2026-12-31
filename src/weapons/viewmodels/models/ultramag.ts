@@ -56,7 +56,7 @@ function buildUltramag(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['
   // Shaded as issued, then each mod on top of what it is fitted to, so a part that is not on the gun never darkens the bare one.
   const GUN = ['weight', 'slideStop', 'hammer', 'trigger', 'triggerStd', 'slide', 'mag', 'stack', 'feedRound'];
   const STOCK = [...GUN, 'slideStd', 'barrelStd'];
-  const TAIL = [...GUN, 'hyperShroud', 'slideHyper'];
+  const TAIL = [...GUN, 'hyperShroud', 'slideHyper', 'flapR', 'flapL'];
   bakeModAo(m.tree, [
     { on: STOCK, shade: [['', ...STOCK], ['light'], ['lam'], ['magExt'], ['magwell'], ['rmr'], ['can'], ['comp', 'compStd']] },
     { on: STOCK.filter(n => n !== 'triggerStd'), shade: [['triggerRace']] },
@@ -64,13 +64,15 @@ function buildUltramag(kit: Kit): { model: Model; dotLook: NonNullable<ViewDef['
     { on: [], shade: [['shield'], ['compHyper']] },
   ], 0.0026, 0.9);
   // The Twin Tail's bright flats take a deeper shade, or its back plate flares white behind the sights.
-  bakeModAo(m.tree, [{ on: TAIL, shade: [['hyperShroud', 'slideHyper'], ['rmrHyper'], ['canHyper']] }], 0.0034, 1.25);
+  bakeModAo(m.tree, [{ on: TAIL, shade: [['hyperShroud', 'slideHyper', 'flapR', 'flapL'], ['rmrHyper'], ['canHyper']] }], 0.0034, 1.25);
   const model = new Model(m, kit.mats, {
     ao: false,
     glows: {
       sight: [0xff6a1a, 7], rear: [0xffe2c4, 2], accent: [0xff2a1c, 1.6],
       // Dim as built, which is how the shop's studio and a dropped gun show it: the clip flares it with the shot.
-      hyper: [0xff5814, 1.2], hyperRear: [0xff6a1a, 4], laser: [0xff3020, 7], dot: OPTIC_GLOWS.dot, torch: TORCH,
+      hyper: [0xff5814, 1.2], hyperRear: [0xff6a1a, 4],
+      // The Hyper Mag's heat wells: black until it fires.
+      vent: [0xff7a18, 0.004], laser: [0xff3020, 7], dot: OPTIC_GLOWS.dot, torch: TORCH,
     },
   });
   model.socket('muzzle', k([0, BORE, MUZZLE - 0.004]));
@@ -220,6 +222,14 @@ function clip(a: Anim): void {
   a.glow('accent', 0.35 + (fired ? Math.exp(-time / 0.11) * 3.2 : 0) + a.heat * 0.8);
   // The Hyper Mag's thin lines are a dim ember at rest, as the shop's studio shows them, and flare with the shot.
   a.glow('hyper', 0.9 + (fired ? Math.exp(-time / 0.2) * 14 : 0) + a.heat * 5);
+  if (hyper) {
+    // Its wells glow orange with the shot and cool through red; held fire keeps them lit. The shutters are kicked open and fall shut.
+    a.glow('vent', 1 + (fired ? Math.exp(-time / 0.14) * 1150 : 0) + a.heat * a.heat * 500);
+    const open = fired ? outQuad(seg(time, 0.004, 0.030)) * (1 - inOut(seg(time, 0.110, 0.330))) : 0;
+    const settle = fired && time >= 0.330 ? bump(time, 0.330, 0.400) * 0.05 : 0;
+    parts.flapR!.rotation.z += open * 0.72 + settle;
+    parts.flapL!.rotation.z -= open * 0.72 + settle;
+  }
   if (fired) {
     // A compensator's ports hold recoil down (`COMP.flip`); the slide still runs its whole cycle.
     const comp = a.mods?.has('ultramagComp') ? COMP.flip : 1;
